@@ -204,6 +204,8 @@ final class State {
     var reportedTooLarge = false
     /** True for the function that makes a script object: see `Decompiler.function`. */
     var isInitializer = false
+    /** For that function: the literals that it defines as handlers of the object, in order. See `Decompiler.actor`. */
+    var definedLiterals: [Int] = []
     /** True once an instruction was found to run with other values than the ones read: see `Decompiler.stackCheck`. */
     var usesOtherValues = false
     /**

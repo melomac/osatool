@@ -154,6 +154,8 @@ struct LiteralPath {
     var heldFunctions: [Vector] = []
     /** Gives the name of a function: see `Value.functionName`. */
     var functionName: (Vector) -> String = { _ in "" }
+    /** What was found about the values converted, not reported yet: see `Decompiler.literal`. */
+    var notes: [String] = []
 
     init(budget: Int = LiteralPath.maxNodes, byteBudget: Int = LiteralPath.maxBytes) {
         self.budget = budget
@@ -284,6 +286,12 @@ struct LiteralPath {
                 return date
             }
             if descriptor.type == "alis", let name = descriptor.content.aliasTargetName {
+                // The names of a file are stored with their accents apart, or not: they are compared as one form.
+                let others = descriptor.content.aliasOtherNames.filter { $0 != name.precomposedStringWithCanonicalMapping }
+                if !others.isEmpty {
+                    let list = others.map(\.quoted).joined(separator: " and ")
+                    self.notes.append("the alias of the application \(name.quoted) also names \(list): the system can open another application than the one printed")
+                }
                 return Application(name: name)
             }
             return self.data(descriptor.content, RawDataLiteral(type: descriptor.type, data: descriptor.content))
@@ -554,8 +562,78 @@ extension [UInt8] {
      A trailing `.app` is removed, so the result can be used as
      `application "Name"`.
 
+     These bytes hold 31 bytes of the encoding of the system, which is
+     MacRoman for most. For a name that is longer, or that the encoding
+     cannot write, the system stores another form there (see
+     `isAliasNameField`), and the name is whole in the other parts of
+     the record (`aliasOtherNames`): it is then taken from them.
+
+     ```
+     Café.app                              43 61 66 8e 2e 61 70 70       MacRoman
+     An Application With A Long Name.app   An Application Wi#FFFFFFFF.app
+     ```
+
      The value is `nil` when the record is too short or looks damaged.
      */
+    /**
+     The other names that an alias record has for its target, each with
+     `.app` removed like `aliasTargetName`:
+
+     ```
+     tag 14     the name of the file, in Unicode
+     tag 18     its path: the last part is the name
+     ```
+
+     The record is 150 bytes, then parts of this form, up to the tag -1:
+     a tag and a length of two bytes each, the data, and one byte more
+     when the length is odd.
+
+     The system finds the application with all of these. In the 460
+     records of the scripts used for the tests they are one name. In a
+     file changed by hand they can be several: the first one is
+     printed, and the application that the system opens can be the one
+     of the path.
+     */
+    var aliasOtherNames: [String] {
+        self.aliasPartNames.map(\.withoutApplicationSuffix).filter { !$0.isEmpty }
+    }
+
+    /** The names of `aliasOtherNames` as they are stored, with their extension. */
+    private var aliasPartNames: [String] {
+        var names: [String] = []
+        func add(_ name: String) {
+            if !name.isEmpty {
+                names.append(name.precomposedStringWithCanonicalMapping)
+            }
+        }
+        var position = 150
+        // A record has a dozen parts: a longer one was not made by the system.
+        var parts = 0
+        while position + 4 <= self.count, parts < 64 {
+            parts += 1
+            let tag = Int(self[position]) << 8 | Int(self[position + 1])
+            let length = Int(self[position + 2]) << 8 | Int(self[position + 3])
+            let start = position + 4
+            guard
+                tag != 0xffff,
+                start + length <= self.count
+            else {
+                break
+            }
+            let body = self[start ..< start + length]
+            if tag == 14, body.count >= 2 {
+                // A count of characters, then the characters in UTF-16.
+                let bytes = Array(body.dropFirst(2))
+                add(String(utf16BigEndian: bytes))
+            } else if tag == 18 {
+                let path = String(decoding: body, as: UTF8.self)
+                add(String(path.split(separator: "/").last ?? ""))
+            }
+            position = start + length + (length & 1)
+        }
+        return names
+    }
+
     var aliasTargetName: String? {
         if self.count < 51 || self[6] != 0 || self[7] != 2 {
             return nil
@@ -565,6 +643,10 @@ extension [UInt8] {
             return nil
         }
         var name = Array(self[51 ..< 51 + count])
+        // A name that these bytes cannot hold is whole in the other parts of the record.
+        if let whole = self.aliasPartNames.first(where: { name.isAliasNameField(of: $0) })?.withoutApplicationSuffix, !whole.isEmpty {
+            return whole
+        }
         let suffix = Array(".app".utf8)
         if name.count >= suffix.count, name.suffix(suffix.count).elementsEqual(suffix) {
             name.removeLast(suffix.count)
@@ -573,6 +655,55 @@ extension [UInt8] {
             return nil
         }
         return String(decoding: name, as: UTF8.self)
+    }
+
+    /**
+     True when these bytes are what the system writes at offset 51 of
+     an alias record for a file named `name`:
+
+     ```
+     the name in MacRoman                      when it has 31 bytes at most
+     a start, `#`, a number in hexadecimal,    when it is longer, or has a character
+     and the extension of the name             that MacRoman has not
+     bytes of another encoding                 for such a character, on a system
+                                               whose encoding is not MacRoman
+     ```
+
+     A name that fits is compared byte for byte: these bytes are then
+     the name itself, and another name there is one more name of the
+     record.
+     */
+    func isAliasNameField(of name: String) -> Bool {
+        var encoded: [UInt8] = []
+        var isWhole = true
+        for scalar in name.precomposedStringWithCanonicalMapping.unicodeScalars {
+            if let byte = scalar.macRomanByte {
+                encoded.append(byte)
+            } else {
+                isWhole = false
+            }
+        }
+        if isWhole, encoded.count <= 31 {
+            return self == encoded
+        }
+        if !isWhole, self.contains(where: { $0 >= 0x80 }) {
+            return true
+        }
+        // The number of the file, then the extension, which is kept whole.
+        guard let mark = self.lastIndex(of: UInt8(ascii: "#")) else {
+            return false
+        }
+        let end = self[(mark + 1)...]
+        let digits = end.prefix { ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x41 && $0 <= 0x46) }
+        let nameExtension = encoded.lastIndex(of: UInt8(ascii: ".")).map { Array(encoded[$0...]) } ?? []
+        return !digits.isEmpty && end.dropFirst(digits.count).elementsEqual(nameExtension)
+    }
+}
+
+private extension String {
+    /** The name of an application without the `.app` of its file. */
+    var withoutApplicationSuffix: String {
+        self.hasSuffix(".app") ? String(self.dropLast(4)) : self
     }
 }
 

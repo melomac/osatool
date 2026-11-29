@@ -280,3 +280,46 @@ func contractParser(_ data: [UInt8]) -> Parser {
     let value = try contractParser([0xfe, 0xaa, 0xbb]).loadBody(-1, 15, 2)
     #expect(value == .typedData(TypedData(type: 0xfe, data: [0xaa, 0xbb])), "unknown runtime value")
 }
+
+/**
+ The system reads the slots of the class of a typed block, and no
+ other: for a script object, slots 0 to 4, and it empties slot 5 when
+ the file is loaded (`FasLoad_SanitizeLoadedObject`). The table of the
+ handlers is slot 4. A file changed by hand can store one slot more,
+ with another table: read as the last slot, that one would be printed
+ in place of the table that the system runs.
+ */
+@Test func `a typed block has the slots that the system reads`() throws {
+    let parser = contractParser([])
+    let table = Value.vector(Vector(children: [.null, .integer(1)]))
+    let decoy = Value.vector(Vector(children: [.null, .integer(2)]))
+    let script = Vector(type: 15, hasType: true, children: [.null, .null, .null, .null, table, decoy])
+    try parser.fit(script)
+    #expect(script.children.count == 5 && script.children.last == table)
+    #expect(parser.diagnostics.map(\.message) == ["a script object holds 1 more value than the system reads in it: it is left out"])
+
+    // As the compiler stores it, and with an empty slot more: nothing to report.
+    let plain = contractParser([])
+    let whole = Vector(type: 15, hasType: true, children: [.null, .null, .null, .null, table])
+    let padded = Vector(type: 15, hasType: true, children: [.null, .null, .null, .null, table, .null])
+    try plain.fit(whole)
+    try plain.fit(padded)
+    #expect(whole.children.count == 5 && padded.children.count == 5 && plain.diagnostics.isEmpty)
+
+    // A function has eight slots.
+    let function = Vector(type: 16, hasType: true, children: [Value](repeating: .null, count: 8) + [.integer(1), .integer(2)])
+    try plain.fit(function)
+    #expect(function.children.count == 8)
+    #expect(plain.diagnostics.map(\.message) == ["a function holds 2 more values than the system reads in it: they are left out"])
+
+    // A parameter with a type or a default value has four: the ones that are not stored are empty.
+    let parameter = Vector(type: 123, hasType: true, children: [.null, .bytes(Array("x".utf8))])
+    try plain.fit(parameter)
+    #expect(parameter.children == [.null, .bytes(Array("x".utf8)), .null, .null])
+
+    // In strict mode a value that is left out is an error.
+    let strict = Parser(data: [], options: ParseOptions(strict: true, limits: .defaults()))
+    #expect(throws: (any Error).self) {
+        try strict.fit(Vector(type: 15, hasType: true, children: [.null, .null, .null, .null, table, decoy]))
+    }
+}

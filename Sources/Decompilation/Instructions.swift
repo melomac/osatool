@@ -359,7 +359,14 @@ extension State {
      */
     func defineHandler(_ literal: Int, _ inst: Instruction) throws {
         if self.isInitializer {
-            return
+            self.definedLiterals.append(literal)
+            // The compiler defines the handlers of a script object one after the other, in no block.
+            guard self.blocks.count > 1 else {
+                return
+            }
+            let name = self.function.literal(literal)?.vector.flatMap { Function(offset: literal, vector: $0) }?.name.functionName(self.decompiler.options.terms).name ?? ""
+            self.emit(Comment(text: "the handler \(name) of the script object is defined here"))
+            throw ScriptError("\(inst.mnemonic) defines the handler \(name.quoted) of a script object inside a block: a compiler defines it in every case")
         }
         let decompiler = self.decompiler
         guard

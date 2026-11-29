@@ -453,7 +453,59 @@ final class Parser {
             return .vector(vector)
         }
         vector.children = try self.loadRefs(Int(size) + 1, 1)
+        try self.fit(vector)
         return .vector(vector)
+    }
+
+    /**
+     Gives a typed block the slots that the system reads in it.
+
+     The system makes the object of a block with the size of its class
+     at least (`FasLoadValueBlock`, `_UASScriptSize`), and reads the
+     slots of the class only. A block can be stored longer, or shorter:
+
+     ```
+     class 15, a script object     slots 0 to 4; the system empties slot 5 when the file
+                                   is loaded (`FasLoad_SanitizeLoadedObject`)
+     class 16, 17, a function      slots 0 to 7
+     class 123, a parameter with   slots 0 to 3; one that is not stored is empty
+     a type or a default value
+     ```
+
+     The compiler stores exactly these. In a file changed by hand, a
+     value in one more slot is read by nothing in the system. Kept
+     here, it could be taken for the last slot, which for a script
+     object is the table of its handlers: so it is left out, and that
+     is reported.
+     */
+    func fit(_ vector: Vector) throws {
+        let slots: Int
+        let what: String
+        switch vector.type {
+        case 15:
+            (slots, what) = (5, "a script object")
+        case 16, 17:
+            (slots, what) = (8, "a function")
+        case 123:
+            while vector.children.count < 4 {
+                vector.children.append(.null)
+            }
+            return
+        default:
+            return
+        }
+        guard vector.children.count > slots else {
+            return
+        }
+        let dropped = vector.children[slots...].filter { !$0.isNull }.count
+        vector.children.removeSubrange(slots...)
+        if dropped > 0 {
+            let message = "\(what) holds \(dropped) more \(dropped == 1 ? "value" : "values") than the system reads in it: \(dropped == 1 ? "it is" : "they are") left out"
+            self.diagnostics.append(Diagnostic(stage: .parse, offset: self.offset(), message: message))
+            if self.options.strict {
+                throw ScriptError(message)
+            }
+        }
     }
 
     /**

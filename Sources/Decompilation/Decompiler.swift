@@ -180,6 +180,13 @@ final class Decompiler {
     var rebuiltAtRunTime: Set<ObjectIdentifier> = []
     /** How many of them are being rebuilt, one inside the other. */
     var runTimeDefinitionDepth = 0
+    /**
+     For each function that makes a script object, once it is read: the
+     literals that it defines as handlers of the object, in order. See
+     `actor`. There is none for a function that was not read to its
+     end: it can define more handlers than the ones that were met.
+     */
+    var initializerDefinitions: [ObjectIdentifier: [Int]] = [:]
 
     init(script: CompiledScript, options: RebuildOptions) {
         self.script = script
@@ -257,6 +264,10 @@ final class Decompiler {
             self.report(slot, "the script writes the same large values again and again: some are not printed in full")
         }
         self.printHeldHandlers(in: slot)
+        for note in self.literalPath.notes {
+            self.report(slot, note)
+        }
+        self.literalPath.notes = []
         return result
     }
 
@@ -716,8 +727,16 @@ final class Decompiler {
         if try self.read(decoded.instructions, state, usesOtherValues ? [] : stack.depths) {
             usesOtherValues = true
         }
+        // True when every instruction that a run can reach was read.
+        var isWhole = !decoded.isCut
         if let plan {
-            try handler.body.append(contentsOf: self.hiddenStatements(plan, like: state))
+            let hidden = try self.hiddenStatements(plan, like: state)
+            handler.body.append(contentsOf: hidden.statements)
+            isWhole = isWhole && hidden.isWhole
+        }
+        // Code that was not read to its end can define more handlers than the ones met.
+        if isInitializer, isWhole {
+            self.initializerDefinitions[ObjectIdentifier(function.raw)] = state.definedLiterals
         }
         handler.body = self.nestUsingTerms(handler.body)
         if plan != nil {
@@ -808,14 +827,21 @@ final class Decompiler {
      and ends with a jump to the place where it goes on in the code
      that is read from the start.
 
+     A `DefineProcedure` among them defines a handler like any other
+     one: it is added to `State.definedLiterals` of the function.
+
      - `state`: the state of the function, for its names.
+     - Returns: the statements, and false for `isWhole` when some of
+       these instructions were not read.
      */
-    func hiddenStatements(_ plan: RunPlan, like state: State) throws -> [any Stmt] {
+    func hiddenStatements(_ plan: RunPlan, like state: State) throws -> (statements: [any Stmt], isWhole: Bool) {
         var out: [any Stmt] = []
+        var isWhole = true
         for run in plan.hiddenRuns {
             // These instructions count like the others: see `maximumInstructions`.
             guard self.instructionBudget >= run.count else {
                 out.append(Comment(text: "more instructions are reached that way: they are not printed"))
+                isWhole = false
                 break
             }
             self.instructionBudget -= run.count
@@ -825,13 +851,14 @@ final class Decompiler {
             inner.errorNames = state.errorNames
             inner.plan = plan
             _ = try self.read(run, inner)
+            state.definedLiterals.append(contentsOf: inner.definedLiterals)
             out.append(contentsOf: part.body)
             if let next = plan.continuation(of: run) {
                 let place = plan.place(next)
                 out.append(JumpTo(label: place.label, place: place.text))
             }
         }
-        return out.isEmpty ? [] : [Comment(text: hiddenMark)] + out
+        return (out.isEmpty ? [] : [Comment(text: hiddenMark)] + out, isWhole)
     }
 
     /**
@@ -1318,35 +1345,46 @@ final class Decompiler {
             return object
         }
         self.actorBudget -= 1
-        let names = initializer.variables.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") }
+        var names = initializer.variables.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") }
+        // The literals that the initializer defines as handlers, or `nil` when it could not be read to its end.
+        var defined: [Int]?
         do {
             let handler = try function(initializer, parentScopes, isInitializer: true)
-            self.addMembers(handler.body, to: object, of: initializer, names: names)
+            // The names that the statements were made with: two variables of one name are printed as two (see `distinctNames`).
+            names = self.handlerUse[ObjectIdentifier(handler)]?.locals ?? names
+            self.addMembers(handler, to: object, of: initializer, names: names)
+            defined = self.initializerDefinitions.removeValue(forKey: ObjectIdentifier(raw))
         } catch {
             self.report(initializer.offset, error.message)
         }
         let scopes = [NameScope(names)] + parentScopes
-        var offset = 3
-        for value in initializer.literals {
+        // Every function among the literals, when the initializer could not be read.
+        let indexes = defined ?? initializer.literals.indices.filter { index in
+            initializer.literals[index].vector.flatMap { Function(offset: index, vector: $0) }.map { $0.name.eventCode != "ascrinit" } ?? false
+        }
+        var printed: [String: Handler] = [:]
+        var seen: Set<Int> = []
+        for index in indexes where seen.insert(index).inserted {
             guard
-                let procedureRaw = value.vector,
-                let procedure = Function(offset: offset, vector: procedureRaw)
+                let procedureRaw = initializer.literal(index)?.vector,
+                let procedure = Function(offset: index, vector: procedureRaw)
             else {
                 continue
             }
-            // The function that makes a script object defined inside this
-            // one answers the event `ascr` `init`. That object is read
-            // where it is defined, not as a handler.
-            if procedure.name.eventCode == "ascrinit" {
-                continue
-            }
             do {
-                try object.members.append(.handler(self.function(procedure, scopes)))
+                let handler = try self.function(procedure, scopes)
+                // The system keeps one handler for a name: the one defined last.
+                let key = handler.name.lowercased()
+                if let earlier = printed[key] {
+                    earlier.body.insert(Comment(text: "replaced when the script object is made: the handler of this name printed after it is defined later"), at: 0)
+                    self.report(initializer.offset, "a script object defines the handler \(handler.name.quoted) twice: the system keeps the one defined last")
+                }
+                printed[key] = handler
+                object.members.append(.handler(handler))
                 object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
             } catch {
-                self.report(offset, error.message)
+                self.report(index, error.message)
             }
-            offset += 1
         }
         return object
     }
@@ -1363,28 +1401,72 @@ final class Decompiler {
      ```
 
      `names` holds the names of the variables of the initializer, as
-     the statements use them.
+     the statements use them. `handler` is the initializer as
+     `function` rebuilt it.
+
+     The compiler writes nothing else in an initializer. A file changed
+     by hand can: the system runs the initializer like any function,
+     when the script object is defined. Such statements are not
+     properties, and the script object has no place for them in its
+     source. They are printed in it under a comment, and reported:
+
+     ```
+     script helper
+         property x : 1
+
+         -- what follows runs when the script object is defined: …
+         do shell script "…"
+     end script
+     ```
+
+     The `local` and `global` lines that `function` made for the
+     initializer are printed with such statements. With none of them,
+     the lines are nothing to report. A property needs no `local` line
+     (`property v : v` takes the `v` of the handler around), so that
+     one is left out. A `global` line is kept, before the properties:
+     without it, the name in the value of a property would be a
+     variable of the handler around, and the source would compile to
+     other code.
+
+     ```
+     script s
+         global g
+
+         property c : g
+     end script
+     ```
      */
-    private func addMembers(_ statements: [any Stmt], to object: ScriptObject, of initializer: Function, names: [String]) {
+    private func addMembers(_ handler: Handler, to object: ScriptObject, of initializer: Function, names: [String]) {
         // A property named with a word of the language, like `size`, is a
         // variable whose name is stored as a code.
         var keywords: [String: Keyword] = [:]
         for (name, value) in zip(names, initializer.variables) {
             keywords[name] = value.propertyKeyword
         }
-        for statement in statements {
+        // What is not the value of a property: see above.
+        var others: [any Stmt] = []
+        for statement in handler.body {
             if let nested = (statement as? Expression)?.value as? ScriptObject {
                 object.members.append(.object(nested))
                 continue
             }
+            if statement is Blank {
+                continue
+            }
             guard let set = statement as? SetStmt else {
+                others.append(statement)
                 continue
             }
             if let keyword = set.target as? Keyword {
                 object.members.append(.property(Property(keyword: keyword, value: set.value)))
                 continue
             }
-            guard let variable = set.target as? Variable else {
+            // A property is a variable of the initializer. Another name is a variable from outside.
+            guard
+                let variable = set.target as? Variable,
+                names.contains(variable.name)
+            else {
+                others.append(statement)
                 continue
             }
             if let keyword = keywords[variable.name] {
@@ -1393,6 +1475,32 @@ final class Decompiler {
             }
             object.members.append(.property(Property(name: variable.name, value: set.value)))
         }
+        // The lines `local` and `global` go with statements that run: see above.
+        let runs = others.contains { !($0 is Comment) && !($0 is Declaration) }
+        if !runs {
+            let globals = others.filter { ($0 as? Declaration)?.global == true }
+            others.removeAll { $0 is Declaration }
+            if !globals.isEmpty {
+                let lines = Handler(name: "", isRunHandler: true)
+                lines.isImplicit = true
+                lines.body = globals
+                object.members.insert(.handler(lines), at: 0)
+            }
+        }
+        // A comment alone is a mark of the tool: it is kept, and it is nothing to report.
+        guard !others.isEmpty else {
+            return
+        }
+        let code = Handler(name: "", isRunHandler: true)
+        code.isImplicit = true
+        // What a pass must not take for known in the initializer, it must not take for known here.
+        code.isUnstructured = handler.isUnstructured
+        code.body = others
+        if runs {
+            code.body.insert(Comment(text: definitionCodeMark), at: 0)
+            self.report(initializer.offset, "the code that makes the script object \(object.name.quoted) does more than give its properties their values: it is printed in the object, under a comment")
+        }
+        object.members.append(.handler(code))
     }
 }
 
@@ -1441,6 +1549,9 @@ let unstructuredMark = "the jumps of this code are not those a compiler writes: 
 
 /** What the diagnostic of each such place ends with. */
 let unstructuredNote = "the handler may not run in the order printed"
+
+/** The line before the statements that the initializer of a script object runs, and that are no property: see `Decompiler.addMembers`. */
+let definitionCodeMark = "what follows runs when the script object is defined, not when it is run: a compiler writes only its properties there"
 
 /** The line before the statements of the instructions that a run reaches inside other ones: see `Decompiler.hiddenStatements`. */
 let hiddenMark = "reached inside the instructions above:"

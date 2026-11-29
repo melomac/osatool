@@ -464,3 +464,13 @@ return total
 on bump()
     set total to total + 1
 end bump
+--- script object property named like a parameter
+on t(v)
+    script s
+        property v : v
+        on show()
+            return v
+        end show
+    end script
+    return s
+end t

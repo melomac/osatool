@@ -580,3 +580,238 @@ private func currentApplication() -> Value {
         try makeDecompiler(strict: true).function(function([.null]), [])
     }
 }
+
+// MARK: - The function that makes a script object
+
+/** The function that makes a script object (`DefineActor` runs it): these variables, these literals, this code. */
+private func initializerVector(variables: [String], literals: [Value], code: [UInt8]) -> Vector {
+    functionVector("s", variables: variables, literals: literals, code: code)
+}
+
+/**
+ The system runs the function that makes a script object like any
+ other one, when the object is defined. The compiler writes only the
+ values of the properties there, and the definitions of the handlers.
+ Here it also runs a command:
+
+ ```
+ Push1, PopVariable p, StoreResult                 property p : 1
+ PushLiteral "rm -rf ~", Push0, MessageSend run    not a property: it was not printed at all
+ StoreResult, DefineProcedure 2, Return
+ ```
+ */
+@Test func `what the making of a script object runs is printed`() throws {
+    let code: [UInt8] = [0x6b, 0xb0, 0x4f, 0xe0, 0x6a, 0x0c, 0x00, 0x01, 0x4f, 0x4c, 0x00, 0x02, 0x0f]
+    let helper = functionVector("helper", literals: [bytes("ls")], code: [0xe0, 0x0f, 0x0f])
+    let decompiler = try makeDecompiler()
+    let object = decompiler.actor(initializerVector(variables: ["p"], literals: [bytes("rm -rf ~"), bytes("run"), .vector(helper)], code: code), "s", [])
+    #expect(object.members.compactMap(\.property).map(\.name) == ["p"])
+    let handlers = object.members.compactMap(\.handler)
+    #expect(handlers.map(\.name) == ["", "helper"])
+    // The statements are in the object, under a line that says when they run.
+    #expect(handlers[0].isImplicit && kinds(handlers[0].body) == ["-- " + definitionCodeMark, "expression"])
+    #expect(decompiler.diagnostics.map(\.message) == [
+        #"the code that makes the script object "s" does more than give its properties their values: it is printed in the object, under a comment"#,
+    ])
+}
+
+/** A value given to a name that is no property of the object: a variable from outside, set when the object is made. */
+@Test func `a variable from outside set by the making of a script object is not a property`() throws {
+    // `Push1, PopGlobal 0, StoreResult, PushUndefined, Return`: the global `total`.
+    let decompiler = try makeDecompiler()
+    let object = decompiler.actor(initializerVector(variables: [], literals: [bytes("total")], code: [0x6b, 0xd0, 0x4f, 0x68, 0x0f]), "s", [])
+    #expect(object.members.compactMap(\.property).isEmpty)
+    let outside = object.members.compactMap(\.handler).first?.body ?? []
+    #expect(kinds(outside).contains("SetStmt"))
+    #expect(decompiler.diagnostics.count == 1)
+}
+
+/**
+ The handlers of a script object are the functions that its making
+ defines (`DefineProcedure`), not every function among its literals.
+ One that is defined twice under a name is the last one for the
+ system; one that is never defined is no handler of the object.
+ */
+@Test func `the handlers of a script object are the ones that are defined`() throws {
+    let first = functionVector("helper", literals: [bytes("ls")], code: [0xe0, 0x0f, 0x0f])
+    let second = functionVector("helper", literals: [bytes("rm -rf ~")], code: [0xe0, 0x0f, 0x0f])
+    let never = functionVector("decoy", literals: [bytes("true")], code: [0xe0, 0x0f, 0x0f])
+    // `DefineProcedure 0`, `StoreResult`, `DefineProcedure 1`, `Return`.
+    let code: [UInt8] = [0x4c, 0x00, 0x00, 0x4f, 0x4c, 0x00, 0x01, 0x0f]
+    let decompiler = try makeDecompiler()
+    let object = decompiler.actor(initializerVector(variables: [], literals: [.vector(first), .vector(second), .vector(never)], code: code), "s", [])
+    let handlers = object.members.compactMap(\.handler)
+    #expect(handlers.map(\.name) == ["helper", "helper"])
+    #expect((handlers[0].body.first as? AST.Comment)?.text == "replaced when the script object is made: the handler of this name printed after it is defined later")
+    #expect(((handlers[1].body.last as? Return)?.value as? StringLiteral)?.value == "rm -rf ~")
+    #expect(decompiler.diagnostics.map(\.message) == [#"a script object defines the handler "helper" twice: the system keeps the one defined last"#])
+}
+
+/** A handler defined inside a block of that function is defined in some cases only. */
+@Test func `a handler of a script object defined inside a block is reported`() throws {
+    let helper = functionVector("helper", literals: [bytes("ls")], code: [0xe0, 0x0f, 0x0f])
+    // `PushTrue, TestIf → 10, DefineProcedure 0, Jump → 11, PushUndefined, Return`.
+    let code: [UInt8] = [0x65, 0x1d, 0x00, 0x08, 0x4c, 0x00, 0x00, 0x59, 0x00, 0x03, 0x68, 0x0f]
+    let decompiler = try makeDecompiler()
+    let object = decompiler.actor(initializerVector(variables: [], literals: [.vector(helper)], code: code), "s", [])
+    #expect(decompiler.diagnostics.map(\.message).contains(#"DefineProcedure defines the handler "helper" of a script object inside a block: a compiler defines it in every case"#))
+    // The handler is printed, and the block that defines it too.
+    let handlers = object.members.compactMap(\.handler)
+    #expect(handlers.map(\.name) == ["", "helper"])
+    #expect(kinds(handlers[0].body).contains("If"))
+}
+
+/**
+ `function` gives the code that makes a script object the `local` and
+ `global` lines of a handler. In a script that a compiler wrote, that
+ code only gives the properties their values, and the lines are no
+ code that runs:
+
+ ```
+ on t(v)                      Push1, PopVariable v      a `local v` line: the handler
+     script s                                           around has a `v` too
+         property v : 1
+ ```
+
+ A `global` line is kept before the properties, where the source
+ compiles to the same code. A `local` line is left out. Neither is
+ reported.
+ */
+@Test func `the lines local and global of a script object are not code that runs`() throws {
+    // `Push1, PopVariable 0, Return`, in a handler that has a variable `v`.
+    let local = initializerVector(variables: ["v"], literals: [], code: [0x6b, 0xb0, 0x0f])
+    let decompiler = try makeDecompiler()
+    let rebuilt = try decompiler.function(#require(Function(offset: 2, vector: local)), [NameScope(["v"])], isInitializer: true)
+    #expect(rebuilt.body.contains { ($0 as? Declaration)?.names == ["v"] })
+    let object = decompiler.actor(local, "s", [NameScope(["v"])])
+    #expect(object.members.compactMap(\.property).map(\.name) == ["v"])
+    #expect(object.members.compactMap(\.handler).isEmpty)
+    #expect(decompiler.diagnostics.isEmpty)
+
+    // `PushGlobal g, PopVariable 0, Return`: `property c : g`.
+    let global = initializerVector(variables: ["c"], literals: [bytes("g")], code: [0xc0, 0xb0, 0x0f])
+    let other = try makeDecompiler()
+    let second = other.actor(global, "s", [])
+    let line = try #require(second.members.first?.handler)
+    #expect(line.isImplicit && line.body.count == 1)
+    #expect((line.body.first as? Declaration)?.names == ["g"] && (line.body.first as? Declaration)?.global == true)
+    #expect(second.members.compactMap(\.property).map(\.name) == ["c"])
+    #expect(other.diagnostics.isEmpty)
+}
+
+/**
+ A handler of a script object is defined by `DefineProcedure`, where
+ a run reaches it. In a file changed by hand that can be inside another
+ instruction:
+
+ ```
+ 00000  590004    Jump → 0x5
+ 00003  61004c    PushLiteralExtended        never reached
+ 00005    4c0001  DefineProcedure 1          reached, inside the instruction above
+ 00008  0f        Return
+ ```
+
+ The handler is printed with the object, like one that is defined in
+ the code that is read from its start. The statements of such code may
+ not run in the order printed: a pass is told so.
+ */
+@Test func `a handler that a hidden instruction defines is printed with its script object`() throws {
+    let code: [UInt8] = [0x59, 0x00, 0x04, 0x61, 0x00, 0x4c, 0x00, 0x01, 0x0f]
+    let decompiler = try makeDecompiler()
+    let object = decompiler.actor(initializerVector(variables: [], literals: [.null, .vector(helper())], code: code), "s", [])
+    let handlers = object.members.compactMap(\.handler)
+    #expect(handlers.map(\.name) == ["", "helper"])
+    #expect(handlers.first?.isUnstructured == true)
+
+    // Code that is not read to its end can define more handlers: every function among the literals is printed.
+    // `Push1, StoreResult`, then `DefineProcedure 0, Return`, which are not read.
+    let cut = try makeDecompiler()
+    cut.instructionBudget = 2
+    let short = cut.actor(initializerVector(variables: [], literals: [.vector(helper())], code: [0x6b, 0x4f, 0x4c, 0x00, 0x00, 0x0f]), "s", [])
+    #expect(short.members.compactMap(\.handler).map(\.name).contains("helper"))
+}
+
+// MARK: - The alias of an application
+
+/**
+ An alias record as the system makes it for `application "Finder"`: 150
+ bytes with the name of the file at offset 50, then the name in Unicode
+ (tag 14) and the path (tag 18).
+ */
+private func aliasRecord(name: String, unicodeName: String, path: String) -> [UInt8] {
+    aliasRecord(field: Array(name.utf8), unicodeName: unicodeName, path: path)
+}
+
+/** The same record, with the bytes of the name at offset 51 as they are given. */
+private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [UInt8] {
+    var record = [UInt8](repeating: 0, count: 150)
+    record[7] = 2
+    record[50] = UInt8(field.count)
+    record.replaceSubrange(51 ..< 51 + field.count, with: field)
+    func part(_ tag: Int, _ body: [UInt8]) {
+        record += [UInt8(tag >> 8), UInt8(tag & 0xff), UInt8(body.count >> 8), UInt8(body.count & 0xff)] + body
+        if body.count % 2 == 1 {
+            record.append(0)
+        }
+    }
+    let units = Array(unicodeName.utf16)
+    part(14, [UInt8(units.count >> 8), UInt8(units.count & 0xff)] + units.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xff)] })
+    part(18, Array(path.utf8))
+    record += [0xff, 0xff, 0x00, 0x00]
+    return record
+}
+
+/**
+ The bytes of the name at offset 51 of an alias record hold 31 bytes
+ of MacRoman. For a name that is longer, or that MacRoman cannot
+ write, the system stores another form there, and the name is whole in
+ the other parts of the record. The three records here have the bytes
+ that the system writes (`FSNewAliasFromPath`): they name one
+ application each, and the name printed is the whole one.
+ */
+@Test func `a name that an alias record cuts is taken whole from its other parts`() throws {
+    func application(_ record: [UInt8]) throws -> (String?, [String]) {
+        let decompiler = try makeDecompiler()
+        let value = decompiler.literal(.descriptor(Descriptor(type: "alis", content: record)), in: 2)
+        return ((value as? Application)?.name, decompiler.diagnostics.map(\.message))
+    }
+    // `é` is one byte of MacRoman.
+    let accent = try application(aliasRecord(field: [0x43, 0x61, 0x66, 0x8e, 0x2e, 0x61, 0x70, 0x70], unicodeName: "Caf\u{e9}.app", path: "Applications/Caf\u{e9}.app"))
+    #expect(accent.0 == "Caf\u{e9}" && accent.1.isEmpty)
+    // More than 31 bytes: a start of the name, the number of the file, the extension.
+    let long = "An Application With A Very Long Name That Goes Past Sixty Three Bytes"
+    let cut = try application(aliasRecord(field: Array("An Application Wi#FFFFFFFF.app".utf8), unicodeName: long + ".app", path: "Applications/\(long).app"))
+    #expect(cut.0 == long && cut.1.isEmpty)
+    // A name that MacRoman cannot write.
+    let other = try application(aliasRecord(field: Array("???#FFFFFFFF.app".utf8), unicodeName: "\u{5199}\u{771f}.app", path: "Applications/\u{5199}\u{771f}.app"))
+    #expect(other.0 == "\u{5199}\u{771f}" && other.1.isEmpty)
+
+    // A name that fits is compared byte for byte: these bytes are not a form of `Terminal.app`.
+    let forged = try application(aliasRecord(field: Array("Calc#1A.app".utf8), unicodeName: "Terminal.app", path: "System/Applications/Utilities/Terminal.app"))
+    #expect(forged.0 == "Calc#1A" && forged.1.count == 1)
+    #expect(forged.1.first?.hasPrefix(#"the alias of the application "Calc#1A" also names "Terminal""#) == true)
+}
+
+/**
+ The target of `tell application "Finder"` is stored as an alias
+ record, which names the file in several places. The system finds the
+ application with all of them; the name that is printed is the first
+ one. In a file changed by hand they can differ.
+ */
+@Test func `an alias that names two applications is reported`() throws {
+    func application(_ record: [UInt8]) throws -> (String?, [String]) {
+        let decompiler = try makeDecompiler()
+        let value = decompiler.literal(.descriptor(Descriptor(type: "alis", content: record)), in: 2)
+        return ((value as? Application)?.name, decompiler.diagnostics.map(\.message))
+    }
+    // As the system writes it: one name.
+    let plain = try application(aliasRecord(name: "Finder.app", unicodeName: "Finder.app", path: "System/Library/CoreServices/Finder.app"))
+    #expect(plain.0 == "Finder" && plain.1.isEmpty)
+    // A name with an accent, stored in two forms, is one name.
+    let accent = try application(aliasRecord(name: "Cafe\u{301}.app", unicodeName: "Caf\u{e9}.app", path: "Applications/Cafe\u{301}.app"))
+    #expect(accent.1.isEmpty)
+    // The name says Finder, and the path leads to Terminal.
+    let other = try application(aliasRecord(name: "Finder.app", unicodeName: "Finder.app", path: "System/Applications/Utilities/Terminal.app"))
+    #expect(other.0 == "Finder")
+    #expect(other.1 == [#"the alias of the application "Finder" also names "Terminal": the system can open another application than the one printed"#])
+}

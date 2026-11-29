@@ -160,10 +160,10 @@ private func hasMark(_ statement: any Stmt) -> Bool {
     #expect(state.decompiler.diagnostics.first?.message.contains("deeper than 10 levels") == true)
 }
 
-/** A function vector named `name`, with these literals and this code. */
-private func initializer(_ name: String, literals: [Value], code: [UInt8]) -> Vector {
+/** A function vector named `name`, with these variables, these literals and this code. */
+private func initializer(_ name: String, variables: [String] = [], literals: [Value], code: [UInt8]) -> Vector {
     Vector(type: 16, hasType: true, children: [
-        .null, bytes(name), .null, .null, .null, .vector(Vector()), .vector(Vector(children: literals)), .bytes(code),
+        .null, bytes(name), .null, .null, .null, .vector(Vector(children: variables.map(bytes))), .vector(Vector(children: literals)), .bytes(code),
     ])
 }
 
@@ -180,8 +180,8 @@ private func initializer(_ name: String, literals: [Value], code: [UInt8]) -> Ve
     own.children[6] = .vector(Vector(children: [.vector(own)]))
     let object = decompiler.actor(own, "s", [])
     #expect(object.name == "s")
-    // Once where it defines itself, and once more as one of its own handlers.
-    #expect(decompiler.diagnostics.count { $0.message.contains("defined inside itself") } == 2)
+    // Where it defines itself. It is not one of its own handlers: no `DefineProcedure` defines it.
+    #expect(decompiler.diagnostics.count { $0.message.contains("defined inside itself") } == 1)
     #expect(decompiler.actorsBeingRebuilt.isEmpty)
     // Take the loop apart, so that the vector is freed.
     own.children[6] = .null
@@ -204,8 +204,7 @@ private func initializer(_ name: String, literals: [Value], code: [UInt8]) -> Ve
     #expect(wide.actorBudget == 0)
     #expect(wide.diagnostics.count { $0.message.contains("script objects are defined in handlers") } == 1)
 
-    // One inside the other, a hundred deep. A literal that is a function is
-    // also read as a handler of the object, so each level is entered twice.
+    // One inside the other, a hundred deep.
     var deep = initializer("leaf", literals: [], code: [0x0f])
     for level in 0 ..< 100 {
         deep = initializer("s\(level)", literals: [.vector(deep)], code: [0x4b, 0x00, 0x00, 0x0f])
@@ -217,7 +216,7 @@ private func initializer(_ name: String, literals: [Value], code: [UInt8]) -> Ve
 
     // A plain one is rebuilt, with no report.
     let plain = Decompiler(script: CompiledScript(), options: RebuildOptions(terms: terms))
-    let object = plain.actor(initializer("s", literals: [], code: [0x6b, 0xb0, 0x0f]), "s", [])
+    let object = plain.actor(initializer("s", variables: ["p"], literals: [], code: [0x6b, 0xb0, 0x0f]), "s", [])
     #expect(object.name == "s" && plain.diagnostics.isEmpty && plain.actorBudget == maximumScriptObjectsInHandlers - 1)
 }
 
