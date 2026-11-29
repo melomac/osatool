@@ -305,6 +305,21 @@ package final class Binary: Expr {
     }
 }
 
+/**
+ A parameter with a default value, in the first line of a handler:
+ `name : "?"` in `on greet given firstName:name : "?"`. The handler can
+ be called without it, and the parameter then has that value.
+ */
+package final class DefaultedPattern: Expr {
+    package var pattern: any Expr?
+    package var value: any Expr?
+
+    package init(pattern: any Expr? = nil, value: any Expr? = nil) {
+        self.pattern = pattern
+        self.value = value
+    }
+}
+
 /** `value as type`. */
 package final class Coerce: Expr {
     package var value: any Expr?

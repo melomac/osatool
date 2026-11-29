@@ -54,11 +54,53 @@ private func header(_ function: Function) throws -> String {
     let pattern = try #require(nested)
     #expect(pattern.nameCount == 4)
     var names = ParameterNames(variables: ["a", "b", "c"])
-    let expression = try #require(pattern.expr(&names) as? List)
+    let expression = try #require(pattern.expr(&names) { $0.literal } as? List)
     #expect((expression.elements[0] as? Variable)?.name == "a")
     #expect(((expression.elements[1] as? List)?.elements[1] as? Variable)?.name == "c")
     // The list of variables is too short for the fourth name.
     #expect(((expression.elements[2] as? Record)?.fields[0].value as? Variable)?.name == "arg_3")
+}
+
+/**
+ The system gives the first variables of a handler to the names of its
+ parameters, in order, and to nothing else
+ (`TUASEnvironment::BindHeapArguments`). A value in a pattern is
+ compared with the argument and takes no variable; a pattern can have
+ a type and a default value around it; a list can be a chain of pairs.
+ */
+@Test func `a pattern is read as the system binds it`() throws {
+    var reader = ParameterReader()
+    func expression(_ value: Value, _ variables: [String]) throws -> (any Expr, Int) {
+        let found = reader.pattern(value)
+        let pattern = try #require(found)
+        var names = ParameterNames(variables: variables)
+        return (pattern.expr(&names) { $0.literal }, pattern.nameCount)
+    }
+    // `on f(1, x)`: `x` is the first variable, not the second one.
+    let (literal, literalNames) = try expression(listPattern(.integer(1), bytes("x")), ["x", "other"])
+    #expect(literalNames == 1)
+    #expect(((literal as? List)?.elements[0] as? NumberLiteral)?.integer == 1)
+    #expect(((literal as? List)?.elements[1] as? Variable)?.name == "x")
+
+    // `x as integer : 5`: the name, its type, its default value.
+    let typed = Value.vector(Vector(type: 123, hasType: true, children: [.null, bytes("x"), code("long"), .integer(5)]))
+    let (wrapped, wrappedNames) = try expression(typed, ["x"])
+    #expect(wrappedNames == 1)
+    let defaulted = try #require(wrapped as? DefaultedPattern)
+    #expect((defaulted.value as? NumberLiteral)?.integer == 5)
+    #expect(((defaulted.pattern as? Coerce)?.value as? Variable)?.name == "x")
+    // With no type and no default value, it is the name alone.
+    let bare = Value.vector(Vector(type: 123, hasType: true, children: [.null, bytes("x"), .null, .null]))
+    #expect(try (expression(bare, ["x"]).0 as? Variable)?.name == "x")
+    // A list inside it has all its names.
+    let inner = Value.vector(Vector(type: 123, hasType: true, children: [.null, listPattern(bytes("a"), bytes("b")), .null, .null]))
+    #expect(try expression(inner, ["a", "b"]).1 == 2)
+
+    // A list stored as a chain of pairs.
+    let chain = Value.pair(Pair(head: bytes("a"), tail: .pair(Pair(head: .integer(2), tail: .pair(Pair(head: bytes("b"), tail: .pair(Pair(empty: true))))))))
+    let (items, itemNames) = try expression(chain, ["a", "b"])
+    #expect(itemNames == 2)
+    #expect((items as? List)?.elements.compactMap { ($0 as? Variable)?.name } == ["a", "b"])
 }
 
 /** A vector that holds itself three times must not make the reader loop. */

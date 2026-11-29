@@ -701,14 +701,17 @@ final class Decompiler {
             variables.append(value.identifier(or: fallback))
         }
         variables = try self.distinctNames(variables, of: function, decoded.instructions)
+        let errorNames: [String: String]
+        (variables, errorNames) = try self.withErrorNames(variables, of: function, decoded.instructions)
         let (name, event, isRun) = function.name.functionName(self.options.terms)
         let handler = Handler(name: name, eventCode: event, isRunHandler: isRun)
         if case let .object(.eventIdentifier(identifier)) = function.name {
             handler.isRawEvent = identifier.isRawForm
         }
-        handler.parameters = stored.parameters(isUserHandler: event == nil, variables: variables)
+        handler.parameters = stored.parameters(isUserHandler: event == nil, variables: variables) { self.literal($0, in: function.offset) }
         let state = State(decompiler: self, function: function, handler: handler, variables: variables, parentScopes: parentScopes)
         state.isInitializer = isInitializer
+        state.errorNames = errorNames
         state.plan = plan
         if try self.read(decoded.instructions, state, usesOtherValues ? [] : stack.depths) {
             usesOtherValues = true
@@ -819,6 +822,7 @@ final class Decompiler {
             let part = Handler(name: state.handler.name, eventCode: state.handler.eventCode, isRunHandler: state.handler.isRunHandler)
             let inner = State(decompiler: self, function: state.function, handler: part, variables: state.variables, parentScopes: state.parentScopes)
             inner.isInitializer = state.isInitializer
+            inner.errorNames = state.errorNames
             inner.plan = plan
             _ = try self.read(run, inner)
             out.append(contentsOf: part.body)
@@ -957,6 +961,131 @@ final class Decompiler {
         return findings
     }
 
+    /**
+     Gives the variables of `on error` lines the names that the system
+     gives them.
+
+     The parameters of a handler take its first variables, in order.
+     The variables of `on error msg number n` are found another way: by
+     their names, among the names of the variables of the function
+     (`BCHandleError` calls `BindArguments` for that). The compiler
+     keeps a variable for each of these names. In a file changed by
+     hand, a name can be one that no variable has:
+
+     ```
+     on error secret         no variable of the handler is named `secret`
+     do shell script var_1   variable 1 has no name: the system gives it the
+                             name, and the message of the error
+     ```
+
+     The system then takes the first variable that has no name, and
+     when there is none, the value is kept nowhere. The variable is
+     printed under the name, and both cases are reported.
+
+     The name can be one that another variable is printed under
+     (`var_1`, for a variable that has no name), or the name of a
+     global that the code uses. Printed as it is, the two would read as
+     one variable, which `distinctNames` is there to prevent. So it is
+     printed under another name, in the `on error` line too:
+
+     ```
+     on error var_1          variable 0 takes the name; variable 1 is
+                             printed as `var_1` →  on error var_1_0
+     ```
+
+     - `names`: the names of the variables, as `distinctNames` gave them.
+     - Returns: the names of the variables, and for each name of an
+       `on error` line that is printed as another one, in lower case,
+       the name printed (`State.errorNames`).
+     - Throws: in strict mode, on the first such name.
+     */
+    func withErrorNames(_ names: [String], of function: Function, _ instructions: [Instruction]) throws -> (names: [String], printed: [String: String]) {
+        var out = names
+        var printed: [String: String] = [:]
+        // The name of each variable as the system compares it, or `nil` for a variable without a name.
+        var stored = function.variables.map { $0.bytes.map { String(decoding: $0, as: UTF8.self).lowercased() } }
+        // How many variables are printed under each name, as a reader tells names apart (`String.lookAlikeKey`).
+        var taken: [String: Int] = [:]
+        for name in out {
+            taken[name.lookAlikeKey, default: 0] += 1
+        }
+        let globals = self.globalKeys(of: function, instructions)
+        // The names that no variable takes, each with the name it is printed as: one is told once.
+        var keptNowhere: [String: String] = [:]
+        for instruction in instructions {
+            guard case let .handleError(message, parts) = instruction.opcode else {
+                continue
+            }
+            var bound: [String] = []
+            if let name = function.literal(message)?.bytes {
+                bound.append(String(decoding: name, as: UTF8.self))
+            }
+            var seen = Visited()
+            var link = function.literal(parts)?.binding
+            while let binding = link, seen.enter(.binding(binding)) {
+                if let name = binding.value.bytes {
+                    bound.append(String(decoding: name, as: UTF8.self))
+                }
+                link = binding.next.binding
+            }
+            for name in bound where !stored.contains(name.lowercased()) {
+                var message = "on error gives a value to \(name.quoted), which is the name of no variable of the handler"
+                let free = stored.firstIndex(of: nil).flatMap { out.indices.contains($0) ? $0 : nil }
+                var shown = name
+                if let free {
+                    stored[free] = name.lowercased()
+                    message += ": the system gives the name to the first variable without one, variable \(free)"
+                    // The variable gives up the name it was printed under.
+                    taken[out[free].lookAlikeKey, default: 1] -= 1
+                } else {
+                    message += ": the system keeps the value nowhere"
+                }
+                if let known = keptNowhere[name.lowercased()] {
+                    shown = known
+                } else {
+                    if globals.contains(name.lookAlikeKey) || taken[name.lookAlikeKey, default: 0] > 0 {
+                        shown = free.map { "\(name)_\($0)" } ?? "\(name)_"
+                        while globals.contains(shown.lookAlikeKey) || taken[shown.lookAlikeKey, default: 0] > 0 {
+                            shown += "_"
+                        }
+                        printed[name.lowercased()] = shown
+                        message += "; another variable of the handler, or a global that it uses, is printed under that name: it is printed as \(shown)"
+                    }
+                    taken[shown.lookAlikeKey, default: 0] += 1
+                }
+                if let free {
+                    out[free] = shown
+                } else {
+                    keptNowhere[name.lowercased()] = shown
+                }
+                self.report(function.offset, at: instruction.offset, message)
+                if self.options.strict {
+                    throw ScriptError(message)
+                }
+            }
+        }
+        return (out, printed)
+    }
+
+    /**
+     The names of the globals that the code reads or sets
+     (`PushGlobal`, `PopGlobal`), as `String.lookAlikeKey` gives them.
+     */
+    func globalKeys(of function: Function, _ instructions: [Instruction]) -> Set<String> {
+        var globals: Set<String> = []
+        for instruction in instructions {
+            switch instruction.opcode {
+            case let .pushGlobal(literal), let .popGlobal(literal):
+                if let name = function.literal(literal)?.bytes {
+                    globals.insert(String(decoding: name, as: UTF8.self).lookAlikeKey)
+                }
+            default:
+                break
+            }
+        }
+        return globals
+    }
+
     /** The handlers that the last functions defined when they run, to print after them. */
     func takeHandlersDefinedAtRunTime() -> [Member] {
         defer { self.handlersDefinedAtRunTime = [] }
@@ -993,14 +1122,10 @@ final class Decompiler {
      - Throws: in strict mode, on the first name that is used twice.
      */
     func distinctNames(_ names: [String], of function: Function, _ instructions: [Instruction]) throws -> [String] {
-        var globals: Set<String> = []
+        let globals = self.globalKeys(of: function, instructions)
         var used: Set<Int> = []
         for instruction in instructions {
             switch instruction.opcode {
-            case let .pushGlobal(literal), let .popGlobal(literal):
-                if let name = function.literal(literal)?.bytes {
-                    globals.insert(String(decoding: name, as: UTF8.self).lookAlikeKey)
-                }
             case let .pushVariable(index), let .popVariable(index), let .repeatInCollection(index), let .repeatInRange(index):
                 used.insert(index)
             default:

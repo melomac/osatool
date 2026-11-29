@@ -672,7 +672,11 @@ extension State {
         guard let (_, node) = self.current(\.tryNode) else {
             return
         }
-        node.errorName = self.literalName(message)
+        // A name is printed as the variable that takes it is: see `Decompiler.withErrorNames`.
+        func printed(_ name: String) -> String {
+            self.errorNames[name.lowercased()] ?? name
+        }
+        node.errorName = printed(self.literalName(message))
         var seen = Visited()
         var link = self.function.literal(parts)?.binding
         while let binding = link, seen.enter(.binding(binding)) {
@@ -680,7 +684,7 @@ extension State {
             let code = binding.key.object?.constant.map { Code4(rawValue: UInt32(truncatingIfNeeded: $0)) }
             if let label = code.flatMap({ ErrorLabel(code: $0) }) ?? (node.parameters.isEmpty ? .number : nil) {
                 if let name = binding.value.bytes {
-                    node.parameters.append(ErrorParameter(label, Variable(name: String(decoding: name, as: UTF8.self))))
+                    node.parameters.append(ErrorParameter(label, Variable(name: printed(String(decoding: name, as: UTF8.self)))))
                 } else if !binding.value.isNull {
                     node.parameters.append(ErrorParameter(label, self.decompiler.literal(binding.value, in: self.function.offset)))
                 }

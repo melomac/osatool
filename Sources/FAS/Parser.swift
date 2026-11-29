@@ -95,6 +95,8 @@ final class Parser {
     var reuse: Header?
     var refErrors = 0
     var diagnostics: [Diagnostic] = []
+    /** The identifiers whose value is not their key, reported once each: see `loadUserIdentifier`. */
+    var otherNames: Set<[UInt8]> = []
 
     /**
      Creates a parser. The table of references starts empty: no number
@@ -595,6 +597,21 @@ final class Parser {
 
      The value is the name as the user typed it. When it is empty, the key
      is the name.
+
+     The system knows an identifier by its key (`FasLoadUserIdentifier`
+     gives the two to `UASInternUserIdentifier`): two identifiers with
+     one key are one variable, or one handler, whatever their values
+     are. The compiler writes the name in lower case as the key, so the
+     value says nothing more than its letter case. A file changed by
+     hand can show one name and keep another:
+
+     ```
+     key "evil", value "helper"      printed as `helper()`, it would read as a call
+                                     to the handler `helper`; the system calls `evil`
+     ```
+
+     So a value that is not its key in another letter case is not
+     used: the key is the name, and that is reported.
      */
     func loadUserIdentifier(_ size: UInt16) throws -> Value {
         let tag = try u8()
@@ -612,6 +629,17 @@ final class Parser {
         }
         var value = try readN(Int(valueLength))
         if valueLength == 0 {
+            value = key
+        }
+        if valueLength != 0, !key.isKey(of: value) {
+            // The name to print is the one the system knows the identifier by.
+            if self.otherNames.insert(key + [0] + value).inserted {
+                let message = "an identifier is shown as \(value.quoted) and kept as \(key.quoted): the system knows it by the second name, which is the one printed"
+                self.diagnostics.append(Diagnostic(stage: .parse, offset: self.offset(), message: message))
+                if self.options.strict {
+                    throw ScriptError(message)
+                }
+            }
             value = key
         }
         let payload = UInt32(keyLength) + UInt32(valueLength) + 4
@@ -735,5 +763,21 @@ extension Value {
         default:
             .typedData(TypedData(type: tag, data: bytes))
         }
+    }
+}
+
+extension [UInt8] {
+    /**
+     True when these bytes are the key of the identifier that is shown
+     as `name`: the name in lower case. The system makes the key with
+     `tolower` on each byte, which changes the ASCII letters only; a
+     name in another alphabet is its own key, or the one a full change
+     of case gives.
+     */
+    func isKey(of name: [UInt8]) -> Bool {
+        if self == name.map({ $0 >= 0x41 && $0 <= 0x5a ? $0 + 0x20 : $0 }) {
+            return true
+        }
+        return self == Array(String(decoding: name, as: UTF8.self).lowercased().utf8)
     }
 }

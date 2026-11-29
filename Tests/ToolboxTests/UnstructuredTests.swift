@@ -305,3 +305,37 @@ func `compiled code has no finding`(input: String) throws {
     #expect(listing.functions.allSatisfy { $0.findings.isEmpty && $0.hiddenInstructions.isEmpty })
     #expect(!listing.functions.contains { $0.instructions.contains(where: \.unreachable) })
 }
+
+/**
+ An identifier is stored with a key and with the name as it was typed.
+ The system knows it by the key, which the compiler makes from the name
+ in lower case. Here the key of the handler `stackResultProbe` is
+ changed, everywhere it is stored:
+
+ ```
+ key "stackresultprobe", name "stackResultProbe"   →   key "xtackresultprobe", name "stackResultProbe"
+ ```
+
+ The handler and its call are the ones of `xtackresultprobe` for the
+ system. Printed with the name, they would read as another handler.
+ */
+@Test func `an identifier is printed by the name the system knows it by`() throws {
+    var script = try TestData.bytes("compiled/stack_result_opcodes.scpt")
+    let key = Array("stackresultprobe".utf8)
+    let places = script.indices.filter { script[$0...].starts(with: key) }
+    try #require(!places.isEmpty)
+    for place in places {
+        script[place] = UInt8(ascii: "x")
+    }
+    let result = try decompile(script)
+    #expect(result.source.hasPrefix("on xtackresultprobe()\n"))
+    #expect(result.source.hasSuffix("end xtackresultprobe\n\nreturn xtackresultprobe()\n"))
+    #expect(result.diagnostics.map(\.message) == [
+        #"an identifier is shown as "stackResultProbe" and kept as "xtackresultprobe": the system knows it by the second name, which is the one printed"#,
+    ])
+    #expect(throws: (any Error).self) {
+        try decompile(script, options: DecompileOptions(strict: true))
+    }
+    // The file as the compiler wrote it has nothing to report.
+    #expect(try decompile(TestData.bytes("compiled/stack_result_opcodes.scpt")).diagnostics.isEmpty)
+}

@@ -60,6 +60,13 @@ package extension Binary {
     }
 }
 
+package extension DefaultedPattern {
+    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+        self.pattern = rewrite(self.pattern)
+        self.value = rewrite(self.value)
+    }
+}
+
 package extension Coerce {
     func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
         self.value = rewrite(self.value)

@@ -31,6 +31,8 @@ extension SourceFormatter {
             self.binary(node, place)
         case let node as Coerce:
             self.coerce(node, place)
+        case let node as DefaultedPattern:
+            self.expr(node.pattern) + " : " + self.expr(node.value)
         case let node as GetExpr:
             self.wrap("get " + self.expr(node.value), .value, in: place)
         case let node as Reference:

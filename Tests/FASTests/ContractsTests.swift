@@ -150,15 +150,30 @@ func contractParser(_ data: [UInt8]) -> Parser {
         data += Array(value.utf8)
         return data
     }
+    // The key is the name in lower case, and the value the name as it was typed.
     let tests: [(key: String, value: String, want: String)] = [
-        ("sourceName", "compiledName", "compiledName"),
+        ("totalcount", "totalCount", "totalCount"),
         ("sourceName", "", "sourceName"),
+        ("été", "Été", "Été"),
     ]
     for test in tests {
         let encoded = encode(test.key, test.value)
-        let value = try contractParser(encoded).loadBody(-1, 11, UInt16(encoded.count - 1))
+        let parser = contractParser(encoded)
+        let value = try parser.loadBody(-1, 11, UInt16(encoded.count - 1))
         #expect(value == .bytes(Array(test.want.utf8)))
+        #expect(parser.diagnostics.isEmpty, "\(test.key)")
     }
+
+    // The system knows an identifier by its key. A value that is another name is not
+    // used: shown as `helper`, a call would read as one to another handler.
+    let other = encode("evil", "helper")
+    let parser = contractParser(other + other)
+    #expect(try parser.loadBody(-1, 11, UInt16(other.count - 1)) == .bytes(Array("evil".utf8)))
+    #expect(try parser.loadBody(-1, 11, UInt16(other.count - 1)) == .bytes(Array("evil".utf8)))
+    // It is reported once for the two.
+    #expect(parser.diagnostics.map(\.message) == [
+        #"an identifier is shown as "helper" and kept as "evil": the system knows it by the second name, which is the one printed"#,
+    ])
 
     #expect(throws: (any Error).self, "invalid marker accepted") {
         try contractParser([0]).loadBody(-1, 11, 0)

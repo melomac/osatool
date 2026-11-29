@@ -74,21 +74,42 @@ extension Label {
 }
 
 /**
- The shape of a handler parameter, as the compiler stores it:
+ The shape of a handler parameter, as the compiler stores it, and as
+ the system reads it when the handler is called
+ (`TUASEnvironment::BindHeapArguments`):
 
  ```
- a byte string            a name                  x
- a vector of class 4      a list of patterns      {a, b}
- a chain of bindings      a record of patterns    {x:a, y:b}
+ an identifier            a name                       x
+ a vector of class 4,     a list of patterns           {a, b}
+ or a chain of pairs
+ a chain of bindings      a record of patterns         {x:a, y:b}
+ a vector of class 123    a pattern with a type,       x as integer
+                          a default value, or both     x : "?"
+ any other value          a value that the argument    1
+                          must be equal to
  ```
 
  The positional parameters of a user handler are stored as one list:
  `on mix(a, b)` has the same pattern as `on run {a, b}`.
+
+ Only a name takes a variable of the handler: the names take the first
+ variables, in the order they are met. So a value in a pattern must
+ not be read as a name. In `on f(1, x)`, `x` is the first variable:
+ read as two names, the pattern would give `x` to the first argument,
+ and the body would read as using that one.
  */
 indirect enum ParameterPattern {
     case name(Value)
     case list([ParameterPattern])
     case record([(label: Value, pattern: ParameterPattern)])
+    /** A value that the argument must be equal to. It takes no variable. */
+    case literal(Value)
+    /**
+     A pattern with a type (`as integer`, `as {text, list}`), a default
+     value, or both. `null` stands for the one that is missing. The
+     pattern is `nil` when it names nothing.
+     */
+    case typed(ParameterPattern?, type: Value, defaultValue: Value)
 
     /** The number of names in the pattern. */
     var nameCount: Int {
@@ -99,21 +120,39 @@ indirect enum ParameterPattern {
             items.reduce(0) { $0 + $1.nameCount }
         case let .record(fields):
             fields.reduce(0) { $0 + $1.pattern.nameCount }
+        case .literal:
+            0
+        case let .typed(pattern, _, _):
+            pattern?.nameCount ?? 0
         }
     }
 
     /**
-     Turns the pattern into an expression: a variable, a list or a
-     record. Each name of the pattern takes the next name of `names`.
+     Turns the pattern into an expression: a variable, a list, a
+     record, a value. Each name of the pattern takes the next name of
+     `names`.
+
+     - `literal`: converts a stored value: see `Decompiler.literal`.
      */
-    func expr(_ names: inout ParameterNames) -> any Expr {
+    func expr(_ names: inout ParameterNames, _ literal: (Value) -> any Expr) -> any Expr {
         switch self {
         case .name:
-            Variable(name: names.next())
+            return Variable(name: names.next())
         case let .list(items):
-            List(elements: items.map { $0.expr(&names) })
+            return List(elements: items.map { $0.expr(&names, literal) })
         case let .record(fields):
-            Record(fields: fields.map { RecordField(label: $0.label.literal, value: $0.pattern.expr(&names)) })
+            return Record(fields: fields.map { RecordField(label: $0.label.literal, value: $0.pattern.expr(&names, literal)) })
+        case let .literal(value):
+            return literal(value)
+        case let .typed(pattern, type, defaultValue):
+            var receiver: any Expr = pattern?.expr(&names, literal) ?? MissingLiteral()
+            if !type.isNull {
+                receiver = Coerce(value: receiver, type: literal(type))
+            }
+            if !defaultValue.isNull {
+                receiver = DefaultedPattern(pattern: receiver, value: literal(defaultValue))
+            }
+            return receiver
         }
     }
 }
@@ -147,6 +186,20 @@ struct ParameterNames {
 struct ParameterReader {
     var budget = 4096
     static let maxDepth = 32
+    /**
+     The names of the variables of the function, as they are stored,
+     and how many of them the names read so far have taken.
+
+     A word of a dictionary can be the name of a parameter:
+     `on localized(key)`. It is stored as a code, like a class or a
+     constant that the pattern compares the argument with:
+     `on f(missing value, x)`. The compiler keeps a variable for the
+     first kind only, and stores the code as its name. So a code is a
+     name when the next variable has it for a name, and a value when
+     it does not.
+     */
+    var variables: [Value] = []
+    var nameIndex = 0
 
     /**
      Reads one pattern.
@@ -157,6 +210,7 @@ struct ParameterReader {
     mutating func pattern(_ value: Value, depth: Int = 0) -> ParameterPattern? {
         self.budget -= 1
         if self.budget < 0 || depth > Self.maxDepth {
+            self.nameIndex += 1
             return .name(value)
         }
         switch value {
@@ -166,18 +220,39 @@ struct ParameterReader {
             return nil
         case let .binding(binding) where binding.empty:
             return nil
+        case let .vector(vector) where vector.hasType && vector.type == 123 && vector.children.count > 3:
+            // The pattern, its type, its default value.
+            return .typed(self.pattern(vector.children[1], depth: depth + 1), type: vector.children[2], defaultValue: vector.children[3])
         case let .vector(vector):
             guard
                 vector.children.count > 2,
                 let nested = vector.children[2].vector
             else {
-                return .name(value)
+                // A text, or another value in a vector.
+                return .literal(value)
             }
-            return .list(nested.children.dropFirst(nested.hasType ? 1 : 0).map { self.pattern($0, depth: depth + 1) ?? .name($0) })
+            return .list(nested.children.dropFirst(nested.hasType ? 1 : 0).map { self.pattern($0, depth: depth + 1) ?? .literal($0) })
+        case .pair:
+            // A list stored as a chain: the system reads its items like those of a vector.
+            var items: [ParameterPattern] = []
+            var seen = Visited()
+            var current = value.pair
+            while let cell = current, !cell.empty, self.budget > 0, seen.enter(cell) {
+                items.append(self.pattern(cell.head, depth: depth + 1) ?? .literal(cell.head))
+                current = cell.tail.pair
+            }
+            return .list(items)
         case .binding:
             return .record(self.fields(value, depth: depth + 1))
-        default:
+        case .bytes:
+            self.nameIndex += 1
             return .name(value)
+        case .object(.constant) where self.variables.indices.contains(self.nameIndex) && self.variables[self.nameIndex] == value:
+            // A word of a dictionary used as the name of the parameter.
+            self.nameIndex += 1
+            return .name(value)
+        default:
+            return .literal(value)
         }
     }
 
@@ -191,7 +266,7 @@ struct ParameterReader {
         var seen = Visited()
         var current = value.binding
         while let cell = current, !cell.empty, self.budget > 0, seen.enter(cell) {
-            fields.append((cell.key, self.pattern(cell.value, depth: depth) ?? .name(cell.value)))
+            fields.append((cell.key, self.pattern(cell.value, depth: depth) ?? .literal(cell.value)))
             current = cell.next.binding
         }
         return fields
@@ -208,6 +283,7 @@ struct StoredParameters {
 
     init(_ function: Function) {
         var reader = ParameterReader()
+        reader.variables = function.variables
         self.direct = reader.pattern(function.arguments)
         self.labeled = reader.fields(function.labels)
     }
@@ -225,17 +301,18 @@ struct StoredParameters {
        positional parameters: `on mix(a, b)`. In every other case the
        pattern is one direct parameter: `on run {a, b}`.
      - `variables`: the names of the variables of the function.
+     - `literal`: converts a stored value: see `Decompiler.literal`.
      */
-    func parameters(isUserHandler: Bool, variables: [String]) -> [Parameter] {
+    func parameters(isUserHandler: Bool, variables: [String], literal: (Value) -> any Expr = { $0.literal }) -> [Parameter] {
         var names = ParameterNames(variables: variables)
         var parameters: [Parameter] = []
         if isUserHandler, self.labeled.isEmpty, case let .list(items)? = direct {
-            parameters = items.map { Parameter(receiver: $0.expr(&names)) }
+            parameters = items.map { Parameter(receiver: $0.expr(&names, literal)) }
         } else if let direct {
-            parameters.append(Parameter(receiver: direct.expr(&names)))
+            parameters.append(Parameter(receiver: direct.expr(&names, literal)))
         }
         for item in self.labeled {
-            parameters.append(Parameter(receiver: item.pattern.expr(&names), label: Label(stored: item.label)))
+            parameters.append(Parameter(receiver: item.pattern.expr(&names, literal), label: Label(stored: item.label)))
         }
         return parameters
     }

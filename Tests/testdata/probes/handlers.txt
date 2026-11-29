@@ -82,6 +82,36 @@ end c
 on t()
     return {a({1, 2}), b({1, {2, 3}}, 4), c({name:"n", id:1})}
 end t
+--- typed parameters
+on f(x as integer, y as {text, list})
+    return {x, y}
+end f
+
+on t()
+    return f(1, "a")
+end t
+--- optional parameters
+use AppleScript version "2.4"
+
+on greet given firstName:f : "?", lastName:l : missing value, flag:b : true
+    return {f, l, b}
+end greet
+
+on t()
+    return greet given firstName:"a"
+end t
+--- values in parameter patterns
+on f(1, x)
+    return x
+end f
+
+on g("a", {b, 2}, c)
+    return {b, c}
+end g
+
+on t()
+    return {f(1, 2), g("a", {3, 2}, 4)}
+end t
 --- recursion
 on fact(n)
     if n ≤ 1 then return 1

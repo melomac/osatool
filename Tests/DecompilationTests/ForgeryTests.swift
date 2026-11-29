@@ -493,3 +493,90 @@ private func currentApplication() -> Value {
     #expect(!source.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("do shell script") })
     #expect(rebuilt.diagnostics.map(\.description).allSatisfy { !$0.marked().isEmpty && $0.marked() == $0.marked().marked() })
 }
+
+// MARK: - The names of `on error`
+
+/**
+ The system gives a name of `on error` that no variable has to the
+ first variable without a name. That name can be the one another
+ variable is printed under:
+
+ ```
+ on error var_1          variable 0 takes the name
+ var_1                   variable 1, which has no name, is printed so
+ ```
+
+ The two would read as one variable. The one of `on error` is printed
+ under another name, in that line too.
+ */
+@Test func `a name of on error that another variable is printed under is printed apart`() throws {
+    // ErrorHandler → 7, Push1, EndErrorHandler → 13, HandleError 0 1, PushVariable 0, Return.
+    let code: [UInt8] = [0x14, 0x00, 0x06, 0x6b, 0x57, 0x00, 0x08, 0x58, 0x00, 0x00, 0x00, 0x01, 0xa0, 0x0f]
+    let vector = Vector(type: 16, hasType: true, children: [
+        .null, bytes("main"), .null, .null, .null,
+        .vector(Vector(children: [.null, .null])), .vector(Vector(children: [bytes("var_1"), .null])), .bytes(code),
+    ])
+    let decompiler = try makeDecompiler()
+    let handler = try decompiler.function(#require(Function(offset: 2, vector: vector)), [])
+    #expect(decompiler.diagnostics.map(\.message) == [
+        #"on error gives a value to "var_1", which is the name of no variable of the handler: the system gives the name to the first variable without one, variable 0; "#
+            + "another variable of the handler, or a global that it uses, is printed under that name: it is printed as var_1_0",
+    ])
+    let block = try #require(handler.body.compactMap { $0 as? Try }.first)
+    #expect(block.errorName == "var_1_0")
+    #expect(((block.errorBody.first as? AST.Expression)?.value as? Variable)?.name == "var_1_0")
+    // The names of the two variables differ.
+    #expect(try decompiler.withErrorNames(["var_0", "var_1"], of: #require(Function(offset: 2, vector: vector)), decode(2, code, strict: false).instructions).names == ["var_1_0", "var_1"])
+}
+
+/**
+ The variables of `on error` are found by their names, not by their
+ place (`BCHandleError`). Here the line names `secret`, which no
+ variable of the handler has:
+
+ ```
+ try
+     1
+ on error secret        HandleError, with the literal "secret"
+     var_0              PushVariable 0
+ end try
+ ```
+
+ The system gives the name, and the message of the error, to the first
+ variable that has no name. Printed as `var_0`, it would read as a
+ variable that the `on error` line has nothing to do with.
+ */
+@Test func `a name of on error that no variable has is reported`() throws {
+    // ErrorHandler → 7, Push1, EndErrorHandler → 13, HandleError 0 1, PushVariable 0, Return.
+    let code: [UInt8] = [0x14, 0x00, 0x06, 0x6b, 0x57, 0x00, 0x08, 0x58, 0x00, 0x00, 0x00, 0x01, 0xa0, 0x0f]
+    func function(_ variables: [Value]) throws -> Function {
+        let vector = Vector(type: 16, hasType: true, children: [
+            .null, bytes("main"), .null, .null, .null,
+            .vector(Vector(children: variables)), .vector(Vector(children: [bytes("secret"), .null])), .bytes(code),
+        ])
+        return try #require(Function(offset: 2, vector: vector))
+    }
+    // One variable, without a name.
+    let decompiler = try makeDecompiler()
+    let handler = try decompiler.function(function([.null]), [])
+    #expect(decompiler.diagnostics.map(\.description) == [
+        #"decompile at 0x7: on error gives a value to "secret", which is the name of no variable of the handler: the system gives the name to the first variable without one, variable 0"#,
+    ])
+    let block = try #require(handler.body.compactMap { $0 as? Try }.first)
+    #expect(block.errorName == "secret")
+    #expect(((block.errorBody.first as? AST.Expression)?.value as? Variable)?.name == "secret")
+
+    // One variable with another name: the value is kept nowhere.
+    let other = try makeDecompiler()
+    _ = try other.function(function([bytes("x")]), [])
+    #expect(other.diagnostics.map(\.message) == [#"on error gives a value to "secret", which is the name of no variable of the handler: the system keeps the value nowhere"#])
+
+    // A variable of that name, in any letter case: nothing to report.
+    let named = try makeDecompiler()
+    _ = try named.function(function([bytes("Secret")]), [])
+    #expect(named.diagnostics.isEmpty)
+
+    #expect(throws: ScriptError.self) {
+        try makeDecompiler(strict: true).function(function([.null]), [])
+    }
+}

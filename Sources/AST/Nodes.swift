@@ -346,6 +346,11 @@ package struct Parameter {
                 node.elements.flatMap { names(in: $0) }
             case let node as Record:
                 node.fields.flatMap { names(in: $0.value) }
+            case let node as Coerce:
+                // A parameter with a type: `x as integer`.
+                names(in: node.value)
+            case let node as DefaultedPattern:
+                names(in: node.pattern)
             default:
                 []
             }

@@ -206,6 +206,12 @@ final class State {
     var isInitializer = false
     /** True once an instruction was found to run with other values than the ones read: see `Decompiler.stackCheck`. */
     var usesOtherValues = false
+    /**
+     The names of `on error` lines that are printed as another name,
+     in lower case, each with the name printed: see
+     `Decompiler.withErrorNames`.
+     */
+    var errorNames: [String: String] = [:]
     /** For code whose jumps are not those of a compiler: how it is printed. See `RunPlan`. */
     var plan: RunPlan?
     /**
