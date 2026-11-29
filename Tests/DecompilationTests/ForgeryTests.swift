@@ -799,9 +799,9 @@ private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [
  one. In a file changed by hand they can differ.
  */
 @Test func `an alias that names two applications is reported`() throws {
-    func application(_ record: [UInt8]) throws -> (String?, [String]) {
+    func application(_ record: [UInt8], creator: Code4 = Code4()) throws -> (String?, [String]) {
         let decompiler = try makeDecompiler()
-        let value = decompiler.literal(.descriptor(Descriptor(type: "alis", content: record)), in: 2)
+        let value = decompiler.literal(.descriptor(Descriptor(type: "alis", content: record, creator: creator)), in: 2)
         return ((value as? Application)?.name, decompiler.diagnostics.map(\.message))
     }
     // As the system writes it: one name.
@@ -814,4 +814,18 @@ private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [
     let other = try application(aliasRecord(name: "Finder.app", unicodeName: "Finder.app", path: "System/Applications/Utilities/Terminal.app"))
     #expect(other.0 == "Finder")
     #expect(other.1 == [#"the alias of the application "Finder" also names "Terminal": the system can open another application than the one printed"#])
+
+    // An application is stored with its creator code too. The system looks for a running
+    // application of that name, then for a running one that has the code: here the Finder.
+    let calculator = aliasRecord(name: "Calculator.app", unicodeName: "Calculator.app", path: "System/Applications/Calculator.app")
+    let coded = try application(calculator, creator: "MACS")
+    #expect(coded.0 == "Calculator")
+    #expect(coded.1 == [
+        #"the application "Calculator" is stored with the creator code "MACS", which is the one of finder: when "Calculator" is not running, the system sends to the application that has this code"#,
+    ])
+    // The code of the application itself, no code, and a code that the tool does not know say nothing.
+    let finder = aliasRecord(name: "Finder.app", unicodeName: "Finder.app", path: "System/Library/CoreServices/Finder.app")
+    #expect(try application(finder, creator: "MACS").1.isEmpty)
+    #expect(try application(calculator).1.isEmpty)
+    #expect(try application(calculator, creator: "Xyz1").1.isEmpty)
 }

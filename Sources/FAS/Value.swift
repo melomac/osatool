@@ -96,14 +96,23 @@ package struct TypedData: Equatable {
     }
 }
 
-/** An Apple event descriptor: a four-byte type and its content. */
+/**
+ An Apple event descriptor: a four-byte type and its content.
+
+ The descriptor of an application has one thing more, stored before
+ it: the creator code of the application, or zero. The system finds
+ the application with its name and with this code
+ (`UASPushApplicationFromNameAndSignature`).
+ */
 package struct Descriptor: Equatable {
     package var type: Code4
     package var content: [UInt8]
+    package var creator: Code4
 
-    package init(type: Code4 = Code4(), content: [UInt8] = []) {
+    package init(type: Code4 = Code4(), content: [UInt8] = [], creator: Code4 = Code4()) {
         self.type = type
         self.content = content
+        self.creator = creator
     }
 }
 

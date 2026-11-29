@@ -292,6 +292,12 @@ struct LiteralPath {
                     let list = others.map(\.quoted).joined(separator: " and ")
                     self.notes.append("the alias of the application \(name.quoted) also names \(list): the system can open another application than the one printed")
                 }
+                if let owner = descriptor.creator.knownApplication(otherThan: name) {
+                    self.notes.append(
+                        "the application \(name.quoted) is stored with the creator code \(descriptor.creator.bytes.quoted), which is the one of \(owner): "
+                            + "when \(name.quoted) is not running, the system sends to the application that has this code",
+                    )
+                }
                 return Application(name: name)
             }
             return self.data(descriptor.content, RawDataLiteral(type: descriptor.type, data: descriptor.content))
@@ -889,5 +895,51 @@ extension String {
             }
         }
         return true
+    }
+}
+
+extension Code4 {
+    /**
+     The creator codes of applications of the system that scripts name
+     often, each with the names the application has had, in lower case.
+     They are the ones found in the scripts used for the tests, and a
+     few that have been the same for decades.
+     */
+    static let knownCreators: [Code4: [String]] = [
+        "MACS": ["finder"], "sevs": ["system events"], "ToyS": ["script editor", "applescript editor"],
+        "hbwr": ["help viewer"], "imev": ["image events"], "emal": ["mail"], "sfri": ["safari"],
+        "sprf": ["system preferences", "system settings"], "aspx": ["system profiler", "system information"],
+        "trmx": ["terminal"], "ttxt": ["textedit"], "hook": ["itunes", "music"], "wrbt": ["ical", "calendar"],
+        "adrb": ["address book", "contacts"], "dbev": ["database events"],
+    ]
+
+    /**
+     Returns the name of the application that this creator code is
+     known to be the one of, when it is not `name`.
+
+     An application is stored with its name and with its creator code.
+     The system looks for a running application of that name, then for
+     a running one that has the code, and only then for an application
+     of that name that is not running
+     (`CFURLCreateFromApplicationNameAndContainer`). So the code decides
+     when the named application is not running:
+
+     ```
+     name "Calculator", code MACS      `tell application "Calculator"` is sent to the
+                                       Finder, which always runs
+     ```
+
+     The tool knows a few codes. A code that it does not know says
+     nothing: `nil`.
+     */
+    func knownApplication(otherThan name: String) -> String? {
+        guard let names = Self.knownCreators[self] else {
+            return nil
+        }
+        var plain = name.lowercased()
+        if plain.hasSuffix(".app") {
+            plain.removeLast(4)
+        }
+        return names.contains(plain) ? nil : names[0]
     }
 }

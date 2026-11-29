@@ -428,8 +428,45 @@ final class Parser {
     func loadPointerBlock(_ ref: Int16, _ size: UInt16) throws -> Value {
         let vector = Vector()
         try register(ref, .vector(vector))
-        vector.children = try self.loadRefs(Int(size), 0)
+        if let count = try self.referenceCount(size, plus: 0, of: "pointer block") {
+            vector.children = try self.loadRefs(count, 0)
+        }
         return .vector(vector)
+    }
+
+    /**
+     Returns the number of slots of a block that says it has `size`
+     references after `extra` slots of its own, or `nil` when the
+     system reads none of them.
+
+     The system counts the slots in 16 bits, with a sign
+     (`TInferiorRefList`). A block of 32,767 slots or more has a
+     negative count, or one that starts again from zero: the loop that
+     reads the references does not run, and what follows the header in
+     the file is read as the next objects. So a file can hold a block
+     that seems to have tens of thousands of references, which the
+     system steps over without reading them:
+
+     ```
+     pointer block, size 40000     the system: no reference; the next object starts here
+                                   read with its size: 40,000 references, then other objects
+     ```
+
+     Read with its size, the file would give another script than the
+     one the system loads. The compiler writes no such block: it is
+     read as empty, like the system does, and that is reported.
+     */
+    func referenceCount(_ size: UInt16, plus extra: Int, of what: String) throws -> Int? {
+        let slots = Int(size) + extra
+        if slots <= Int(Int16.max) {
+            return slots
+        }
+        let message = "\(what) of size \(size) is read as empty"
+        self.diagnostics.append(Diagnostic(stage: .parse, offset: self.offset(), message: message))
+        if self.options.strict {
+            throw ScriptError(message)
+        }
+        return nil
     }
 
     func loadValueBlock(_ ref: Int16, _ size: UInt16) throws -> Value {
@@ -441,18 +478,13 @@ final class Parser {
         // Registered before its children: see `loadPointerBlock`.
         let vector = Vector(type: tag, hasType: true)
         try register(ref, .vector(vector))
-        if size == 0xffff {
-            // The framework adds 1 to the size in 16 bits: the count is 0,
-            // and it reads no reference. Slot 0 is kept, as for any block.
-            let message = "value block of size 65535 is read as empty"
-            self.diagnostics.append(Diagnostic(stage: .parse, offset: self.offset(), message: message))
-            if self.options.strict {
-                throw ScriptError(message)
-            }
+        guard let count = try self.referenceCount(size, plus: 1, of: "value block") else {
+            // Slot 0 is kept, as for any block.
             vector.children = [.null]
+            try self.fit(vector)
             return .vector(vector)
         }
-        vector.children = try self.loadRefs(Int(size) + 1, 1)
+        vector.children = try self.loadRefs(count, 1)
         try self.fit(vector)
         return .vector(vector)
     }
@@ -736,7 +768,11 @@ final class Parser {
         let end = try u16()
         let statement = Statement(tag: tag, typeInfo: typeInfo, start: start, end: end)
         try self.register(ref, .statement(statement))
-        statement.children = try self.loadRefs(Int(size) + 3, 3)
+        if let count = try self.referenceCount(size, plus: 3, of: "statement") {
+            statement.children = try self.loadRefs(count, 3)
+        } else {
+            statement.children = [.null, .null, .null]
+        }
         return .statement(statement)
     }
 
@@ -757,11 +793,11 @@ final class Parser {
                 throw ScriptError("descriptor size \(size) below header size")
             }
             _ = try self.readN(82)
-            _ = try self.u32()
+            let creator = try self.readN(4)
             _ = try self.readN(4)
             let type = try readN(4)
             let content = try readN(Int(size) - 94)
-            value = .descriptor(Descriptor(type: Code4(bytes: type), content: content))
+            value = .descriptor(Descriptor(type: Code4(bytes: type), content: content, creator: Code4(bytes: creator)))
         } else {
             let bytes = try readN(Int(size))
             value = Value(dataBlock: tag, bytes)

@@ -302,6 +302,48 @@ func `bundled scripts parse`(name: String) throws {
 }
 
 /**
+ The framework counts the slots of a block in 16 bits with a sign
+ (`TInferiorRefList`): from 32,767 slots on, the count is negative and
+ no reference is read. What follows the header is then the next object
+ of the file, for the system. Read with its size, a block would take
+ tens of thousands of references from there, and the file would give
+ another script than the one the system loads.
+ */
+@Test func `a block with more slots than the system counts is read as empty`() throws {
+    // A block of pointers that says 40000: the two bytes after it are not its references.
+    let pointers = Parser(data: [0xaa, 0xbb], options: defaultOptions)
+    let vector = try #require(pointers.loadBody(1, 16, 40000).vector)
+    #expect(vector.children.isEmpty)
+    #expect(pointers.reader.remaining == 2, "no reference is read")
+    #expect(pointers.diagnostics.map(\.message) == ["pointer block of size 40000 is read as empty"])
+
+    // A block of values has one slot of its own: 32,766 references are the most that are read.
+    let values = Parser(data: [0, 0xaa, 0xbb], options: defaultOptions)
+    let block = try #require(values.loadBody(1, 4, 32767).vector)
+    #expect(block.children == [.null])
+    #expect(values.reader.remaining == 2, "only the class byte is read")
+    #expect(values.diagnostics.map(\.message) == ["value block of size 32767 is read as empty"])
+
+    // A statement has three: its class, its type and its range are read, and nothing more.
+    let statement = Parser(data: [0, 0, 0, 0, 0, 0, 0, 0xaa, 0xbb], options: defaultOptions)
+    _ = try statement.loadBody(1, 13, 32765)
+    #expect(statement.reader.remaining == 2)
+    #expect(statement.diagnostics.map(\.message) == ["statement of size 32765 is read as empty"])
+
+    // The largest block that is read: 32,767 references, which the data does not have here.
+    let largest = Parser(data: [0xaa, 0xbb], options: defaultOptions)
+    #expect(throws: (any Error).self) {
+        try largest.loadBody(1, 16, 32767)
+    }
+    #expect(largest.diagnostics.isEmpty)
+
+    let strict = Parser(data: [0xaa, 0xbb], options: ParseOptions(strict: true, limits: .defaults()))
+    expectError(containing: "40000") {
+        try strict.loadBody(1, 16, 40000)
+    }
+}
+
+/**
  The count of a style table is big-endian. The framework also takes it
  with its two bytes the other way round, when only that fits the size.
  */
