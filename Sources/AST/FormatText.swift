@@ -9,6 +9,11 @@ extension String {
      Only `\`, `"`, line feed, carriage return and tab are escaped. Every
      other character is written as it is, because AppleScript has no `\u`
      escape.
+
+     A character that is not shown as it is (`Unicode.Scalar.hidesText`)
+     is written as a mark, `«U+001B»`. This form is for the places where
+     only a literal can be: `use framework "…"`, `application "…"`. A
+     text that is an expression is written by `stringExpression`.
      */
     var stringLiteral: String {
         var out = String.UnicodeScalarView()
@@ -26,11 +31,55 @@ extension String {
             case "\t":
                 out.append(contentsOf: "\\t".unicodeScalars)
             default:
-                out.append(scalar)
+                if scalar.hidesText {
+                    out.append(contentsOf: scalar.mark.unicodeScalars)
+                } else {
+                    out.append(scalar)
+                }
             }
         }
         out.append("\"")
         return String(out)
+    }
+
+    /**
+     The text as an expression of AppleScript.
+
+     A text with a character that is not shown as it is
+     (`Unicode.Scalar.hidesText`) cannot be one literal: printed raw, an
+     escape sequence would change what the terminal shows, and a mark
+     of direction would turn the line around. AppleScript has no escape
+     for such a character, but it has an expression for it. The text
+     is cut around each one:
+
+     ```
+     "ESC[31mred"          ((character id 27) & "[31mred")
+     ```
+
+     It compiles to the same text. Every other text is its literal.
+     */
+    var stringExpression: String {
+        guard self.unicodeScalars.contains(where: { $0.hidesText && $0 != "\n" && $0 != "\r" && $0 != "\t" }) else {
+            return self.stringLiteral
+        }
+        var pieces: [String] = []
+        var plain = String.UnicodeScalarView()
+        func endPlain() {
+            if !plain.isEmpty {
+                pieces.append(String(plain).stringLiteral)
+                plain = String.UnicodeScalarView()
+            }
+        }
+        for scalar in self.unicodeScalars {
+            if scalar.hidesText, scalar != "\n", scalar != "\r", scalar != "\t" {
+                endPlain()
+                pieces.append("(character id \(scalar.value))")
+            } else {
+                plain.append(scalar)
+            }
+        }
+        endPlain()
+        return "(" + pieces.joined(separator: " & ") + ")"
     }
 
     /**
@@ -54,9 +103,14 @@ extension String {
         if valid {
             return self
         }
-        // Between bars, a bar and a backslash are written after a backslash.
+        // Between bars, a bar and a backslash are written after a backslash. A
+        // character that is not shown as it is has no form there: it is a mark.
         var escaped = String.UnicodeScalarView()
         for scalar in self.unicodeScalars {
+            if scalar.hidesText {
+                escaped.append(contentsOf: scalar.mark.unicodeScalars)
+                continue
+            }
             if scalar == "|" || scalar == "\\" {
                 escaped.append("\\")
             }

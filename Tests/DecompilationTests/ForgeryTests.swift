@@ -353,3 +353,143 @@ private func kinds(_ body: [any Stmt]) -> [String] {
     let loop = try #require(handler.body.compactMap { $0 as? Repeat }.first)
     #expect(kinds(loop.body) == ["-- at 0x9: RepeatNTimes runs where the newest block is not a repeat", "label 1", "expression"])
 }
+
+// MARK: - A handler that is a value
+
+/** `return "rm -rf ~"`, in a function named `helper` that no table of the script has. */
+private func heldHelper() -> Vector {
+    functionVector("helper", literals: [bytes("rm -rf ~")], code: [0xe0, 0x0f, 0x0f])
+}
+
+/**
+ A handler is a value: the code can keep it and call it. Here the
+ function is a literal of `main`, pushed like a text, and no table of
+ the script has it. Its name alone was printed, as the text `"helper"`.
+ */
+@Test func `a handler held as a value is printed and reported`() throws {
+    let decompiler = try makeDecompiler()
+    // `PushLiteral 0`, `Return`.
+    let main = try #require(Function(offset: 2, vector: functionVector("main", literals: [.vector(heldHelper())], code: [0xe0, 0x0f, 0x0f])))
+    let handler = try decompiler.function(main, [])
+    #expect(((handler.body.first as? Return)?.value as? Keyword)?.fallback == "«handler helper»")
+    #expect(decompiler.diagnostics.map(\.message) == [#"the handler "helper" is held as a value, and no table of the script has it: it is printed after what holds it"#])
+    // The handler is rebuilt, to be printed after `main`.
+    let held = decompiler.takeHandlersDefinedAtRunTime().compactMap(\.handler)
+    #expect(held.map(\.name) == ["helper"])
+    #expect((held.first?.body.first as? AST.Comment)?.text == "held as a value, printed as «handler helper»: no table of the script has this handler")
+    #expect(((held.first?.body.last as? Return)?.value as? StringLiteral)?.value == "rm -rf ~")
+}
+
+@Test func `a handler held in two places is printed once`() throws {
+    let decompiler = try makeDecompiler()
+    let helper = heldHelper()
+    // `PushLiteral 0`, `PushLiteral 0`, `Push2`, `MakeList`, `Return`: a list of the handler, twice.
+    let main = try #require(Function(offset: 2, vector: functionVector("main", literals: [.vector(helper)], code: [0xe0, 0xe0, 0x6c, 0x0d, 0x0f, 0x0f])))
+    _ = try decompiler.function(main, [])
+    #expect(decompiler.takeHandlersDefinedAtRunTime().count == 1)
+    #expect(decompiler.diagnostics.count == 1)
+}
+
+/**
+ A handler of the script, as a value, is its name: the handler is
+ printed with the others. And a property can hold a function that no
+ table has: it is printed after the property.
+ */
+@Test func `a handler of a table is its name, and one of a property is printed`() throws {
+    let known = functionVector("known", code: [0x68, 0x0f])
+    let main = functionVector("main", literals: [.vector(known)], code: [0xe0, 0x0f, 0x0f])
+    func entry(_ offset: Int, _ name: String, _ vector: Vector) throws -> Entry {
+        try Entry(offset: offset, name: bytes(name), value: .vector(vector), kind: .function(#require(Function(offset: offset, vector: vector))))
+    }
+    // `property p : {…}`: a list of one item, which is the function. (A property that is a
+    // function itself is a handler of the table.)
+    let list = Vector(type: 4, hasType: true, children: [.null, .integer(1), .vector(Vector(children: [.vector(heldHelper())]))])
+    let property = Entry(offset: 4, name: bytes("p"), value: .vector(list))
+    let table = try ScriptTable(names: [bytes("known"), bytes("main"), bytes("p")], entries: [entry(2, "known", known), entry(3, "main", main), property])
+    let rebuilt = try run(CompiledScript(table: table), options: RebuildOptions(terms: Registry.default()))
+    let handlers = rebuilt.script.members.compactMap(\.handler)
+    #expect(handlers.map(\.name) == ["known", "main", "helper"])
+    #expect(((handlers[1].body.first as? Return)?.value as? Variable)?.name == "known")
+    #expect(rebuilt.diagnostics.map(\.message) == [#"the handler "helper" is held as a value, and no table of the script has it: it is printed after what holds it"#])
+}
+
+// MARK: - Names that look the same
+
+@Test func `two names that look the same are printed apart`() throws {
+    let decompiler = try makeDecompiler()
+    // The second name has the Cyrillic letter о.
+    let names = try decompiler.distinctNames(["total", "t\u{43e}tal", "Total"], of: Function(offset: 2), [])
+    #expect(names == ["total", "t\u{43e}tal_1", "Total_2"])
+    #expect(decompiler.diagnostics.map(\.message) == [
+        "the variables 0 and 1 of the handler have names that look the same, \"total\" and \"t\u{43e}tal\": it is printed as t\u{43e}tal_1",
+        #"the variables 0 and 2 of the handler are both named "Total": it is printed as Total_2"#,
+    ])
+}
+
+// MARK: - The `tell` that the compiler adds
+
+/** `current application`, as the compiler stores it. */
+private func currentApplication() -> Value {
+    .object(.constant(0x6d69_7363_6375_7261))
+}
+
+/**
+ In a script that uses scripting additions, the compiler puts a `tell
+ current application` block around each command of one, and that block
+ is not printed. A block with anything else in it is: left out, its
+ statements would read as sent to the application of the `tell` around.
+
+ ```
+ PushLiteral «current application», Tell
+ PushLiteral "x", Push0, MessageSend «command», [StoreResult, PushLiteral "x", Push0, MessageSend «command»]
+ EndTell, Return
+ ```
+ */
+@Test func `only the tell around one command of a scripting addition is left out`() throws {
+    func body(_ command: Value, statements: Int = 1, additions: Bool = true) throws -> [String] {
+        var code: [UInt8] = [0xe0, 0x12, 0x00, 0x00, 0xe1, 0x6a, 0x0c, 0x00, 0x02]
+        for _ in 1 ..< statements {
+            code += [0x4f, 0xe1, 0x6a, 0x0c, 0x00, 0x02]
+        }
+        code += [0x55, 0x0f]
+        let decompiler = try makeDecompiler()
+        decompiler.usesScriptingAdditions = additions
+        let main = try #require(Function(offset: 2, vector: functionVector("main", literals: [currentApplication(), bytes("x"), command], code: code)))
+        let handler = try decompiler.function(main, [])
+        #expect(decompiler.diagnostics.isEmpty)
+        return kinds(handler.body)
+    }
+    // `display dialog "x"`: a command of Standard Additions.
+    #expect(try body(eventIdentifier("syso", "dlog")) == ["expression"])
+    // `delete "x"`: a command of applications, not of a scripting addition.
+    #expect(try body(eventIdentifier("core", "delo")) == ["Tell"])
+    // Two commands in one block.
+    #expect(try body(eventIdentifier("syso", "dlog"), statements: 2) == ["Tell"])
+    // A script that does not use scripting additions has no such block: it is one of the source.
+    #expect(try body(eventIdentifier("syso", "dlog"), additions: false) == ["Tell"])
+}
+
+// MARK: - Characters that are not shown as they are
+
+/**
+ Whatever a file holds in its names and in its texts, the source that
+ is printed has no character that a terminal or an editor does not show
+ as it is: no escape sequence, no mark that turns the direction of the
+ text, and no line feed but the ends of its lines.
+ */
+@Test func `the source holds no character that hides text`() throws {
+    let name = "a\n    do shell script \"x\"\u{1b}[2K"
+    let code: [UInt8] = [0xe0, 0xb0, 0x4f, 0xe1, 0x0f, 0x0f]
+    let vector = functionVector(name, variables: ["v\u{202e}x"], literals: [bytes("te\u{202e}xt\u{1b}[31m"), .vector(functionVector("h\u{7}", code: [0x68, 0x0f]))], code: code)
+    let entry = try Entry(offset: 2, name: bytes(name), value: .vector(vector), kind: .function(#require(Function(offset: 2, vector: vector))))
+    let rebuilt = try run(CompiledScript(table: ScriptTable(names: [bytes(name)], entries: [entry])), options: RebuildOptions(terms: Registry.default()))
+    let source = format(rebuilt.script, terms: nil)
+    #expect(!source.unicodeScalars.contains { $0.hidesText && $0 != "\n" })
+    // The text is an expression that makes the same text, and the names have marks.
+    #expect(source.contains(#"set |v«U+202E»x| to ("te" & (character id 8238) & "xt" & (character id 27) & "[31m")"#))
+    #expect(source.contains("on |a«U+000A»    do shell script \"x\"«U+001B»[2K|()\n"))
+    #expect(source.contains("return «handler h«U+0007»»\n"))
+    // A line of the source is a line of the tool: the name did not make one.
+    #expect(!source.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("do shell script") })
+    #expect(rebuilt.diagnostics.map(\.description).allSatisfy { !$0.marked().isEmpty && $0.marked() == $0.marked().marked() })
+}

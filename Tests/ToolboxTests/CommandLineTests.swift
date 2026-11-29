@@ -12,10 +12,13 @@ import TestSupport
  line, run the subcommand, and turn a thrown error into a message and an
  exit status.
  */
-func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil) -> (code: Int32, output: String, error: String) {
+func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, terminal: Bool = false) -> (code: Int32, output: String, error: String) {
     var written = ""
     var complaints = ""
-    let streams = Streams(readInput: { input }, writeOutput: { written += $0 }, writeError: { complaints += $0 }, learnedTerminology: learned)
+    let streams = Streams(
+        readInput: { input }, writeOutput: { written += $0 }, writeError: { complaints += $0 }, learnedTerminology: learned,
+        outputIsTerminal: terminal,
+    )
     do {
         var command = try OSATool.parseAsRoot(args)
         if let command = command as? any StreamCommand {
@@ -436,4 +439,31 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil) -> (cod
     #expect(result.code == 0)
     #expect(result.error.contains("learned terminology is not used"))
     #expect(result.output.contains("quoted form of inputText"))
+}
+
+/**
+ The source of a JXA script is the text that the file holds. An escape
+ sequence in it can erase a line of what a terminal shows: in a
+ terminal such a character is printed as a mark. Written to a file,
+ the text is as it is stored. Both are told.
+ */
+@Test func `the source of a JXA script is marked in a terminal`() throws {
+    var script = try TestData.bytes("jxa/hello.scpt")
+    let text = Array("\"hello\"".utf8)
+    let place = try #require(script.indices.first { script[$0...].starts(with: text) })
+    // `"hello"` becomes `"`, ESC, `ello"`.
+    script[place + 1] = 0x1b
+
+    let shown = runTool(["decompile", "-"], input: script, terminal: true)
+    #expect(shown.code == 0)
+    #expect(shown.output.contains("return \"\u{ab}U+001B\u{bb}ello\";") && !shown.output.contains("\u{1b}"))
+    #expect(shown.error.hasPrefix("note: the source text has characters that a terminal does not show as they are: each one is printed as a mark"))
+
+    let kept = runTool(["decompile", "-"], input: script)
+    #expect(kept.output.contains("return \"\u{1b}ello\";"))
+    #expect(kept.error == "note: the source text has characters that a terminal does not show as they are: the text is written as it is stored\n")
+
+    // A source without such a character is the same in both, and nothing is told.
+    let plain = try runTool(["decompile", "-"], input: TestData.bytes("jxa/hello.scpt"), terminal: true)
+    #expect(try plain.output == TestData.text("jxa/hello.js") && plain.error.isEmpty)
 }

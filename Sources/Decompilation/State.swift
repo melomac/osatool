@@ -128,6 +128,8 @@ final class Block {
     var inElse = false
     /** The size of the stack when the block was opened: what is above belongs to its statements. */
     var stackBase = 0
+    /** For a `tell`: true when it is one that the compiler added by itself, which is not printed. See `State.hidesTell`. */
+    var isHidden = false
 
     init(_ scope: Scope, elseAt: Int = 0, endAt: Int = 0) {
         self.scope = scope
@@ -382,7 +384,7 @@ final class State {
         case .try:
             break
         case let .tell(node):
-            if self.isImplicitTell(node) {
+            if block.isHidden {
                 // These statements were counted when they were emitted.
                 node.body.forEach { self.append($0) }
                 return
@@ -615,11 +617,55 @@ final class State {
     }
 
     /**
-     True for a `tell current application` that the compiler added by
-     itself around a command of a scripting addition. It is not printed.
+     True for a `tell current application` in a script that uses
+     scripting additions. The compiler adds such a block by itself
+     around a command of a scripting addition, and that one is not
+     printed: see `hidesTell`.
      */
     func isImplicitTell(_ node: Tell) -> Bool {
         self.decompiler.usesScriptingAdditions && node.target is CurrentApplication
+    }
+
+    /**
+     True when the `tell` block that `EndTell` closes is one that the
+     compiler added by itself: it is then left out of the source.
+
+     The compiler adds it around one command of a scripting addition,
+     and nothing else:
+
+     ```
+     display dialog "x"       PushLiteral «current application», Tell,
+                              PushLiteral "x", Push0, MessageSend «display dialog», EndTell
+     ```
+
+     A block with anything else in it is printed. Left out, its
+     statements would read as sent to the application of the `tell`
+     around it, when the system sends them to the script itself:
+
+     ```
+     tell application "Finder"
+         tell current application        without this line, `delete x` reads as a command to Finder
+             delete x
+     ```
+
+     - `block`: the block of the `tell`, when `EndTell` is read.
+     */
+    func hidesTell(_ block: Block, _ node: Tell) -> Bool {
+        guard
+            self.isImplicitTell(node),
+            node.body.isEmpty,
+            self.pending == nil,
+            self.patternParts.isEmpty,
+            self.stack.count == block.stackBase + 1,
+            let command = self.read(self.stack[self.stack.count - 1]) as? CommandCall
+        else {
+            return false
+        }
+        guard let terms = self.decompiler.options.terms else {
+            return true
+        }
+        // A command that no dictionary has can be one of a scripting addition that was not learned.
+        return terms.isScriptingAdditionCommand(command.code) || terms.command(command.code) == nil
     }
 
     /**

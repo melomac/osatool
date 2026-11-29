@@ -169,3 +169,14 @@ import Testing
     #expect(Int.min.addingSaturating(-1) == .min)
     #expect(Int.max.addingSaturating(Int.min) == -1)
 }
+
+/**
+ The source text of a program is not made by the tool: its tabs stay,
+ and its line ends, also those of two characters. Every other
+ character that changes what a terminal shows is a mark.
+ */
+@Test func `the source of a program keeps its tabs and its line ends`() {
+    #expect("if (a) {\r\n\treturn 1;\n}\n".markedSource() == "if (a) {\r\n\treturn 1;\n}\n")
+    #expect("a\u{1b}[2Kb\rc\r".markedSource() == "a\u{ab}U+001B\u{bb}[2Kb\u{ab}U+000D\u{bb}c\u{ab}U+000D\u{bb}")
+    #expect("\u{202e}x".markedSource() == "\u{ab}U+202E\u{bb}x")
+}

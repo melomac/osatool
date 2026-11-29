@@ -60,6 +60,8 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
         switch entry.kind {
         case .value:
             decompiler.rootValue(entry)
+            // A handler that the value of a property holds: see `printHeldHandlers`.
+            output.members.append(contentsOf: decompiler.takeHandlersDefinedAtRunTime())
         case let .scriptObjects(tables):
             for object in tables {
                 output.members.append(.object(decompiler.scriptObject(object, [rootScope])))
@@ -182,6 +184,16 @@ final class Decompiler {
     init(script: CompiledScript, options: RebuildOptions) {
         self.script = script
         self.options = options
+        // The handlers of every table of the script: see `printHeldHandlers`.
+        var tables = [script.table]
+        while let table = tables.popLast() {
+            self.literalPath.handlers.formUnion(table.functions.map { ObjectIdentifier($0.raw) })
+            tables.append(contentsOf: table.scriptObjects)
+        }
+        let terms = options.terms
+        self.literalPath.functionName = { vector in
+            vector.children.count > 1 ? vector.children[1].functionName(terms).name : ""
+        }
     }
 
     /**
@@ -244,7 +256,60 @@ final class Decompiler {
         if wasWhole, self.literalPath.cut > 0 {
             self.report(slot, "the script writes the same large values again and again: some are not printed in full")
         }
+        self.printHeldHandlers(in: slot)
         return result
+    }
+
+    /**
+     Rebuilds the functions that were met as values, to print them
+     after the handler, or the property, that holds them.
+
+     A handler is a value: the code can keep it, pass it and call it.
+     The compiler names a handler of the script for that
+     (`set f to helper`). A file changed by hand can hold the function
+     itself as a literal, in no table of the script. Only its name was
+     printed, as a text, and its code was nowhere:
+
+     ```
+     PushLiteral 3      literal 3 is a function named "helper"
+     ```
+
+     So it is printed as a handler, the value is printed as
+     `«handler helper»`, and that is reported.
+
+     - `slot`: the entry or the function that holds the value.
+     */
+    func printHeldHandlers(in slot: Int) {
+        let held = self.literalPath.heldFunctions
+        self.literalPath.heldFunctions = []
+        for vector in held {
+            // A function that is held in two places is printed once.
+            guard
+                self.rebuiltAtRunTime.insert(ObjectIdentifier(vector)).inserted,
+                let procedure = Function(offset: slot, vector: vector)
+            else {
+                continue
+            }
+            let name = procedure.name.functionName(self.options.terms).name
+            let message = "the handler \(name.quoted) is held as a value, and no table of the script has it"
+            guard
+                self.runTimeDefinitionDepth < maximumScriptObjectDepth,
+                self.rebuiltAtRunTime.count <= maximumScriptObjectsInHandlers
+            else {
+                self.report(slot, "\(message); too many handlers are held this way, and this one is not printed")
+                continue
+            }
+            self.report(slot, "\(message): it is printed after what holds it")
+            self.runTimeDefinitionDepth += 1
+            defer { self.runTimeDefinitionDepth -= 1 }
+            do {
+                let handler = try self.function(procedure, [])
+                handler.body.insert(Comment(text: "held as a value, printed as «handler \(name.marked())»: no table of the script has this handler"), at: 0)
+                self.handlersDefinedAtRunTime.append(handler)
+            } catch {
+                self.report(slot, error.message)
+            }
+        }
     }
 
     /**
@@ -312,6 +377,7 @@ final class Decompiler {
                 if let property = self.property(entry, of: table) {
                     object.members.append(.property(property))
                 }
+                object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
             case let .scriptObjects(tables):
                 for child in tables {
                     object.members.append(.object(self.scriptObject(child, scopes)))
@@ -933,7 +999,7 @@ final class Decompiler {
             switch instruction.opcode {
             case let .pushGlobal(literal), let .popGlobal(literal):
                 if let name = function.literal(literal)?.bytes {
-                    globals.insert(String(decoding: name, as: UTF8.self).lowercased())
+                    globals.insert(String(decoding: name, as: UTF8.self).lookAlikeKey)
                 }
             case let .pushVariable(index), let .popVariable(index), let .repeatInCollection(index), let .repeatInRange(index):
                 used.insert(index)
@@ -942,13 +1008,16 @@ final class Decompiler {
             }
         }
         var out = names
-        var taken = Set(names.map { $0.lowercased() }).union(globals)
+        var taken = Set(names.map(\.lookAlikeKey)).union(globals)
         var first: [String: Int] = [:]
         for (index, name) in names.enumerated() {
-            let key = name.lowercased()
+            // Two names that look the same are one name to the reader: see `String.lookAlikeKey`.
+            let key = name.lookAlikeKey
             let message: String
             if let other = first[key] {
-                message = "the variables \(other) and \(index) of the handler are both named \(name.quoted)"
+                message = names[other].lowercased() == name.lowercased()
+                    ? "the variables \(other) and \(index) of the handler are both named \(name.quoted)"
+                    : "the variables \(other) and \(index) of the handler have names that look the same, \(names[other].quoted) and \(name.quoted)"
             } else if globals.contains(key), used.contains(index) {
                 first[key] = index
                 message = "the variable \(index) of the handler has the name of a global the handler uses, \(name.quoted)"
@@ -957,10 +1026,10 @@ final class Decompiler {
                 continue
             }
             var fresh = "\(name)_\(index)"
-            while taken.contains(fresh.lowercased()) {
+            while taken.contains(fresh.lookAlikeKey) {
                 fresh += "_"
             }
-            taken.insert(fresh.lowercased())
+            taken.insert(fresh.lookAlikeKey)
             out[index] = fresh
             let error = ScriptError("\(message): it is printed as \(fresh)")
             self.report(function.offset, error.message)

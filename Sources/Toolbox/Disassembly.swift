@@ -205,7 +205,8 @@ public extension Disassembly {
                 function.hiddenInstructions.forEach { out += $0.line }
             }
         }
-        return out
+        // No character of the file, or of a terminology that was learned, reaches a terminal as it is.
+        return out.markedLines()
     }
 
     /**

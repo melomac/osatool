@@ -145,6 +145,15 @@ struct LiteralPath {
     var cut = 0
     /** The script whose properties are converted: see `container`. */
     var owner: ScriptTable?
+    /**
+     The functions that the tables of the script hold as handlers. As a
+     value, one of them is the name of that handler.
+     */
+    var handlers: Set<ObjectIdentifier> = []
+    /** The other functions met as values, not handled yet: see `Decompiler.printHeldHandlers`. */
+    var heldFunctions: [Vector] = []
+    /** Gives the name of a function: see `Value.functionName`. */
+    var functionName: (Vector) -> String = { _ in "" }
 
     init(budget: Int = LiteralPath.maxNodes, byteBudget: Int = LiteralPath.maxBytes) {
         self.budget = budget
@@ -190,7 +199,7 @@ struct LiteralPath {
         }
         self.cut += 1
         // The start of the text, on one line.
-        let start = String(value().prefix(64).map { $0.isNewline || $0 == "\t" ? " " : $0 })
+        let start = String(value().prefix(64).map { $0.isNewline || $0 == "\t" ? " " : $0 }).marked()
         return Keyword(fallback: "«long text, \(storage.count) bytes: \"\(start)…\"»")
     }
 
@@ -329,6 +338,15 @@ struct LiteralPath {
     private mutating func literal(_ vector: Vector) -> any Expr {
         if vector.hasType, vector.type == 19 {
             return It()
+        }
+        // A function as a value: a handler that the code can keep and call.
+        if Value.vector(vector).isTypedFunctionVector {
+            let name = self.functionName(vector)
+            if self.handlers.contains(ObjectIdentifier(vector)) {
+                return Variable(name: name)
+            }
+            self.heldFunctions.append(vector)
+            return Keyword(fallback: "«handler \(name.marked())»")
         }
         if vector.hasType, vector.children.count > 1 {
             if vector.type == 177 {

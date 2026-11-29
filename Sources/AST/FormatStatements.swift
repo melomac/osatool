@@ -134,7 +134,8 @@ extension SourceFormatter {
         case is ExitRepeat:
             "exit repeat"
         case let node as Comment:
-            "-- " + node.text
+            // A comment of the tool can name a handler or a variable of the file: it stays one line.
+            "-- " + node.text.marked()
         case let node as JumpLabel:
             "«label \(node.number)»"
         case let node as JumpTo:

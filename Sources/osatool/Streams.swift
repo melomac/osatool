@@ -18,15 +18,18 @@ package struct Streams {
     package var writeError: (String) -> Void
     /** The file `learn` writes and `decompile` reads. `nil`: there is none. */
     package var learnedTerminology: URL?
+    /** True when what `writeOutput` writes is shown in a terminal, not kept in a file or read by a program. */
+    package var outputIsTerminal: Bool
 
     package init(
         readInput: @escaping () -> [UInt8], writeOutput: @escaping (String) -> Void, writeError: @escaping (String) -> Void,
-        learnedTerminology: URL? = nil,
+        learnedTerminology: URL? = nil, outputIsTerminal: Bool = false,
     ) {
         self.readInput = readInput
         self.writeOutput = writeOutput
         self.writeError = writeError
         self.learnedTerminology = learnedTerminology
+        self.outputIsTerminal = outputIsTerminal
     }
 
     /**
@@ -40,6 +43,7 @@ package struct Streams {
             writeError: { FileHandle.standardError.write(Data($0.utf8)) },
             learnedTerminology: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("osatool").appendingPathComponent("terminology.json"),
+            outputIsTerminal: isatty(STDOUT_FILENO) != 0,
         )
     }
 }

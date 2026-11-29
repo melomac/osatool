@@ -56,3 +56,9 @@ import Testing
     #expect(text.jsonQuoted() == "\"" + text + "\"")
     #expect(text.jsonQuoted(escapesHTML: true) == #""\u003c\u0026\u003e\u2028\u2029""#)
 }
+
+/** A character that changes how a terminal shows the text around it is written as an escape: a listing in JSON is read there too. */
+@Test func `JSON strings escape the characters that hide text`() {
+    #expect("a\u{7f}\u{9b}\u{202e}\u{200b}\u{feff}b".jsonQuoted() == #""a\u007f\u009b\u202e\u200b\ufeffb""#)
+    #expect("caf\u{e9} \u{200d}".jsonQuoted() == "\"caf\u{e9} \u{200d}\"")
+}

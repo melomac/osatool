@@ -608,9 +608,10 @@ extension State {
 
     func endTell() {
         if let (block, node) = self.current(\.tellNode) {
-            // The value of an implicit tell stays on the stack: the
-            // expression around it uses it.
-            if !self.isImplicitTell(node) {
+            // The value of a `tell` that the compiler added stays on the
+            // stack: the expression around it uses it.
+            block.isHidden = self.blocks.last === block && self.hidesTell(block, node)
+            if !block.isHidden {
                 self.flushPendingExpression()
             }
             self.closeThrough(block)

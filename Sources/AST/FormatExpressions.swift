@@ -68,7 +68,7 @@ extension SourceFormatter {
         case nil, is MissingLiteral:
             "missing value"
         case let node as StringLiteral:
-            node.value.stringLiteral
+            node.value.stringExpression
         case let node as NumberLiteral:
             node.isReal ? node.real.realLiteral : String(node.integer)
         case let node as BooleanLiteral:

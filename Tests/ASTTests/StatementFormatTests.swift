@@ -169,3 +169,26 @@ import Testing
     // The session of a transaction is on its first line.
     #expect(f.stmt(Transaction(session: Variable(name: "s")), 0) == "with transaction s\nend transaction")
 }
+
+/**
+ A text or a name of the file can hold characters that are not shown
+ as they are: an escape sequence, a mark that turns the direction of
+ the text, a line feed in a name. Printed raw, they could make the
+ source read as another one.
+ */
+@Test func `characters that are not shown as they are have a visible form`() throws {
+    let f = try contractFormatter()
+    // A text is cut around each one: AppleScript has an expression for a character, and no escape.
+    #expect(f.expr(StringLiteral(value: "\u{1b}[31mred")) == "((character id 27) & \"[31mred\")")
+    #expect(f.expr(StringLiteral(value: "a\u{202e}b\u{0}")) == "(\"a\" & (character id 8238) & \"b\" & (character id 0))")
+    #expect(f.expr(StringLiteral(value: "\u{7}")) == "((character id 7))")
+    // Line feed, return and tab have an escape, and the letters that are joined stay as they are.
+    #expect(f.expr(StringLiteral(value: "a\n\tb")) == "\"a\\n\\tb\"")
+    #expect(f.expr(StringLiteral(value: "👨\u{200d}👩 é")) == "\"👨\u{200d}👩 é\"")
+    // A name has no such form: the character is a mark, between bars.
+    #expect(f.name("a\n    do shell script \"x\"") == "|a«U+000A»    do shell script \"x\"|")
+    #expect(f.name("x\u{1b}[2K") == "|x«U+001B»[2K|")
+    // So has a place where only a literal can be, and a comment stays one line.
+    #expect("Fin\u{202e}der".stringLiteral == "\"Fin«U+202E»der\"")
+    #expect(f.stmt(Comment(text: "the handler a\nreturn 1 is defined here"), 0) == "-- the handler a«U+000A»return 1 is defined here")
+}

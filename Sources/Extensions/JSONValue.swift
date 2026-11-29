@@ -115,7 +115,10 @@ package indirect enum JSONValue {
 package extension String {
     /**
      The text as a JSON string, between quotes. Control characters are
-     written as escapes.
+     written as escapes, and so is every other character that changes
+     how a terminal shows the text around it
+     (`Unicode.Scalar.hidesText`): a listing in JSON is read in a
+     terminal too.
 
      - `escapesHTML`: also write `<`, `>`, `&`, U+2028 and U+2029 as
        escapes, which keeps the output safe to paste inside HTML or
@@ -146,7 +149,7 @@ package extension String {
                 } else {
                     out.append(scalar)
                 }
-            case _ where scalar.value < 0x20:
+            case _ where scalar.hidesText:
                 out.append(contentsOf: ("\\u" + scalar.value.hex(width: 4)).unicodeScalars)
             default:
                 out.append(scalar)

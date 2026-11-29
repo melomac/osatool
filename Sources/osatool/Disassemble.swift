@@ -30,7 +30,7 @@ package struct Disassemble: StreamCommand {
             options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
             let result = try disassemble(input, options: options)
             for diagnostic in result.diagnostics {
-                streams.writeError(diagnostic.description + "\n")
+                streams.writeError(diagnostic.description.marked() + "\n")
             }
             if self.strict, !result.diagnostics.isEmpty {
                 return Status.failure
@@ -38,7 +38,7 @@ package struct Disassemble: StreamCommand {
             streams.writeOutput(self.json ? result.json() : result.text())
             return Status.success
         } catch {
-            streams.writeError(error.message + "\n")
+            streams.writeError(error.message.marked() + "\n")
             return Status.failure
         }
     }

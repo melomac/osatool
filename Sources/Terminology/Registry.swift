@@ -199,6 +199,15 @@ package struct Registry: Sendable {
     }
 
     /**
+     True when a scripting addition has the command: Standard Additions,
+     or another dictionary read from an `.osax` bundle.
+     */
+    package func isScriptingAdditionCommand(_ code: EventCode) -> Bool {
+        let code = compatibilityEventAliases[code] ?? code
+        return self.dictionaries.values.contains { $0.isScriptingAddition && $0.commands[code] != nil }
+    }
+
+    /**
      Finds a command that a script can use outside a `tell` block: a
      command of the AppleScript language, or of Standard Additions.
 

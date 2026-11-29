@@ -275,5 +275,8 @@ package struct SourceFormatter {
 
 /** Prints a script as AppleScript source text. See `SourceFormatter`. */
 package func format(_ script: Script, terms: Registry?) -> String {
-    SourceFormatter(terms: terms).script(script)
+    // A text is cut around a character that is not shown as it is, and a name has a mark
+    // for it (see `String.stringExpression`). What is left, in a word of a terminology
+    // that was learned for example, is given a mark here.
+    SourceFormatter(terms: terms).script(script).markedLines()
 }

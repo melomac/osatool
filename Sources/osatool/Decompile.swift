@@ -47,6 +47,34 @@ package struct Decompile: StreamCommand {
         }
     }
 
+    /**
+     Returns the source text to write.
+
+     The source of an AppleScript is made by the tool, which leaves no
+     character in it that changes how a terminal shows the text around
+     it (see `format`). The source of a JavaScript for Automation (JXA)
+     script is the text that the file holds: an escape sequence in it
+     can erase a line of what a terminal shows. Written to a file or to
+     another program, that text is kept as it is stored. In a terminal,
+     such a character is printed as a mark. Both are told.
+     */
+    func shown(_ result: DecompileResult, _ streams: Streams) -> String {
+        guard result.language == .javaScript else {
+            return result.source
+        }
+        let marked = result.source.markedSource()
+        if marked == result.source {
+            return marked
+        }
+        let found = "note: the source text has characters that a terminal does not show as they are"
+        if streams.outputIsTerminal {
+            streams.writeError("\(found): each one is printed as a mark, like «U+001B» (written to a file, the text is as it is stored)\n")
+            return marked
+        }
+        streams.writeError("\(found): the text is written as it is stored\n")
+        return result.source
+    }
+
     package func run(_ streams: Streams) -> Int32 {
         do {
             let input = try streams.input(at: self.file)
@@ -55,7 +83,7 @@ package struct Decompile: StreamCommand {
             options.passes = self.passNames.compactMap { DecompilePass(rawValue: $0) }
             let result = try decompile(input, options: options)
             for diagnostic in result.diagnostics {
-                streams.writeError(diagnostic.description + "\n")
+                streams.writeError(diagnostic.description.marked() + "\n")
             }
             // Which script is printed is told, so that the other one is not taken for missing.
             if result.omitsOuterCode {
@@ -73,10 +101,10 @@ package struct Decompile: StreamCommand {
                     streams.writeError("note: the script carries a compiled script as data and does more than run it: the data is printed as it is, not opened (--unwrap opens it)\n")
                 }
             }
-            streams.writeOutput(result.source)
+            streams.writeOutput(self.shown(result, streams))
             return Status.success
         } catch {
-            streams.writeError(error.message + "\n")
+            streams.writeError(error.message.marked() + "\n")
             return Status.failure
         }
     }
