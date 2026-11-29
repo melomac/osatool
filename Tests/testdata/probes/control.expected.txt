@@ -647,3 +647,22 @@ on u()
     log 1
 
 end u
+--- name of a global given to a variable by on error and by repeat
+on t()
+    global msg, x, i
+    set a to msg
+    try
+        error "e"
+    on error msg
+        set b to msg
+    end try
+    set c to x
+    repeat with x in {1, 2}
+        set d to x
+    end repeat
+    set e to i
+    repeat with i from 1 to 3
+        set f to i
+    end repeat
+    return {a, b, c, d, e, f, msg, x, i}
+end t

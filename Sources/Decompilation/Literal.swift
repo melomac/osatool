@@ -287,7 +287,11 @@ struct LiteralPath {
             }
             if descriptor.type == "alis", let name = descriptor.content.aliasTargetName {
                 // The names of a file are stored with their accents apart, or not: they are compared as one form.
-                let others = descriptor.content.aliasOtherNames.filter { $0 != name.precomposedStringWithCanonicalMapping }
+                // Each other name once: the name in Unicode and the path most often agree.
+                var others: [String] = []
+                for other in descriptor.content.aliasOtherNames where other != name.precomposedStringWithCanonicalMapping && !others.contains(other) {
+                    others.append(other)
+                }
                 if !others.isEmpty {
                     let list = others.map(\.quoted).joined(separator: " and ")
                     self.notes.append("the alias of the application \(name.quoted) also names \(list): the system can open another application than the one printed")

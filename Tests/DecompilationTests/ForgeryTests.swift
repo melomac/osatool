@@ -530,6 +530,36 @@ private func currentApplication() -> Value {
 }
 
 /**
+ A variable that is printed under another name than the one it has
+ (see `distinctNames`) is named so in the `on error` line too. Here
+ the variable `g` takes the message of the error, and the code reads
+ the global `g` after it, which no compiler writes:
+
+ ```
+ on error g_0            variable 0, which has the name `g`
+     g_0                 that variable
+     g                   the global
+ ```
+
+ With the name it has, the line would read as giving the message to
+ the global.
+ */
+@Test func `the on error line names a variable as it is printed`() throws {
+    // ErrorHandler → 7, Push1, EndErrorHandler → 15, HandleError 0 1, PushVariable 0, StoreResult, PushGlobal 2, Return.
+    let code: [UInt8] = [0x14, 0x00, 0x06, 0x6b, 0x57, 0x00, 0x0a, 0x58, 0x00, 0x00, 0x00, 0x01, 0xa0, 0x4f, 0xc2, 0x0f]
+    let vector = Vector(type: 16, hasType: true, children: [
+        .null, bytes("main"), .null, .null, .null,
+        .vector(Vector(children: [bytes("g")])), .vector(Vector(children: [bytes("g"), .null, bytes("g")])), .bytes(code),
+    ])
+    let decompiler = try makeDecompiler()
+    let handler = try decompiler.function(#require(Function(offset: 2, vector: vector)), [])
+    #expect(decompiler.diagnostics.map(\.message).contains(#"the variable 0 of the handler has the name of a global the handler uses, "g": it is printed as g_0"#))
+    let block = try #require(handler.body.compactMap { $0 as? Try }.first)
+    #expect(block.errorName == "g_0")
+    #expect(((block.errorBody.first as? AST.Expression)?.value as? Variable)?.name == "g_0")
+}
+
+/**
  The variables of `on error` are found by their names, not by their
  place (`BCHandleError`). Here the line names `secret`, which no
  variable of the handler has:
@@ -788,8 +818,9 @@ private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [
 
     // A name that fits is compared byte for byte: these bytes are not a form of `Terminal.app`.
     let forged = try application(aliasRecord(field: Array("Calc#1A.app".utf8), unicodeName: "Terminal.app", path: "System/Applications/Utilities/Terminal.app"))
-    #expect(forged.0 == "Calc#1A" && forged.1.count == 1)
-    #expect(forged.1.first?.hasPrefix(#"the alias of the application "Calc#1A" also names "Terminal""#) == true)
+    // The name in Unicode and the path agree: the other name is told once.
+    #expect(forged.0 == "Calc#1A")
+    #expect(forged.1 == [#"the alias of the application "Calc#1A" also names "Terminal": the system can open another application than the one printed"#])
 }
 
 /**

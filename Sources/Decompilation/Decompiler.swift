@@ -1036,26 +1036,18 @@ final class Decompiler {
         for name in out {
             taken[name.lookAlikeKey, default: 0] += 1
         }
-        let globals = self.globalKeys(of: function, instructions)
+        let globals = Set(self.globalUses(of: function, instructions).keys.map(\.lookAlikeKey))
         // The names that no variable takes, each with the name it is printed as: one is told once.
         var keptNowhere: [String: String] = [:]
         for instruction in instructions {
-            guard case let .handleError(message, parts) = instruction.opcode else {
-                continue
-            }
-            var bound: [String] = []
-            if let name = function.literal(message)?.bytes {
-                bound.append(String(decoding: name, as: UTF8.self))
-            }
-            var seen = Visited()
-            var link = function.literal(parts)?.binding
-            while let binding = link, seen.enter(.binding(binding)) {
-                if let name = binding.value.bytes {
-                    bound.append(String(decoding: name, as: UTF8.self))
+            for name in self.errorNames(instruction, of: function) {
+                // The variable of that name can be printed under another one (see `distinctNames`): the line names it as it is printed.
+                if let index = stored.firstIndex(of: name.lowercased()) {
+                    if out.indices.contains(index), out[index].lowercased() != name.lowercased() {
+                        printed[name.lowercased()] = out[index]
+                    }
+                    continue
                 }
-                link = binding.next.binding
-            }
-            for name in bound where !stored.contains(name.lowercased()) {
                 var message = "on error gives a value to \(name.quoted), which is the name of no variable of the handler"
                 let free = stored.firstIndex(of: nil).flatMap { out.indices.contains($0) ? $0 : nil }
                 var shown = name
@@ -1095,22 +1087,47 @@ final class Decompiler {
     }
 
     /**
-     The names of the globals that the code reads or sets
-     (`PushGlobal`, `PopGlobal`), as `String.lookAlikeKey` gives them.
+     The globals that the code reads or sets (`PushGlobal`,
+     `PopGlobal`): the name of each one, in lower case, with the offset
+     of the last instruction that does.
      */
-    func globalKeys(of function: Function, _ instructions: [Instruction]) -> Set<String> {
-        var globals: Set<String> = []
+    func globalUses(of function: Function, _ instructions: [Instruction]) -> [String: Int] {
+        var uses: [String: Int] = [:]
         for instruction in instructions {
             switch instruction.opcode {
             case let .pushGlobal(literal), let .popGlobal(literal):
                 if let name = function.literal(literal)?.bytes {
-                    globals.insert(String(decoding: name, as: UTF8.self).lookAlikeKey)
+                    uses[String(decoding: name, as: UTF8.self).lowercased()] = instruction.offset
                 }
             default:
                 break
             }
         }
-        return globals
+        return uses
+    }
+
+    /**
+     The names that an `on error` line gives values to (`HandleError`):
+     the one of the message, then those of its parts. None for another
+     instruction.
+     */
+    func errorNames(_ instruction: Instruction, of function: Function) -> [String] {
+        guard case let .handleError(message, parts) = instruction.opcode else {
+            return []
+        }
+        var bound: [String] = []
+        if let name = function.literal(message)?.bytes {
+            bound.append(String(decoding: name, as: UTF8.self))
+        }
+        var seen = Visited()
+        var link = function.literal(parts)?.binding
+        while let binding = link, seen.enter(.binding(binding)) {
+            if let name = binding.value.bytes {
+                bound.append(String(decoding: name, as: UTF8.self))
+            }
+            link = binding.next.binding
+        }
+        return bound
     }
 
     /** The handlers that the last functions defined when they run, to print after them. */
@@ -1142,22 +1159,65 @@ final class Decompiler {
 
      The same holds for a variable with the name of a global that the
      code reads or sets (`PushGlobal`): in a handler a name is one or
-     the other.
+     the other. The compiler writes one exception. A line that gives a
+     name to a variable by itself, `repeat with x in …` or
+     `on error x`, makes `x` a variable from there on, also when `x`
+     was the global before:
+
+     ```
+     global x
+     set a to x              PushGlobal x          the global
+     repeat with x in {1}    RepeatInCollection    a variable, from this line on
+     return x                PushVariable          that variable
+     ```
+
+     That is the source, and it is printed as it is: the variable
+     keeps its name when the code uses the global only before the
+     line, and the variable only after it.
 
      - `instructions`: the code of the function, to find its globals
        and which variables it uses.
      - Throws: in strict mode, on the first name that is used twice.
      */
     func distinctNames(_ names: [String], of function: Function, _ instructions: [Instruction]) throws -> [String] {
-        let globals = self.globalKeys(of: function, instructions)
+        let globalUses = self.globalUses(of: function, instructions)
+        let globals = Set(globalUses.keys.map(\.lookAlikeKey))
+        // The name of each variable as it is stored, in lower case, or `nil` for a variable without a name.
+        let stored = function.variables.map { $0.bytes.map { String(decoding: $0, as: UTF8.self).lowercased() } }
         var used: Set<Int> = []
+        // For each variable, the first instruction that reads or sets it, and the
+        // first line that gives it a value by itself: `repeat with`, `on error`.
+        var firstUse: [Int: Int] = [:]
+        var boundAt: [Int: Int] = [:]
         for instruction in instructions {
             switch instruction.opcode {
-            case let .pushVariable(index), let .popVariable(index), let .repeatInCollection(index), let .repeatInRange(index):
+            case let .pushVariable(index), let .popVariable(index):
                 used.insert(index)
+                firstUse[index] = firstUse[index] ?? instruction.offset
+            case let .repeatInCollection(index), let .repeatInRange(index):
+                used.insert(index)
+                boundAt[index] = boundAt[index] ?? instruction.offset
+            case .handleError:
+                for name in self.errorNames(instruction, of: function) {
+                    if let index = stored.firstIndex(of: name.lowercased()) {
+                        boundAt[index] = boundAt[index] ?? instruction.offset
+                    }
+                }
             default:
                 break
             }
+        }
+        // True for the one variable with the name of a global that a compiler writes: see above.
+        func takesNameOfGlobal(_ index: Int) -> Bool {
+            guard
+                stored.indices.contains(index),
+                let name = stored[index],
+                let lastOfGlobal = globalUses[name],
+                let line = boundAt[index]
+            else {
+                return false
+            }
+            return lastOfGlobal < line && (firstUse[index] ?? .max) > line
         }
         var out = names
         var taken = Set(names.map(\.lookAlikeKey)).union(globals)
@@ -1170,7 +1230,7 @@ final class Decompiler {
                 message = names[other].lowercased() == name.lowercased()
                     ? "the variables \(other) and \(index) of the handler are both named \(name.quoted)"
                     : "the variables \(other) and \(index) of the handler have names that look the same, \(names[other].quoted) and \(name.quoted)"
-            } else if globals.contains(key), used.contains(index) {
+            } else if globals.contains(key), used.contains(index), !takesNameOfGlobal(index) {
                 first[key] = index
                 message = "the variable \(index) of the handler has the name of a global the handler uses, \(name.quoted)"
             } else {
