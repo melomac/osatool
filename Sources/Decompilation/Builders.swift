@@ -13,8 +13,15 @@ extension State {
      ```
      0 to 8   a comparison      9 and      10 or      11 not
      ```
+
+     The byte 68 gives the index 12, which is no operator. No compiled
+     script was seen with it, but the system takes two values for it
+     like for the others (`_UASScriptSize`), so they are taken here
+     too, and it is reported.
+
+     - Throws: for the index 12.
      */
-    func makeComparison(_ index: UInt8) {
+    func makeComparison(_ index: UInt8) throws {
         let kind: BinaryKind
         switch index {
         case 9:
@@ -26,7 +33,10 @@ extension State {
             return
         default:
             guard let op = Operator(byte: index) else {
-                return
+                _ = self.pop()
+                _ = self.pop()
+                self.push(Keyword(fallback: "«unsupported comparison»"))
+                throw ScriptError("MakeComp makes a comparison that the tool does not know (0x\((index &+ 56).hex(width: 2)))")
             }
             kind = BinaryKind(op)
         }

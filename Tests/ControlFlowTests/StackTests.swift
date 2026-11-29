@@ -202,6 +202,30 @@ func `what the compiler does with the stack has no finding`(index: Int) throws {
     ])
 }
 
+/**
+ The compiler puts a `tell current application` block by itself around
+ a command of a scripting addition, in the middle of an expression, and
+ its value is used there. A `tell` of the source is a statement: its
+ value is not one of an expression, and it starts where a statement
+ starts. (In these tests, literal 0 is `current application`.)
+ */
+@Test func `only a tell that the compiler adds gives its value to an expression`() throws {
+    // The target is a variable: a `tell` of the source.
+    #expect(try messages([.op(.pushVariable), .words(.tell, [0]), .op(.push1), .op(.endTell), .op(.push2), .op(.add), .op(.return)])
+        == ["Add takes the value that another statement left"])
+    #expect(try messages([.op(.push1), .op(.pushVariable), .words(.tell, [0]), .op(.push1), .op(.endTell), .op(.add), .op(.return)]).first
+        == "Tell starts a statement with 1 value of another one on the stack")
+    // The target is the literal, but not pushed just before `Tell`.
+    #expect(try messages([.op(.pushLiteral), .op(.getData), .words(.tell, [0]), .op(.push1), .op(.endTell), .op(.push2), .op(.add), .op(.return)])
+        == ["Add takes the value that another statement left"])
+    // A `tell current application` with a statement inside it is a statement too.
+    #expect(try messages([.op(.pushLiteral), .words(.tell, [0]), .op(.push1), .op(.getData), .op(.popVariable), .op(.endTell), .op(.push2), .op(.add), .op(.return)])
+        == ["Add takes the value that another statement left"])
+    // Its value ends the statement, as for any block.
+    #expect(try messages([.op(.pushLiteral), .words(.tell, [0]), .op(.push1), .op(.getData), .op(.popVariable), .op(.endTell), .op(.storeResult), .op(.pushUndefined), .op(.return)]) == [])
+    #expect(try messages([.op(.pushVariable), .words(.tell, [0]), .op(.push1), .op(.endTell), .op(.return)]) == [])
+}
+
 @Test func `a loop that does not start as the compiler writes it is found`() throws {
     func loop(_ values: [Line], _ test: Line) -> [Line] {
         [.to(.linkRepeat, "end")] + values + [.label("top"), test] + lastStatement + [.to(.jump, "top"), .label("end"), .op(.return)]

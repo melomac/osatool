@@ -107,22 +107,32 @@ let package = Package(
     ],
 )
 
-// The two libFuzzer targets: one for compiled scripts, one for the
-// terminology files that `learn` reads. A target has no `main` of its own
+// The three libFuzzer targets: one for compiled scripts, one for the code
+// of one function, one for the terminology files that `learn` reads. A
+// target has no `main` of its own
 // (libFuzzer brings it), so it links only with `-sanitize=fuzzer`. They are
 // added only when the environment variable OSATOOL_FUZZ is set; a normal
 // build never sees them. Use Scripts/fuzz.sh, which sets the variable and
 // the compiler flags.
 if Context.environment["OSATOOL_FUZZ"] != nil {
     // Each target is one file of the folder Fuzz. The rest is data.
-    let fuzzData = ["osatool.dict", "terminology.dict", "corpus", "corpus-terminology", "artifacts"]
+    let fuzzData = ["osatool.dict", "bytecode.dict", "terminology.dict", "corpus", "corpus-bytecode", "corpus-terminology", "artifacts"]
     package.products.append(.executable(name: "osatool-fuzz", targets: ["osatool-fuzz"]))
     package.targets.append(.executableTarget(
         name: "osatool-fuzz",
         dependencies: ["OSAToolbox"],
         path: "Fuzz",
-        exclude: fuzzData + ["TerminologyFuzzTarget.swift"],
+        exclude: fuzzData + ["BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift"],
         sources: ["FuzzTarget.swift"],
+        swiftSettings: [.unsafeFlags(["-parse-as-library"])],
+    ))
+    package.products.append(.executable(name: "osatool-fuzz-bytecode", targets: ["osatool-fuzz-bytecode"]))
+    package.targets.append(.executableTarget(
+        name: "osatool-fuzz-bytecode",
+        dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "Extensions", "FAS", "Model", "OSAToolbox", "Passes", "Terminology"],
+        path: "Fuzz",
+        exclude: fuzzData + ["FuzzTarget.swift", "TerminologyFuzzTarget.swift"],
+        sources: ["BytecodeFuzzTarget.swift"],
         swiftSettings: [.unsafeFlags(["-parse-as-library"])],
     ))
     package.products.append(.executable(name: "osatool-fuzz-terminology", targets: ["osatool-fuzz-terminology"]))
@@ -130,7 +140,7 @@ if Context.environment["OSATOOL_FUZZ"] != nil {
         name: "osatool-fuzz-terminology",
         dependencies: ["Terminology", "Extensions"],
         path: "Fuzz",
-        exclude: fuzzData + ["FuzzTarget.swift"],
+        exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift"],
         sources: ["TerminologyFuzzTarget.swift"],
         swiftSettings: [.unsafeFlags(["-parse-as-library"])],
     ))

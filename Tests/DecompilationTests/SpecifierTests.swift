@@ -69,14 +69,20 @@ import Testing
     ]
     for (opcode, want) in cases {
         s.stack = [left, right]
-        s.makeComparison(opcode)
+        try s.makeComparison(opcode)
         let got = try #require(s.pop() as? Binary).op
         #expect(got == want, "comparison \(opcode)")
     }
     s.stack = [left]
-    s.makeComparison(11)
+    try s.makeComparison(11)
     let got = try #require(s.pop() as? Unary).op
     #expect(got == .not, "not comparison")
+    // The byte 68 is no operator the tool knows. The system takes two values for it, and so does the tool.
+    s.stack = [left, left, right]
+    #expect(throws: ScriptError.self) {
+        try s.makeComparison(12)
+    }
+    #expect(s.stack.count == 2 && (s.stack.last as? Keyword)?.fallback == "«unsupported comparison»")
 }
 
 /** The form of a reference by key is a constant: `id`, or `named`. */

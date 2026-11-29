@@ -4,6 +4,7 @@
 *.xcodeproj
 .build-fuzz/
 Fuzz/corpus/
+Fuzz/corpus-bytecode/
 Fuzz/corpus-terminology/
 Fuzz/artifacts/
 

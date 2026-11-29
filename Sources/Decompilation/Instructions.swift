@@ -38,7 +38,7 @@ extension State {
         case .makeVector, .makeList: self.makeList()
         case .makeRecord: self.makeRecord()
         case let .makeObjectAlias(form): self.makeSpecifier(form)
-        case let .makeComp(index): self.makeComparison(index)
+        case let .makeComp(index): try self.makeComparison(index)
         case .clone: self.push(CopyExpr(value: self.read(self.pop())))
         case .objectAliasQuote: self.push(Reference(value: self.pop()))
         case let .defineActor(literal): self.defineScriptObject(literal)

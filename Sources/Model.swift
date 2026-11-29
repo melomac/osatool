@@ -212,6 +212,19 @@ package final class Function {
     }
 
     /**
+     True when literal `index` is `current application`: the target of
+     the `tell` that the compiler puts by itself around a command of a
+     scripting addition.
+     */
+    package func isCurrentApplication(literal index: Int) -> Bool {
+        // The eight bytes `misccura`, as a code.
+        if case let .object(.constant(code)) = self.literal(index) {
+            return code == 0x6d69_7363_6375_7261
+        }
+        return false
+    }
+
+    /**
      Returns the whole number that literal `index` is, or `nil` for
      another literal. The system takes the count of a list, or of the
      arguments of a call, from such a number and from nothing else

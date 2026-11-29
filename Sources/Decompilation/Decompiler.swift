@@ -833,7 +833,9 @@ final class Decompiler {
      and that is reported too.
      */
     func stackCheck(_ decoded: DecodedFunction, of function: Function) -> StackCheck {
-        stackFindings(decoded.instructions, number: function.wholeNumber(ofLiteral:))
+        // The same `tell` blocks that `State.isImplicitTell` does not print.
+        let implicitTell = { index in self.usesScriptingAdditions && function.isCurrentApplication(literal: index) }
+        return stackFindings(decoded.instructions, implicitTell: implicitTell, number: function.wholeNumber(ofLiteral:))
     }
 
     /**

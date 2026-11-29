@@ -94,6 +94,11 @@ FUZZ_FLAGS ?=
 fuzz:
 	Scripts/fuzz.sh scripts -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
 
+# The code of one function: the checks of its shape and of its stack, and the rebuilding of its statements.
+.PHONY: fuzz-bytecode
+fuzz-bytecode:
+	Scripts/fuzz.sh bytecode -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
+
 # The files `osatool learn` reads.
 .PHONY: fuzz-terminology
 fuzz-terminology:

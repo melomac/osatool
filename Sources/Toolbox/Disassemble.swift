@@ -111,7 +111,8 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
         if findings.isEmpty {
             listed.instructions = decoded.instructions.map { line($0) }
             // The order of the listing is the order of a run. The stack is followed in that order.
-            for finding in stackFindings(decoded.instructions, number: function.wholeNumber(ofLiteral:)).findings {
+            let stack = stackFindings(decoded.instructions, implicitTell: function.isCurrentApplication(literal:), number: function.wholeNumber(ofLiteral:))
+            for finding in stack.findings {
                 listed.findings.append(DisassemblyFinding(offset: finding.offset, message: finding.message, kind: .values))
                 out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
             }

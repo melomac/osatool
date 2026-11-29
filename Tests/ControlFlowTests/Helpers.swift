@@ -111,9 +111,12 @@ func graph(_ lines: [Line]) throws -> FlowGraph {
     try graph(assemble(lines).code)
 }
 
-/** What the stack check finds in some code. Literal 9 is the number 4, and no other literal is a number. */
+/**
+ What the stack check finds in some code. Literal 9 is the number 4, and
+ no other literal is a number. Literal 0 is `current application`.
+ */
 func stack(_ lines: [Line]) throws -> StackCheck {
-    try stackFindings(decode(2, assemble(lines).code, strict: false).instructions) { $0 == 9 ? 4 : nil }
+    try stackFindings(decode(2, assemble(lines).code, strict: false).instructions, implicitTell: { $0 == 0 }, number: { $0 == 9 ? 4 : nil })
 }
 
 /** `set x to 1`: a statement of four bytes. */

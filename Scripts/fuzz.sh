@@ -8,10 +8,13 @@
 #                                        use 8 processes and go on after a finding
 #   Scripts/fuzz.sh Fuzz/artifacts/crash-…   run one saved input again
 #
-# There are two targets. The first word chooses one:
+# There are three targets. The first word chooses one:
 #
 #   Scripts/fuzz.sh scripts …       compiled scripts: disassemble and decompile
 #                                   (the default, when the first word is no target)
+#   Scripts/fuzz.sh bytecode …      the code of one function: the checks of its
+#                                   shape and of its stack, and the rebuilding of
+#                                   its statements
 #   Scripts/fuzz.sh terminology …   the files `osatool learn` reads: a saved
 #                                   terminology file, a .sdef, a script suite
 #
@@ -19,14 +22,17 @@
 #
 # Folders (none of them in git):
 #   Fuzz/corpus               inputs libFuzzer keeps between runs, for scripts
+#   Fuzz/corpus-bytecode      the same, for bytecode
 #   Fuzz/corpus-terminology   the same, for terminology
 #   Fuzz/artifacts            inputs that crash, hang or use too much memory;
 #                             the name of a terminology finding starts with
-#                             `terminology-`
+#                             `terminology-`, and the one of a bytecode
+#                             finding with `bytecode-`
 #
 # Seeds are copied into the corpus at every start, so a new test file is
 # fuzzed too: the sample scripts and the compiled probes of Tests/testdata,
-# and for terminology some small files made here.
+# for bytecode the code of each of their functions, and for terminology
+# some small files made here.
 #
 # libFuzzer is not part of Xcode's Swift. A swift.org toolchain is needed
 # (for example one installed with swiftly).
@@ -38,7 +44,7 @@ cd "$(dirname "$0")/.."
 
 TARGET=scripts
 case "${1:-}" in
-    scripts | terminology)
+    scripts | bytecode | terminology)
         TARGET=$1
         shift
         ;;
@@ -52,6 +58,12 @@ if [ "$TARGET" = scripts ]; then
     DICTIONARY=Fuzz/osatool.dict
     PREFIX=Fuzz/artifacts/
     MAX_LEN=65536
+elif [ "$TARGET" = bytecode ]; then
+    PRODUCT=osatool-fuzz-bytecode
+    CORPUS=Fuzz/corpus-bytecode
+    DICTIONARY=Fuzz/bytecode.dict
+    PREFIX=Fuzz/artifacts/bytecode-
+    MAX_LEN=4096
 else
     PRODUCT=osatool-fuzz-terminology
     CORPUS=Fuzz/corpus-terminology
@@ -60,11 +72,13 @@ else
     MAX_LEN=16384
 fi
 
+# The package names these folders, so they are made before it is built.
+mkdir -p Fuzz/corpus Fuzz/corpus-bytecode Fuzz/corpus-terminology Fuzz/artifacts
+
 OSATOOL_FUZZ=1 swift build -c release --product "$PRODUCT" --scratch-path "$BUILD" \
     -Xswiftc "-sanitize=$SANITIZE" -Xswiftc -g
 
 FUZZER="$BUILD/release/$PRODUCT"
-mkdir -p "$CORPUS" Fuzz/artifacts
 
 # With a file argument, libFuzzer only runs that file: no corpus is needed.
 for argument in "$@"; do
@@ -78,6 +92,22 @@ seed() {
     [ -e "$CORPUS/$2" ] || cp "$1" "$CORPUS/$2"
 }
 
+# Writes the compiled probes into a folder, each one as a file. They are
+# kept as base64 text, one after the other.
+probes() {
+    for file in Tests/testdata/probes/*.compiled.txt; do
+        group=$(basename "$file" .compiled.txt)
+        awk -v out="$1/probe-$group-" '
+            /^--- / { if (name) close(name); count++; name = out count ".b64"; next }
+            name { print > name }
+        ' "$file"
+    done
+    for file in "$1"/*.b64; do
+        base64 -D -i "$file" -o "${file%.b64}.scpt"
+        rm "$file"
+    done
+}
+
 if [ "$TARGET" = scripts ]; then
     for file in Tests/testdata/*.scpt Tests/testdata/compiled/*.scpt; do
         seed "$file" "$(basename "$file")"
@@ -88,18 +118,32 @@ if [ "$TARGET" = scripts ]; then
     for file in Tests/testdata/jxa/*.scpt; do
         seed "$file" "jxa-$(basename "$file")"
     done
-    # The compiled probes are kept as base64 text, one after the other.
     WORK=$(mktemp -d)
-    for file in Tests/testdata/probes/*.compiled.txt; do
-        group=$(basename "$file" .compiled.txt)
-        awk -v out="$WORK/probe-$group-" '
-            /^--- / { if (name) close(name); count++; name = out count ".b64"; next }
-            name { print > name }
-        ' "$file"
+    probes "$WORK"
+    for file in "$WORK"/*.scpt; do
+        seed "$file" "$(basename "$file")"
     done
-    for file in "$WORK"/*.b64; do
-        name=$(basename "$file" .b64).scpt
-        [ -e "$CORPUS/$name" ] || base64 -D -i "$file" -o "$CORPUS/$name"
+    rm -r "$WORK"
+elif [ "$TARGET" = bytecode ]; then
+    # The code of each function of the sample scripts and of the probes,
+    # after one byte for the number of its variables. The listing in JSON
+    # has the bytes of each instruction, in hexadecimal.
+    swift build --product osatool
+    TOOL=.build/debug/osatool
+    WORK=$(mktemp -d)
+    mkdir "$WORK/scripts" "$WORK/code"
+    cp Tests/testdata/*.scpt Tests/testdata/compiled/*.scpt "$WORK/scripts/"
+    probes "$WORK/scripts"
+    for file in "$WORK"/scripts/*.scpt; do
+        "$TOOL" disassemble --json "$file" 2> /dev/null | awk -F'"' -v out="$WORK/code/$(basename "$file" .scpt)-" '
+            /"instructions": \[/ { if (name) close(name); count++; name = out count ".hex"; printf "03" > name; next }
+            /"hidden_instructions"/ { name = "" }
+            name && /"raw_hex"/ { printf "%s", $4 > name }
+        ' || true
+    done
+    for file in "$WORK"/code/*.hex; do
+        name=$(basename "$file" .hex)
+        [ -e "$CORPUS/$name" ] || xxd -r -p "$file" "$CORPUS/$name"
     done
     rm -r "$WORK"
 else

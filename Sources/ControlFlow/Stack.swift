@@ -15,14 +15,18 @@ enum Slot: Equatable {
     /** The value that a finished statement, or a finished block, leaves. */
     case result
     /**
-     The value of a `tell` block that is one expression. The compiler
-     puts such a block around a command of a scripting addition, in
-     the middle of an expression, so the value is one of the statement:
+     The value of a `tell current application` block that is one
+     expression. The compiler puts such a block by itself around a
+     command of a scripting addition, in the middle of an expression,
+     so the value is one of the statement:
 
      ```
      total + (ASCII number c)      PushVariable, PushLiteral «current application», Tell,
                                    …, MessageSend, EndTell, Add
      ```
+
+     A `tell` of the source is a statement, and so is one that has a
+     statement inside it: their value is a `result`.
      */
     case blockValue
     /** What `PushNext` pushes, for the `Continue` after it. */
@@ -161,12 +165,15 @@ package struct StackCheck: Sendable {
  Call it for code that `shapeFindings` accepts: the blocks are taken
  from the same operands.
 
+ - `implicitTell`: true for a literal that is the target of a `tell`
+   the compiler adds by itself: `current application`, in a script
+   that uses scripting additions (see `Slot.blockValue`).
  - `number`: the whole number that a literal of the function is, or
    `nil` for another literal.
  */
-package func stackFindings(_ instructions: [Instruction], number: (Int) -> Int?) -> StackCheck {
+package func stackFindings(_ instructions: [Instruction], implicitTell: (Int) -> Bool = { _ in false }, number: (Int) -> Int?) -> StackCheck {
     var scan = StackScan(instructions: instructions)
-    scan.run(number)
+    scan.run(number, implicitTell)
     return StackCheck(findings: scan.findings.listed, depths: scan.depths)
 }
 
@@ -190,6 +197,10 @@ struct StackBlock {
     var wasLive = true
     /** For a `tell`: true when it was opened in the middle of an expression. */
     var inExpression = false
+    /** For a `tell`: true when the compiler can have added it by itself: see `Slot.blockValue`. */
+    var isImplicit = false
+    /** True once an instruction that ends a statement was read in the block. */
+    var hasStatement = false
     /** True when a run reaches the end of the first part. */
     var firstPartIsLive = false
     /** For a `repeat`: true once its test was read. */
@@ -476,22 +487,24 @@ struct StackScan {
      block keeps `count` values that were pushed for it, under its
      frame, until it ends.
      */
-    mutating func openKeeping(_ kind: StackBlock.Kind, _ count: Int, _ kinds: SlotKinds = .operand) {
+    mutating func openKeeping(_ kind: StackBlock.Kind, _ count: Int, _ kinds: SlotKinds = .operand, isImplicit: Bool = false) {
         for _ in 0 ..< count {
             self.take(kinds)
         }
         let start = self.stack.count
-        // A `tell` can be in the middle of an expression: see `Slot.blockValue`.
-        let inExpression = kind == .tell && start > self.floor
+        // Such a `tell` can be in the middle of an expression: see `Slot.blockValue`.
+        let inExpression = isImplicit && start > self.floor
         if !inExpression {
             self.startStatement()
         }
         for _ in 0 ... count {
             self.push(.kept)
         }
+        let depth = self.blocks.count
         self.open(kind, start: start)
-        if inExpression, !self.blocks.isEmpty {
-            self.blocks[self.blocks.count - 1].inExpression = true
+        if self.blocks.count > depth {
+            self.blocks[depth].inExpression = inExpression
+            self.blocks[depth].isImplicit = isImplicit
         }
     }
 
@@ -502,8 +515,8 @@ struct StackScan {
             return
         }
         self.endPart(block, "a `\(kind.rawValue)` block", at: self.index)
-        // A `tell` that ends with a value of its last statement, not yet stored, gives it to what follows.
-        let isExpression = kind == .tell && self.stack.count == block.floor + 1 && self.stack.last?.isOperand == true
+        // A `tell` that the compiler added, and that is one expression, gives its value to what follows.
+        let isExpression = block.isImplicit && !block.hasStatement && self.stack.count == block.floor + 1 && self.stack.last?.isOperand == true
         if block.inExpression, !isExpression, self.isLive {
             self.find("\(self.current.mnemonic) ends a `tell` that is inside an expression, and gives it no value")
         }
@@ -587,21 +600,24 @@ struct StackScan {
 
     // MARK: - Instructions
 
-    mutating func run(_ number: (Int) -> Int?) {
+    mutating func run(_ number: (Int) -> Int?, _ implicitTell: (Int) -> Bool) {
         for index in self.instructions.indices {
             self.index = index
             self.isReporting = true
             self.join(self.instructions[index].offset)
             self.isReporting = self.isLive
-            self.read(self.instructions[index], number)
+            self.read(self.instructions[index], number, implicitTell)
             self.depths.append(self.depth)
         }
     }
 
-    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?) {
+    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?, _ implicitTell: (Int) -> Bool) {
         let name = instruction.mnemonic
-        if let block = self.blocks.last, block.inExpression, instruction.opcode.endsStatement {
-            self.find("\(name) ends a statement inside a `tell` that is inside an expression")
+        if instruction.opcode.endsStatement, let block = self.blocks.last {
+            if block.inExpression {
+                self.find("\(name) ends a statement inside a `tell` that is inside an expression")
+            }
+            self.blocks[self.blocks.count - 1].hasStatement = true
         }
         switch instruction.opcode {
         // Values
@@ -774,7 +790,12 @@ struct StackScan {
                 self.find("\(name) is not where an error leads")
             }
         case .tell:
-            self.openKeeping(.tell, 1)
+            // The target of a `tell` that the compiler adds is a literal, pushed just before.
+            var isImplicit = false
+            if case let .pushLiteral(index) = self.previous {
+                isImplicit = implicitTell(index)
+            }
+            self.openKeeping(.tell, 1, isImplicit: isImplicit)
         case .endTell:
             self.close(.tell)
         case .beginTimeout:
