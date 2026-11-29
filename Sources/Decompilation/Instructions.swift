@@ -700,26 +700,94 @@ extension State {
         }
     }
 
+    /**
+     Opens an `of` scope. The system makes the value on top the target
+     of what follows, as `tell` does, and leaves it on the stack for
+     the code of the scope (`BCOf`):
+
+     ```
+     container                     the stack before
+     Of                            what the target was | container
+     …                             what the target was | value
+     EndOf                         value
+     ```
+
+     So the container stays on the stack here too, and the code of the
+     scope takes it as the system gives it: see `endScope`.
+
+     No script that a compiler of today writes has these instructions:
+     they are read for the scripts of older ones.
+     */
     func beginOf(end: Int) {
-        let container = self.pop()
-        self.blocks.append(Block(.of(container: container, stackBase: self.stack.count), endAt: end))
+        if self.stack.isEmpty {
+            // Nothing to scope: the place of the container is kept, and the lack of it reported.
+            let missing = self.pop()
+            self.push(missing)
+        }
+        let container = self.stack[self.stack.count - 1]
+        self.blocks.append(Block(.of(container: container, stackBase: self.stack.count - 1), endAt: end))
     }
 
-    /** Closes an `of` scope: the value on top becomes `value of container`. */
+    /** Closes an `of` scope: see `endScope`. */
     func endOf() {
         guard let (block, scope) = self.current(\.ofScope) else {
             return
         }
-        let value = self.pop()
         while self.blocks.count > 1, self.blocks[self.blocks.count - 1] !== block {
             self.closeTop()
         }
         if self.blocks.count > 1 {
             self.blocks.removeLast()
         }
-        if self.stack.count > scope.stackBase {
-            self.stack.removeSubrange(scope.stackBase...)
+        self.endScope(scope.container, scope.stackBase)
+    }
+
+    /**
+     Leaves the value of an `of` scope on the stack, in the place of
+     its container.
+
+     The code of the scope does one of two things with the container.
+     When it builds its value from it, that value is the whole
+     expression. When it only removes it, the container was there to be
+     the target, and the expression is `value of container`:
+
+     ```
+     x, Of, PushLiteral «name», MakeObjectAlias, EndOf        name of x
+     x, Of, Pop, PushIt, Push0, MessageSend «count», EndOf    (count it) of x
+     ```
+
+     - `stackBase`: the place of the container on the stack.
+     */
+    func endScope(_ container: any Expr, _ stackBase: Int) {
+        var value: any Expr = MissingLiteral()
+        if self.stack.count > stackBase {
+            value = self.pop()
+            // A container that the code of the scope left there goes with the scope.
+            if self.stack.count > stackBase {
+                self.stack.removeSubrange(stackBase...)
+            }
         }
-        self.push(Binary(op: .of, left: value, right: scope.container))
+        self.push(value.holds(container) ? value : Binary(op: .of, left: value, right: container))
+    }
+}
+
+extension Expr {
+    /**
+     True when `node` is this expression or a part of it: the very
+     same node, not one that prints alike. Only so many parts are
+     looked at; past that, the answer is no.
+     */
+    func holds(_ node: any Expr) -> Bool {
+        var waiting: [any Expr] = [self]
+        var seen: Set<ObjectIdentifier> = []
+        while let current = waiting.popLast(), seen.count < 65536 {
+            if current === node {
+                return true
+            }
+            if seen.insert(ObjectIdentifier(current)).inserted {
+                waiting.append(contentsOf: current.children)
+            }
+        }
+        return false
     }
 }

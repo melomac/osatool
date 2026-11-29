@@ -71,6 +71,8 @@ let compiled: [(String, [Line])] = [
         .op(.pushUndefined), .op(.pushUndefined), .words(.defineActor, [2]), .op(.endDefineActor), .op(.return),
     ]),
     ("a handler of a script object", [.words(.defineProcedure, [0]), .op(.return)]),
+    ("an of scope that takes its container", [.op(.pushVariable), .to(.of, "end"), .op(.pushLiteral), .op(.add), .label("end"), .op(.endOf), .op(.return)]),
+    ("an of scope that removes its container", [.op(.pushVariable), .to(.of, "end"), .op(.pop), .op(.push1), .label("end"), .op(.endOf), .op(.return)]),
     ("continue", [.op(.pushMe), .op(.pushVariable), .op(.push1), .op(.pushNext), .op(.pushIt), .words(.continue, [0]), .op(.return)]),
     ("error, with and without a message", [
         .op(.pushTrue), .to(.testIf, "else"), .op(.pushMe), .op(.pushLiteral), .op(.pushFour), .op(.push2), .op(.pushLiteral), .op(.error),
@@ -103,6 +105,8 @@ func `what the compiler does with the stack has no finding`(index: Int) throws {
     // The target of a `tell` is held by the block. Its value can be read after it, or have been made a statement.
     #expect(try depths([.op(.pushVariable), .op(.pushLiteral), .words(.tell, [0]), .op(.push1), .op(.endTell), .op(.add), .op(.return)])
         == ["1", "2", "1", "2", "1+1", "1", "-"])
+    // The container of an `of` scope stays on the stack for the code of the scope, which takes it.
+    #expect(try depths([.op(.pushVariable), .to(.of, "end"), .op(.pop), .op(.push1), .label("end"), .op(.endOf), .op(.return)]) == ["1", "1", "0", "1", "1", "-"])
     // Code that no run reaches tells nothing.
     #expect(try depths([.op(.push1), .op(.return), .op(.push2), .op(.storeResult), .op(.return)]) == ["1", "-", "-", "-", "-"])
 }

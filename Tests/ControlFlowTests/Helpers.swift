@@ -30,7 +30,7 @@ enum Op: UInt8 {
     case testIf = 29, add = 30, pushMe = 41, pushIt = 42
     case specifierIndex = 47, specifierRange = 50
     case getData = 69, setData = 70, defineActor = 75, defineProcedure = 76
-    case storeResult = 79, getResult = 80, endDefineActor = 83
+    case storeResult = 79, getResult = 80, of = 82, endDefineActor = 83, endOf = 84
     case endTell = 85, endConsider = 86, endErrorHandler = 87, handleError = 88
     case jump = 89, pop = 90, dup = 91, gcSwap = 92
     case pushNext = 100, pushTrue = 101, pushUndefined = 104, push0 = 106, push1 = 107, push2 = 108, push3 = 109

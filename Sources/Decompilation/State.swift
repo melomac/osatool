@@ -382,12 +382,7 @@ final class State {
         let block = self.blocks.removeLast()
         switch block.scope {
         case let .of(container, stackBase):
-            var value: any Expr = MissingLiteral()
-            if self.stack.count > stackBase {
-                value = self.pop()
-                self.stack.removeSubrange(stackBase...)
-            }
-            self.push(Binary(op: .of, left: value, right: container))
+            self.endScope(container, stackBase)
             return
         case .try:
             break

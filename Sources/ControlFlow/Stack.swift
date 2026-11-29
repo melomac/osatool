@@ -97,8 +97,7 @@ package struct StackDepth: Equatable, Sendable {
    taken from it, as a compiler does.
  - `depths`: for each instruction, what the stack holds once it has
    run. `nil` where no run goes on to the next instruction (after
-   `Return`, `Jump`, …), in code that no run reaches, and inside an
-   `Of` scope.
+   `Return`, `Jump`, …), and in code that no run reaches.
  */
 package struct StackCheck: Sendable {
     package var findings: [Finding]
@@ -228,8 +227,6 @@ struct StackScan {
      writes the `StoreResult` of the statement.
      */
     var isReporting = true
-    /** The number of `Of` scopes that are open. */
-    var openScopes = 0
 
     init(instructions: [Instruction]) {
         self.instructions = instructions
@@ -579,10 +576,7 @@ struct StackScan {
 
     /** What the stack holds now, for a reader: see `StackDepth`. */
     var depth: StackDepth? {
-        guard
-            self.isLive,
-            self.openScopes == 0
-        else {
+        guard self.isLive else {
             return nil
         }
         var values = self.operands
@@ -816,9 +810,6 @@ struct StackScan {
             self.take()
             let start = self.stack.count
             self.push(.kept)
-            if self.blocks.count < maximumRegionDepth {
-                self.openScopes += 1
-            }
             self.open(.of, start: start, endAt: end)
             self.push(.value)
         case .endOf:
@@ -832,7 +823,6 @@ struct StackScan {
             self.cut(to: block.start)
             self.push(.value)
             self.blocks.removeLast()
-            self.openScopes -= 1
         // No effect on the stack. `Decompilation` reports a byte without an operation.
         case .matchLiteral, .invalid:
             break

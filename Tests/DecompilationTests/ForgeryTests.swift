@@ -829,3 +829,37 @@ private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [
     #expect(try application(calculator).1.isEmpty)
     #expect(try application(calculator, creator: "Xyz1").1.isEmpty)
 }
+
+// MARK: - Of scopes
+
+/**
+ `Of` makes the value on top the target of what follows, and leaves it
+ on the stack for the code of the scope, which the tool reads as the
+ system runs it (`BCOf`). No compiler of today writes it: these are the
+ two things that the code of a scope can do with its container.
+ */
+@Test func `an of scope is read with its container on the stack`() throws {
+    func value(_ code: [UInt8], _ literals: [Value]) throws -> (any Expr, [String]) {
+        let decompiler = try makeDecompiler()
+        let main = try #require(Function(offset: 2, vector: functionVector("main", variables: ["x"], literals: literals, code: code)))
+        let handler = try decompiler.function(main, [])
+        let statement = try #require(handler.body.last as? AST.Expression)
+        return try (#require(statement.value), decompiler.diagnostics.map(\.message))
+    }
+    // `PushVariable x, Of, Pop, PushLiteral "a", EndOf, Return`: the container is only the target.
+    let (target, targetNotes) = try value([0xa0, 0x52, 0x00, 0x04, 0x5a, 0xe0, 0x54, 0x0f], [bytes("a")])
+    #expect(targetNotes.isEmpty)
+    let of = try #require(target as? Binary)
+    #expect(of.op == .of && (of.left as? StringLiteral)?.value == "a" && (of.right as? Variable)?.name == "x")
+
+    // `PushVariable x, Of, PushLiteral «name», MakeObjectAlias, EndOf, Return`: the value is made
+    // from the container, and is the whole expression: `name of x`, not `(name of x) of x`.
+    let (made, madeNotes) = try value([0xa0, 0x52, 0x00, 0x04, 0xe0, 0x2c, 0x54, 0x0f], [code("pnam")])
+    #expect(madeNotes.isEmpty)
+    let specifier = try #require(made as? Specifier)
+    #expect((specifier.container as? Variable)?.name == "x")
+
+    // A scope that leaves two values: the system finds its saved target in the wrong place.
+    let (_, wrong) = try value([0xa0, 0x52, 0x00, 0x04, 0xe0, 0xe0, 0x54, 0x0f], [bytes("a")])
+    #expect(wrong.first == "EndOf finds 3 values of its scope on the stack, not one: the handler may not run with the values printed")
+}
