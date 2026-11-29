@@ -243,3 +243,37 @@ func carrying(_ script: [UInt8], in outer: [UInt8]) throws -> [UInt8] {
     #expect(listing.diagnostics.count == 1)
     #expect(listing.diagnostics.first?.message.hasPrefix("functions are held as literals more than \(maximumHeldFunctionDepth) deep: the ones inside function[2].literal[0]") == true)
 }
+
+/**
+ The compiler puts a `tell current application` block by itself around
+ a command of a scripting addition, also in the middle of an
+ expression, in a script that has the line `use scripting additions`
+ and in no other one. Elsewhere such a block is not the code of a
+ compiler, and `disassemble` says so, like `decompile` does.
+ */
+@Test func `a tell inside an expression is told where no compiler adds one`() throws {
+    func code4(_ text: String) -> Value {
+        .object(.constant(text.utf8.reduce(0) { $0 << 8 | UInt64($1) }))
+    }
+    // `1 + (tell current application … 2 … end tell)`:
+    // Push1, PushLiteral 0, Tell, Push2, EndTell, Add, StoreResult, GetResult, Return.
+    let code: [UInt8] = [0x6b, 0xe0, 0x12, 0x00, 0x00, 0x6c, 0x55, 0x1e, 0x4f, 0x50, 0x0f]
+    let function = Vector(type: 16, hasType: true, children: [
+        .null, .bytes(Array("t".utf8)), .null, .null, .null,
+        .vector(Vector()), .vector(Vector(children: [code4("misccura")])), .bytes(code),
+    ])
+    let handler = try Entry(offset: 2, name: .bytes(Array("t".utf8)), value: .vector(function), kind: .function(#require(Function(offset: 2, vector: function))))
+    // The list of imports of a script with the line `use scripting additions`.
+    let line = Vector(type: 22, hasType: true, children: [.null, .null, code4("osax")])
+    let imports = Vector(children: [.null, .null, .vector(Vector(children: [.binding(Binding(value: .vector(Vector(children: [.null, .vector(line)]))))]))])
+    let uses = Entry(offset: 3, name: code4("pimr"), value: .vector(imports), kind: .value)
+
+    var plain = Disassembly()
+    try list(CompiledScript(table: ScriptTable(entries: [handler])), into: &plain, options: DisassembleOptions())
+    #expect(plain.functions.first?.findings.first?.kind == .values)
+    #expect(plain.functions.first?.findings.first?.message.hasPrefix("Tell starts a statement") == true)
+
+    var additions = Disassembly()
+    try list(CompiledScript(table: ScriptTable(entries: [handler, uses])), into: &additions, options: DisassembleOptions())
+    #expect(additions.functions.first?.findings.isEmpty == true)
+}

@@ -72,8 +72,12 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
                 decompiler.nameAfterEntry(handler, entry, function)
                 // The statements at the top level of a script are its run
                 // handler, and the compiler puts it after everything else.
-                // A run handler found there is printed that way.
-                if handler.isRunHandler, handler.parameters.isEmpty, entry.offset == table.entries.last?.offset {
+                // A run handler found there is printed that way. One that
+                // defines a script object by a statement is not: at the top
+                // level of a script, `script s` … `end script` is an object
+                // of the script itself, which no statement makes.
+                let definesObject = handler.body.contains { ($0 as? Expression)?.value is ScriptObject }
+                if handler.isRunHandler, handler.parameters.isEmpty, entry.offset == table.entries.last?.offset, !definesObject {
                     handler.isImplicit = true
                 }
                 output.members.append(.handler(handler))
@@ -90,6 +94,51 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
         output.members.insert(line, at: output.members.firstIndex { $0.use == nil } ?? output.members.count)
     }
     return RebuiltScript(script: output, diagnostics: decompiler.allDiagnostics)
+}
+
+/**
+ True when the script has the line `use scripting additions`.
+
+ In such a script the compiler puts a `tell current application` block
+ by itself around a command of a scripting addition, also in the
+ middle of an expression (see `State.hidesTell`). In any other script,
+ such a block is one of the source.
+ */
+package func usesScriptingAdditions(_ script: CompiledScript) -> Bool {
+    for entry in script.table.entries where entry.kind.isValue && entry.name?.isConstant("pimr") == true {
+        guard
+            let outer = entry.value.vector,
+            outer.children.count > 2,
+            let list = outer.children[2].vector
+        else {
+            continue
+        }
+        for child in list.children.dropFirst(list.hasType ? 1 : 0) {
+            if let wrapper = child.binding?.value.vector, wrapper.children.count > 1, wrapper.children[1].vector?.isScriptingAdditionsImport == true {
+                return true
+            }
+        }
+    }
+    return false
+}
+
+extension Function {
+    /**
+     True for a function that the compiler stored with the class 17: a
+     function inside it uses a name of its scope, or of a scope further
+     out. The name is one of its variables, or a global whose `global`
+     line is there. See `Decompiler.globalLine`.
+     */
+    var holdsGlobalLinesOfInnerFunctions: Bool {
+        self.raw.hasType && self.raw.type == 17
+    }
+}
+
+extension Vector {
+    /** True for what the list of imports holds for the line `use scripting additions`. */
+    var isScriptingAdditionsImport: Bool {
+        self.type == 22 && self.children.count > 2 && self.children[2].isConstant("osax")
+    }
 }
 
 /**
@@ -655,7 +704,7 @@ final class Decompiler {
                 if let name = self.literal(descriptor.children[3], in: entry.offset) as? StringLiteral {
                     self.output.members.append(.use(Use(name: name.value, framework: true)))
                 }
-            } else if descriptor.type == 22, descriptor.children.count > 2, descriptor.children[2].isConstant("osax") {
+            } else if descriptor.isScriptingAdditionsImport {
                 self.output.members.append(.use(Use(scriptingAdditions: true)))
                 self.usesScriptingAdditions = true
             }
@@ -1323,6 +1372,10 @@ final class Decompiler {
      `on error` are local everywhere, with no line. So is the name of a
      script object made by a statement, `script s` … `end script`: with
      a `local s` line the compiler refuses the script.
+
+     The `global` line also has the globals of the script objects
+     defined in the handler, when their line was written here or
+     further out (`State.liftedGlobals`): see `globalLine`.
      */
     func declarations(of handler: Handler, _ state: State, isTopLevelRun: Bool) -> [any Stmt] {
         var bound = Set(handler.parameters.flatMap(\.names))
@@ -1343,13 +1396,92 @@ final class Decompiler {
         collect(handler.body)
         if isTopLevelRun {
             let locals = state.localNames.filter { !bound.contains($0) }
-            return locals.isEmpty ? [] : [Declaration(names: locals, global: false)]
+            // A name of this code is a global by itself, but not yet for a script object defined before
+            // the code uses it: the globals of such objects have their line.
+            let globals = state.liftedGlobals
+            return (locals.isEmpty ? [] : [Declaration(names: locals, global: false)])
+                + (globals.isEmpty ? [] : [Declaration(names: globals, global: true)])
         }
         let locals = state.localNames.filter { name in
             !bound.contains(name) && state.parentScopes.contains { $0.contains(name) }
         }
+        let globals = state.globalNames + state.liftedGlobals.filter { !state.globalNames.contains($0) }
         return (locals.isEmpty ? [] : [Declaration(names: locals, global: false)])
-            + (state.globalNames.isEmpty ? [] : [Declaration(names: state.globalNames, global: true)])
+            + (globals.isEmpty ? [] : [Declaration(names: globals, global: true)])
+    }
+
+    /**
+     Puts the `global` line of the names that a script object defined
+     in a handler uses where the source had it.
+
+     A name is the same global wherever its line is, so the code does
+     not tell. The class of the functions does. The compiler stores a
+     function with the class 17, not 16, when a function inside it uses
+     a name of its scope, or of a scope further out: one of its
+     variables, or a global whose line is there. For a global:
+
+     ```
+     on t()                   17       on t()                    16
+         global g                          script s              16, the function that makes `s`
+         script s             16               global g
+             property c : g                    property c : g
+     ```
+
+     The compiler was asked with some twenty small scripts. So the
+     line of the names that a function uses is in the farthest of the
+     functions around it that have the class 17, one after the other,
+     and in the function itself when the one around it has the class
+     16. For the function that makes a script object, the line is in
+     the object, before its properties.
+
+     A function can have the class 17 for a variable that is used
+     inside it, and not for the global. The line is then not moved
+     into a function that has a variable of that name: there it would
+     make the variable a global. Where the line is printed, the source
+     compiles to the same file in both cases.
+
+     - `object`: the script object, with its members.
+     - `globals`: the names of the lines of the function that makes it
+       and, when that one has the class 17, of the handlers of the
+       object.
+     - `enclosing`: the state of the code that defines the object.
+     */
+    func globalLine(of object: ScriptObject, _ globals: [String], in enclosing: State?) {
+        guard !globals.isEmpty else {
+            return
+        }
+        var here = globals
+        if let enclosing, enclosing.function.holdsGlobalLinesOfInnerFunctions {
+            // A name that is a variable of the code around is no global there: its line stays in the object.
+            let own = Set(enclosing.variables.map { $0.lowercased() })
+            here = globals.filter { own.contains($0.lowercased()) }
+            for name in globals where !own.contains(name.lowercased()) && !enclosing.liftedGlobals.contains(name) {
+                enclosing.liftedGlobals.append(name)
+            }
+        }
+        guard !here.isEmpty else {
+            return
+        }
+        let lines = Handler(name: "", isRunHandler: true)
+        lines.isImplicit = true
+        lines.body = [Declaration(names: here, global: true)]
+        object.members.insert(.handler(lines), at: 0)
+    }
+
+    /**
+     Removes the names of the `global` lines of a handler, and returns
+     them. A name of `kept` stays in the handler: it is a variable of
+     the function around, where the line would make it a global.
+     */
+    func takeGlobalLines(of handler: Handler, keeping kept: [String]) -> [String] {
+        let own = Set(kept.map { $0.lowercased() })
+        var taken: [String] = []
+        for case let line as Declaration in handler.body where line.global {
+            taken += line.names.filter { !own.contains($0.lowercased()) }
+            line.names.removeAll { !own.contains($0.lowercased()) }
+        }
+        handler.body.removeAll { ($0 as? Declaration)?.global == true && ($0 as? Declaration)?.names.isEmpty == true }
+        return taken
     }
 
     /**
@@ -1378,7 +1510,7 @@ final class Decompiler {
      more than `maximumScriptObjectsInHandlers` are rebuilt for one
      script. The object is then printed empty, with a diagnostic.
      */
-    func actor(_ raw: Vector, _ name: String?, _ parentScopes: [NameScope]) -> ScriptObject {
+    func actor(_ raw: Vector, _ name: String?, _ parentScopes: [NameScope], in enclosing: State? = nil) -> ScriptObject {
         // Without a name from the handler, the name of the initializer is used.
         // A script object can have no name at all: `script … end script`.
         guard let initializer = Function(offset: 2, vector: raw) else {
@@ -1408,11 +1540,13 @@ final class Decompiler {
         var names = initializer.variables.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") }
         // The literals that the initializer defines as handlers, or `nil` when it could not be read to its end.
         var defined: [Int]?
+        // The names of the `global` lines to place: see `globalLine`.
+        var globals: [String] = []
         do {
             let handler = try function(initializer, parentScopes, isInitializer: true)
             // The names that the statements were made with: two variables of one name are printed as two (see `distinctNames`).
             names = self.handlerUse[ObjectIdentifier(handler)]?.locals ?? names
-            self.addMembers(handler, to: object, of: initializer, names: names)
+            globals = self.addMembers(handler, to: object, of: initializer, names: names)
             defined = self.initializerDefinitions.removeValue(forKey: ObjectIdentifier(raw))
         } catch {
             self.report(initializer.offset, error.message)
@@ -1440,12 +1574,17 @@ final class Decompiler {
                     self.report(initializer.offset, "a script object defines the handler \(handler.name.quoted) twice: the system keeps the one defined last")
                 }
                 printed[key] = handler
+                // The line of a handler is in the object, or further out, when the function that makes the object says so.
+                if initializer.holdsGlobalLinesOfInnerFunctions {
+                    globals += self.takeGlobalLines(of: handler, keeping: names).filter { !globals.contains($0) }
+                }
                 object.members.append(.handler(handler))
                 object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
             } catch {
                 self.report(index, error.message)
             }
         }
+        self.globalLine(of: object, globals, in: enclosing)
         return object
     }
 
@@ -1483,20 +1622,15 @@ final class Decompiler {
      initializer are printed with such statements. With none of them,
      the lines are nothing to report. A property needs no `local` line
      (`property v : v` takes the `v` of the handler around), so that
-     one is left out. A `global` line is kept, before the properties:
-     without it, the name in the value of a property would be a
-     variable of the handler around, and the source would compile to
-     other code.
+     one is left out. A `global` line is kept: without it, the name in
+     the value of a property would be a variable of the handler
+     around, and the source would compile to other code. Its names are
+     returned, and `globalLine` puts the line where the source had it.
 
-     ```
-     script s
-         global g
-
-         property c : g
-     end script
-     ```
+     - Returns: the names of the `global` lines that are not printed
+       with statements.
      */
-    private func addMembers(_ handler: Handler, to object: ScriptObject, of initializer: Function, names: [String]) {
+    private func addMembers(_ handler: Handler, to object: ScriptObject, of initializer: Function, names: [String]) -> [String] {
         // A property named with a word of the language, like `size`, is a
         // variable whose name is stored as a code.
         var keywords: [String: Keyword] = [:]
@@ -1537,19 +1671,14 @@ final class Decompiler {
         }
         // The lines `local` and `global` go with statements that run: see above.
         let runs = others.contains { !($0 is Comment) && !($0 is Declaration) }
+        var globals: [String] = []
         if !runs {
-            let globals = others.filter { ($0 as? Declaration)?.global == true }
+            globals = others.compactMap { ($0 as? Declaration)?.global == true ? ($0 as? Declaration)?.names : nil }.flatMap(\.self)
             others.removeAll { $0 is Declaration }
-            if !globals.isEmpty {
-                let lines = Handler(name: "", isRunHandler: true)
-                lines.isImplicit = true
-                lines.body = globals
-                object.members.insert(.handler(lines), at: 0)
-            }
         }
         // A comment alone is a mark of the tool: it is kept, and it is nothing to report.
         guard !others.isEmpty else {
-            return
+            return globals
         }
         let code = Handler(name: "", isRunHandler: true)
         code.isImplicit = true
@@ -1561,6 +1690,7 @@ final class Decompiler {
             self.report(initializer.offset, "the code that makes the script object \(object.name.quoted) does more than give its properties their values: it is printed in the object, under a comment")
         }
         object.members.append(.handler(code))
+        return globals
     }
 }
 

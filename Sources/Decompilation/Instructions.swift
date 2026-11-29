@@ -325,7 +325,7 @@ extension State {
             }
         }
         if let raw {
-            self.push(self.decompiler.actor(raw, name, [NameScope(self.variables)] + self.parentScopes))
+            self.push(self.decompiler.actor(raw, name, [NameScope(self.variables)] + self.parentScopes, in: self))
         } else {
             self.push(ScriptObject(name: name ?? ""))
         }

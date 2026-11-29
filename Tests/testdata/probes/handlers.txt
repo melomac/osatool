@@ -474,3 +474,87 @@ on t(v)
     end script
     return s
 end t
+--- global line outside a script object that a property reads
+global g
+
+on t(v)
+    script s
+        property c : g
+    end script
+    return s
+end t
+--- global line outside a script object that its handler reads
+global g
+
+on t(v)
+    script s
+        on show()
+            return g
+        end show
+    end script
+    return s
+end t
+--- global line in a script object that its handler reads
+on t(v)
+    script s
+        global g
+
+        on show()
+            return g
+        end show
+    end script
+    return s
+end t
+--- global line read two script objects in
+global g
+
+on t(v)
+    script s
+        on show()
+            script u
+                property c : g
+            end script
+            return u
+        end show
+    end script
+    return s
+end t
+--- global lines of a handler and a property named like the parameter
+on t(v)
+    global g, h
+    script s
+        property v : v
+        property c : g
+        on show()
+            return {h, v}
+        end show
+    end script
+    return {s, g}
+end t
+--- run handler that defines a script object
+on run
+    script s
+        property c : 1
+    end script
+    return s
+end run
+--- run handler that defines a script object with a global
+global g
+
+on run
+    script s
+        property c : g
+    end script
+    return s
+end run
+--- global line in a handler of a script object and a variable of that name around
+on t(v)
+    set g to 1
+    script s
+        on show()
+            global g
+            return {g, v}
+        end show
+    end script
+    return {s, g}
+end t

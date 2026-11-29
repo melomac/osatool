@@ -182,6 +182,12 @@ final class State {
     var parentDepth = 0
     /** The names read or set as globals, in the order they are first used. */
     var globalNames: [String] = []
+    /**
+     The globals of the script objects defined in this code whose
+     `global` line is in this code, or further out: see
+     `Decompiler.globalLine`.
+     */
+    var liftedGlobals: [String] = []
     /** The names of `globalNames` and of `localNames`, to find one without reading the whole list. */
     private var knownGlobals: Set<String> = []
     private var knownLocals: Set<String> = []

@@ -1,5 +1,6 @@
 import Bytecode
 import ControlFlow
+import Decompilation
 import Extensions
 import FAS
 import Foundation
@@ -88,6 +89,8 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
     var listedFunctions: Set<ObjectIdentifier> = []
     // True once a diagnostic says that functions are held too deep to be listed.
     var reportedDepth = false
+    // The `tell current application` that the compiler adds is in such a script only, as for `decompile`.
+    let addsTell = usesScriptingAdditions(script)
 
     func appendFunction(_ function: Function, _ owner: String, _ path: String, _ scopes: [[Value]], depth: Int = 0) throws {
         guard listedFunctions.insert(ObjectIdentifier(function.raw)).inserted else {
@@ -111,7 +114,7 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
         if findings.isEmpty {
             listed.instructions = decoded.instructions.map { line($0) }
             // The order of the listing is the order of a run. The stack is followed in that order.
-            let stack = stackFindings(decoded.instructions, implicitTell: function.isCurrentApplication(literal:), number: function.wholeNumber(ofLiteral:))
+            let stack = stackFindings(decoded.instructions, implicitTell: { addsTell && function.isCurrentApplication(literal: $0) }, number: function.wholeNumber(ofLiteral:))
             for finding in stack.findings {
                 listed.findings.append(DisassemblyFinding(offset: finding.offset, message: finding.message, kind: .values))
                 out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
