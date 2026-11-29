@@ -14,7 +14,7 @@ private func messages(_ lines: [Line]) throws -> [String] {
     try stack(lines).findings.map(\.message)
 }
 
-private let compiled: [(String, [Line])] = [
+let compiled: [(String, [Line])] = [
     ("statements", statement + statement + [.op(.push1), .op(.return)]),
     ("a statement, then the result", statement + [.op(.getResult), .op(.return)]),
     ("no statement", [.op(.return)]),
@@ -290,5 +290,23 @@ func `what the compiler does with the stack has no finding`(index: Int) throws {
                 #expect(stackFindings(instructions) { $0 == 9 ? 4 : nil }.depths.count == instructions.count)
             }
         }
+    }
+}
+
+/**
+ The count of a call can be any number that a literal holds. The
+ target is one value more than the count: with the largest number,
+ that sum must not stop the program. It is followed like any count
+ that is above the stack.
+ */
+@Test func `a count as large as a number can be is followed`() throws {
+    let largest: (Int) -> Int? = { $0 == 9 ? .max : nil }
+    let call: [Line] = [.op(.pushMe), .op(.pushFour), .words(.messageSend, [1]), .op(.storeResult), .op(.getResult), .op(.return)]
+    let next: [Line] = [.op(.pushFour), .op(.pushNext), .op(.pushMe), .words(.continue, [1]), .op(.storeResult), .op(.getResult), .op(.return)]
+    for lines in [call, next] {
+        let code = assemble(lines).code
+        let check = try stackFindings(decode(2, code, strict: false).instructions, number: largest)
+        #expect(check.findings.map(\.kind) == [.stack])
+        #expect(stackPathFindings(code, number: largest).map(\.kind) == [.stack])
     }
 }

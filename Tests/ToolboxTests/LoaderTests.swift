@@ -1,5 +1,6 @@
 import FAS
 import Foundation
+import Model
 @testable import osatool
 @testable import OSAToolbox
 import Testing
@@ -216,4 +217,29 @@ func carrying(_ script: [UInt8], in outer: [UInt8]) throws -> [UInt8] {
     ])
     #expect(listing.functions.map(\.name).filter { $0.hasPrefix("\"") } == ["\"makeWorkflow\"", "\"newItem\"", "\"addItem\""])
     #expect(listing.functions.allSatisfy { !$0.instructions.isEmpty && $0.findings.isEmpty })
+}
+
+/**
+ In a file changed by hand, a chain of functions, each one a literal
+ of the one before, can be as long as the file allows. They are listed
+ down to a depth, and a diagnostic says that the ones inside are not.
+ */
+@Test func `functions held as literals are listed down to a depth`() throws {
+    // `PushUndefined, Return`: a handler with no statement.
+    func function(_ name: String, holding inner: Vector?) -> Vector {
+        Vector(type: 16, hasType: true, children: [
+            .null, .bytes(Array(name.utf8)), .null, .null, .null,
+            .vector(Vector()), .vector(Vector(children: inner.map { [.vector($0)] } ?? [])), .bytes([0x68, 0x0f]),
+        ])
+    }
+    var chain = function("f0", holding: nil)
+    for level in 1 ... maximumHeldFunctionDepth + 10 {
+        chain = function("f\(level)", holding: chain)
+    }
+    let entry = try Entry(offset: 2, name: .bytes(Array("top".utf8)), value: .vector(chain), kind: .function(#require(Function(offset: 2, vector: chain))))
+    var listing = Disassembly()
+    try list(CompiledScript(table: ScriptTable(entries: [entry])), into: &listing, options: DisassembleOptions())
+    #expect(listing.functions.count == maximumHeldFunctionDepth + 1)
+    #expect(listing.diagnostics.count == 1)
+    #expect(listing.diagnostics.first?.message.hasPrefix("functions are held as literals more than \(maximumHeldFunctionDepth) deep: the ones inside function[2].literal[0]") == true)
 }

@@ -618,7 +618,9 @@ final class Decompiler {
         let shape = try self.checkShape(decoded, of: function)
         let isUnstructured = !shape.isEmpty
         // Such code is printed with the jumps it makes: see `RunPlan`.
-        let plan = isUnstructured ? runPlan(function.code, listed: decoded.instructions, findings: shape) : nil
+        let plan = isUnstructured ? runPlan(function.code, listed: decoded.instructions, findings: shape, number: function.wholeNumber(ofLiteral:)) : nil
+        // Its stack is followed on the paths a run can take: what is found there is said in the source too.
+        _ = try self.report(plan?.stackFindings ?? [], of: function)
         // The stack is followed in the blocks that the shape gives: without the shape, there is nothing to follow.
         var stack = isUnstructured || decoded.isCut ? StackCheck() : self.stackCheck(decoded, of: function)
         var usesOtherValues = try self.report(stack.findings, of: function)

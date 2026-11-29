@@ -93,7 +93,7 @@ private func chosen(_ probes: [Probe]) -> [Probe] {
 private let probes: [Probe] = chosen(probeGroups.flatMap { sections("\($0).txt", group: $0) })
 
 /** The compiled probes: the `source` of each one is its script, as base64 text. */
-private let compiledProbes: [Probe] = chosen(probeGroups.flatMap { sections("\($0).compiled.txt", group: $0) })
+let compiledProbes: [Probe] = chosen(probeGroups.flatMap { sections("\($0).compiled.txt", group: $0) })
 
 /** The source the tool prints for each compiled probe, by the name of the probe. */
 private let expectedProbeSources: [String: String] = Dictionary(

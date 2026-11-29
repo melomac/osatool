@@ -192,12 +192,19 @@ let jumpIntoTestIf: [UInt8] = [0x59, 0x00, 0x07]
     """))
     #expect(result.source.contains("""
         -- reached inside the instructions above:
+        -- at 0xe: Equal takes a value that the code did not put on the stack
         «label 1»
         -- at 0xf: the run goes to -0x1b86, outside the code after Or
         «jump to label 2»
     end stackResultProbe
 
     """))
+    // The stack is followed on the path of the jump, up to the first thing found: it is a
+    // diagnostic too, and it is in the listing.
+    #expect(result.diagnostics.map(\.message).contains("Equal takes a value that the code did not put on the stack: the handler may not run with the values printed"))
+    let listed = try #require(try disassemble(changedScript(at: 6, jumpIntoTestIf)).functions.first)
+    #expect(listed.findings.map(\.kind) == [.order, .values])
+    #expect(listed.findings.last == DisassemblyFinding(offset: 0xe, message: "Equal takes a value that the code did not put on the stack", kind: .values))
     // The listing names the same place.
     #expect(try disassemble(changedScript(at: 6, jumpIntoTestIf)).text().contains("Or                      branch-target=-0x1b86\n"))
 }

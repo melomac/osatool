@@ -31,12 +31,16 @@ import Extensions
  - `hiddenRuns`: the instructions a run reaches inside other ones, in
    groups that follow one another in the code. They are printed after
    the function, each group under its own label.
+ - `stackFindings`: where the code does not use the value stack as a
+   compiler does, on the paths a run can take (`stackPathFindings`).
+   They are in `notes` too.
  */
 package struct RunPlan {
     package var jumps: Set<Int> = []
     package var labels: [Int: Int] = [:]
     package var notes: [Int: [String]] = [:]
     package var hiddenRuns: [[Instruction]] = []
+    package var stackFindings: [Finding] = []
     let graph: FlowGraph
 
     /** True when a run can reach the instruction that starts at `offset`. */
@@ -79,10 +83,13 @@ package struct RunPlan {
  - `code`: the bytecode of the function.
  - `listed`: the instructions read from the start (`decode`).
  - `findings`: what `shapeFindings` returned for them.
+ - `number`: the whole number that a literal of the function is, or
+   `nil` for another literal.
  */
-package func runPlan(_ code: [UInt8], listed: [Instruction], findings: [Finding]) -> RunPlan {
+package func runPlan(_ code: [UInt8], listed: [Instruction], findings: [Finding], number: (Int) -> Int? = { _ in nil }) -> RunPlan {
     let graph = flowGraph(code, listed: listed)
     var plan = RunPlan(graph: graph)
+    plan.stackFindings = stackPathFindings(code, number: number)
     // The findings of a `Jump` or a `TestIf` are about where it leads: it is printed as a jump.
     let refused = Set(findings.filter { $0.kind == .target || $0.kind == .jump }.map(\.offset))
     var targets: Set<Int> = []
@@ -126,7 +133,8 @@ package func runPlan(_ code: [UInt8], listed: [Instruction], findings: [Finding]
     for (index, target) in targets.sorted().enumerated() {
         plan.labels[target] = index + 1
     }
-    for finding in findings + graph.problems where !plan.jumps.contains(finding.offset) {
+    // What is found about the stack is said at the jump too: it is not about where the jump leads.
+    for finding in findings + graph.problems + plan.stackFindings where finding.kind == .stack || !plan.jumps.contains(finding.offset) {
         if plan.notes[finding.offset]?.contains(finding.message) != true {
             plan.notes[finding.offset, default: []].append(finding.message)
         }

@@ -43,6 +43,9 @@ import Terminology
 
  - code that has the shape reaches no instruction inside another one,
    and the system runs it with no problem of blocks;
+ - code that has the shape, and whose stack has no finding in the order
+   it is read, has none either when the stack is followed on its paths
+   (`stackPathFindings`);
  - the stack check tells what the stack holds for every instruction;
  - every label of a plan is at a place that a run reaches, and the
    labels are numbered from 1 with no gap.
@@ -100,6 +103,11 @@ private func checkCode(_ code: [UInt8]) {
         check(problems.isEmpty, "code with the shape has a problem: \(problems.first?.message ?? "")")
         let stack = stackFindings(instructions, implicitTell: { $0 == 10 }, number: number)
         check(stack.depths.count == instructions.count, "the stack check tells \(stack.depths.count) depths for \(instructions.count) instructions")
+        // The two ways to follow the stack agree on code that the first one accepts.
+        if stack.findings.isEmpty {
+            let onPaths = stackPathFindings(code, number: number)
+            check(onPaths.isEmpty, "no finding in the order of the code, but on its paths: \(onPaths.first?.message ?? "") at \(onPaths.first?.offset ?? 0)")
+        }
         return
     }
     let plan = runPlan(code, listed: instructions, findings: shape)

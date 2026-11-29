@@ -125,6 +125,11 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
             for finding in findings {
                 out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
             }
+            // The stack is followed on the paths a run can take.
+            for finding in stackPathFindings(function.code, number: function.wholeNumber(ofLiteral:)) {
+                listed.findings.append(DisassemblyFinding(offset: finding.offset, message: finding.message, kind: .values))
+                out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
+            }
         }
         out.functions.append(listed)
         // The functions that this one holds as literals.
