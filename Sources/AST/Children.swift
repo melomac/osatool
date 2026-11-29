@@ -249,6 +249,10 @@ package extension Timeout {
 }
 
 package extension Transaction {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+        self.session = rewrite(self.session)
+    }
+
     var bodies: [[any Stmt]] {
         [self.body]
     }

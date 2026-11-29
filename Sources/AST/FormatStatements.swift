@@ -28,7 +28,7 @@ extension SourceFormatter {
         case let node as Timeout:
             self.block("with timeout of " + self.expr(node.seconds) + " seconds", node.body, end: "end timeout", indent)
         case let node as Transaction:
-            self.block("with transaction", node.body, end: "end transaction", indent)
+            self.block("with transaction" + (node.session.map { " " + self.expr($0) } ?? ""), node.body, end: "end transaction", indent)
         case let node as UsingTerms:
             self.inside(node).block(self.usingTermsHeader(node), node.body, end: "end using terms from", indent)
         case is Blank:

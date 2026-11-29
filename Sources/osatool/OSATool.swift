@@ -5,7 +5,7 @@ import Foundation
  The entry point of the tool.
 
  ```
- osatool decompile   [--strict] [--no-unwrap] [--pass <pass>] <file>
+ osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] <file>
  osatool disassemble [--strict] [--json] <file>
  osatool learn       [--output <file>] <path> ...
  ```
@@ -26,7 +26,7 @@ import Foundation
 struct OSATool: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "osatool",
-        abstract: "Read compiled AppleScript files (.scpt), also run-only ones.",
+        abstract: "Decompiler and disassembler for compiled AppleScript (.scpt), including run-only scripts.",
         discussion: copyright,
         version: "1.0.0",
         subcommands: [

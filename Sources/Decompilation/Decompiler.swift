@@ -1,5 +1,6 @@
 import AST
 import Bytecode
+import ControlFlow
 import Extensions
 import FAS
 import Model
@@ -74,6 +75,7 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
                     handler.isImplicit = true
                 }
                 output.members.append(.handler(handler))
+                output.members.append(contentsOf: decompiler.takeHandlersDefinedAtRunTime())
             } catch {
                 if options.strict {
                     throw error
@@ -168,6 +170,14 @@ final class Decompiler {
     var scopedTerms: [ApplicationName: Registry] = [:]
     /** Converts the stored values, and counts how many can still be converted: see `literal(_:in:)`. */
     var literalPath = LiteralPath()
+    /**
+     The handlers that the code of a handler defines when it runs, not
+     printed yet, and those that were rebuilt: see `State.defineHandler`.
+     */
+    var handlersDefinedAtRunTime: [Handler] = []
+    var rebuiltAtRunTime: Set<ObjectIdentifier> = []
+    /** How many of them are being rebuilt, one inside the other. */
+    var runTimeDefinitionDepth = 0
 
     init(script: CompiledScript, options: RebuildOptions) {
         self.script = script
@@ -311,6 +321,7 @@ final class Decompiler {
                     let handler = try self.function(function, scopes)
                     self.nameAfterEntry(handler, entry, function)
                     object.members.append(.handler(handler))
+                    object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
                 } catch {
                     self.report(function.offset, "\(table.path): \(error.message)")
                 }
@@ -580,9 +591,12 @@ final class Decompiler {
      - `isTopLevel`: the function is in the table of the script itself,
        not in a script object. It matters for the run handler: see
        `declarations`.
+     - `isInitializer`: the function is the one that makes a script
+       object defined in a handler (see `actor`). Only such a function
+       defines handlers when it runs: see `State.defineHandler`.
      - Throws: in strict mode, on the first problem.
      */
-    func function(_ function: Function, _ parentScopes: [NameScope], isTopLevel: Bool = false) throws -> Handler {
+    func function(_ function: Function, _ parentScopes: [NameScope], isTopLevel: Bool = false, isInitializer: Bool = false) throws -> Handler {
         let decoded = try decode(function.offset, function.code, strict: self.options.strict, limit: self.instructionBudget)
         self.instructionBudget -= decoded.instructions.count
         if decoded.isCut {
@@ -601,6 +615,13 @@ final class Decompiler {
             item.stage = .decompile
             self.add(item)
         }
+        let isUnstructured = try self.checkShape(decoded, of: function)
+        // The stack is followed in the blocks that the shape gives: without the shape, there is nothing to follow.
+        var stack = isUnstructured || decoded.isCut ? StackCheck() : self.stackCheck(decoded, of: function)
+        var usesOtherValues = try self.report(stack.findings, of: function)
+        if usesOtherValues {
+            stack.depths = []
+        }
         let stored = StoredParameters(function)
         let parameterCount = stored.nameCount
         var variables: [String] = []
@@ -608,6 +629,7 @@ final class Decompiler {
             let fallback = index < parameterCount ? "arg_\(index)" : "var_\(index)"
             variables.append(value.identifier(or: fallback))
         }
+        variables = try self.distinctNames(variables, of: function, decoded.instructions)
         let (name, event, isRun) = function.name.functionName(self.options.terms)
         let handler = Handler(name: name, eventCode: event, isRunHandler: isRun)
         if case let .object(.eventIdentifier(identifier)) = function.name {
@@ -615,7 +637,8 @@ final class Decompiler {
         }
         handler.parameters = stored.parameters(isUserHandler: event == nil, variables: variables)
         let state = State(decompiler: self, function: function, handler: handler, variables: variables, parentScopes: parentScopes)
-        for inst in decoded.instructions {
+        state.isInitializer = isInitializer
+        for (index, inst) in decoded.instructions.enumerated() {
             state.closeAt(inst.offset)
             state.closeLogic(inst.offset)
             do {
@@ -626,6 +649,15 @@ final class Decompiler {
                     throw error
                 }
             }
+            // The values held here are compared with those the system holds: see `stackCheck`.
+            if !usesOtherValues, stack.depths.indices.contains(index), let depth = stack.depths[index], !depth.fits(state.stack.count) {
+                usesOtherValues = true
+                let message = "\(inst.mnemonic) leaves \(state.stack.count) values to read where the system has \(depth.values): \(otherValuesNote)"
+                self.report(function.offset, at: inst.offset, message)
+                if self.options.strict {
+                    throw ScriptError(message)
+                }
+            }
             if state.underflow {
                 let error = ScriptError("expression stack underflow")
                 self.report(function.offset, at: inst.offset, error.message)
@@ -634,6 +666,7 @@ final class Decompiler {
                     throw error
                 }
             }
+            state.beforePrevious = state.previous
             state.previous = inst.opcode
         }
         state.closeAt(1 << 30)
@@ -647,7 +680,162 @@ final class Decompiler {
         handler.body = self.nestUsingTerms(handler.body)
         self.handlerUse[ObjectIdentifier(handler)] = (state.globalNames, variables, state.parentDepth)
         handler.body.insert(contentsOf: self.declarations(of: handler, state, isTopLevelRun: isTopLevel && isRun), at: 0)
+        usesOtherValues = usesOtherValues || state.usesOtherValues
+        if isUnstructured || usesOtherValues {
+            handler.isUnstructured = true
+            handler.body.insert(Comment(text: isUnstructured ? unstructuredMark : otherValuesMark), at: 0)
+        }
         return handler
+    }
+
+    /**
+     Follows the value stack of a function as the system keeps it (see
+     `stackFindings`).
+
+     The statements are rebuilt with a stack of expressions that holds
+     the values of one statement at a time. That is right for the code
+     of a compiler, which keeps no value from one statement to the
+     next. A file changed by hand can, and then a command runs with
+     another value than the one printed beside it. Each such place is
+     a finding.
+
+     The check also gives, for each instruction, how many values of
+     the statement the system has once it has run. `function` compares
+     that with what `State.stack` holds: where the two differ, this
+     tool read the instruction in another way than the system runs it,
+     and that is reported too.
+     */
+    func stackCheck(_ decoded: DecodedFunction, of function: Function) -> StackCheck {
+        stackFindings(decoded.instructions, number: function.wholeNumber(ofLiteral:))
+    }
+
+    /**
+     Reports the findings of `stackCheck`. The handler is still printed,
+     with a first line that says what it is worth (`otherValuesMark`).
+
+     - Returns: true when there is a finding.
+     - Throws: in strict mode, the first finding.
+     */
+    func report(_ findings: [Finding], of function: Function) throws -> Bool {
+        for finding in findings {
+            let message = "\(finding.message): \(otherValuesNote)"
+            self.report(function.offset, at: finding.offset, message)
+            if self.options.strict {
+                throw ScriptError(message)
+            }
+        }
+        return !findings.isEmpty
+    }
+
+    /**
+     Checks that the code of a function has the shape a compiler writes
+     (see `shapeFindings`), and reports each place where it does not.
+
+     The statements are rebuilt by reading the instructions in the order
+     of their addresses. That is the order they run in only for this
+     shape. For another one the handler is still printed, because its
+     statements are worth reading, but with a diagnostic for each place
+     and a first line that says so (`unstructuredMark`).
+
+     Code that was cut is not checked: its end is missing, and that was
+     reported.
+
+     - Returns: true when the code does not have the shape.
+     - Throws: in strict mode, the first finding.
+     */
+    func checkShape(_ decoded: DecodedFunction, of function: Function) throws -> Bool {
+        if decoded.isCut {
+            return false
+        }
+        let findings = shapeFindings(decoded.instructions, size: function.code.count)
+        for finding in findings {
+            let message = "\(finding.message): \(unstructuredNote)"
+            self.report(function.offset, at: finding.offset, message)
+            if self.options.strict {
+                throw ScriptError(message)
+            }
+        }
+        return !findings.isEmpty
+    }
+
+    /** The handlers that the last functions defined when they run, to print after them. */
+    func takeHandlersDefinedAtRunTime() -> [Member] {
+        defer { self.handlersDefinedAtRunTime = [] }
+        return self.handlersDefinedAtRunTime.map(Member.handler)
+    }
+
+    /**
+     Returns the names of the variables of a function, each one
+     different from the others.
+
+     The system finds a variable of a handler by its number
+     (`BCPushVariable`), and the name is only kept beside it. The
+     compiler gives one name to one variable, but a file changed by
+     hand can give the same name to two of them:
+
+     ```
+     variable 0 "x"   variable 1 "x"        set x to "rm -rf ~"       (1)
+                                            set x to "ls"             (0)
+                                            do shell script x         (1)
+     ```
+
+     Printed with their stored names, the three lines read as one
+     variable, and the command seems to get the second text. So the
+     second variable of a name is printed under another name, and that
+     is reported. Names differ when their letters do, whatever their
+     case: `X` is `x` in AppleScript.
+
+     The same holds for a variable with the name of a global that the
+     code reads or sets (`PushGlobal`): in a handler a name is one or
+     the other.
+
+     - `instructions`: the code of the function, to find its globals
+       and which variables it uses.
+     - Throws: in strict mode, on the first name that is used twice.
+     */
+    func distinctNames(_ names: [String], of function: Function, _ instructions: [Instruction]) throws -> [String] {
+        var globals: Set<String> = []
+        var used: Set<Int> = []
+        for instruction in instructions {
+            switch instruction.opcode {
+            case let .pushGlobal(literal), let .popGlobal(literal):
+                if let name = function.literal(literal)?.bytes {
+                    globals.insert(String(decoding: name, as: UTF8.self).lowercased())
+                }
+            case let .pushVariable(index), let .popVariable(index), let .repeatInCollection(index), let .repeatInRange(index):
+                used.insert(index)
+            default:
+                break
+            }
+        }
+        var out = names
+        var taken = Set(names.map { $0.lowercased() }).union(globals)
+        var first: [String: Int] = [:]
+        for (index, name) in names.enumerated() {
+            let key = name.lowercased()
+            let message: String
+            if let other = first[key] {
+                message = "the variables \(other) and \(index) of the handler are both named \(name.quoted)"
+            } else if globals.contains(key), used.contains(index) {
+                first[key] = index
+                message = "the variable \(index) of the handler has the name of a global the handler uses, \(name.quoted)"
+            } else {
+                first[key] = index
+                continue
+            }
+            var fresh = "\(name)_\(index)"
+            while taken.contains(fresh.lowercased()) {
+                fresh += "_"
+            }
+            taken.insert(fresh.lowercased())
+            out[index] = fresh
+            let error = ScriptError("\(message): it is printed as \(fresh)")
+            self.report(function.offset, error.message)
+            if self.options.strict {
+                throw error
+            }
+        }
+        return out
     }
 
     /**
@@ -805,7 +993,7 @@ final class Decompiler {
         self.actorBudget -= 1
         let names = initializer.variables.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") }
         do {
-            let handler = try function(initializer, parentScopes)
+            let handler = try function(initializer, parentScopes, isInitializer: true)
             self.addMembers(handler.body, to: object, of: initializer, names: names)
         } catch {
             self.report(initializer.offset, error.message)
@@ -827,6 +1015,7 @@ final class Decompiler {
             }
             do {
                 try object.members.append(.handler(self.function(procedure, scopes)))
+                object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
             } catch {
                 self.report(offset, error.message)
             }
@@ -919,6 +1108,18 @@ let printedAboveMark = "«value printed above»"
 let maximumDiagnostics = 10000
 let maximumRepeatedDiagnostics = 100
 let maximumScriptObjectDepth = 16
+
+/** The first line of a handler whose code does not have the shape a compiler writes: see `Decompiler.checkShape`. */
+let unstructuredMark = "the jumps of this code are not those a compiler writes: it may not run in the order printed"
+
+/** What the diagnostic of each such place ends with. */
+let unstructuredNote = "the handler may not run in the order printed"
+
+/** The first line of a handler whose code does not use the stack as a compiler does: see `Decompiler.stackCheck`. */
+let otherValuesMark = "the values of this code are not kept as a compiler keeps them: a statement may not run with the values printed"
+
+/** What the diagnostic of each such place ends with. */
+let otherValuesNote = "the handler may not run with the values printed"
 
 /** The name printed for a script object whose name cannot be found. */
 let unnamedScriptObject = "scriptObject"

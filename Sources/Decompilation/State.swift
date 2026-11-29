@@ -169,6 +169,8 @@ final class State {
     /** The last container removed after its parts were made: see `sharedContainer`. */
     var sharedContainerSeen: any Expr?
     var previous: Opcode?
+    /** The instruction before `previous`. */
+    var beforePrevious: Opcode?
     var variables: [String]
     var parentScopes: [NameScope]
     var logic: [LogicState] = []
@@ -197,6 +199,10 @@ final class State {
     var emittedSize = 0
     /** True once a diagnostic says that the function is too large. */
     var reportedTooLarge = false
+    /** True for the function that makes a script object: see `Decompiler.function`. */
+    var isInitializer = false
+    /** True once an instruction was found to run with other values than the ones read: see `Decompiler.stackCheck`. */
+    var usesOtherValues = false
 
     init(decompiler: Decompiler, function: Function, handler: Handler, variables: [String] = [], parentScopes: [NameScope] = []) {
         self.decompiler = decompiler

@@ -1,4 +1,5 @@
 import Bytecode
+import ControlFlow
 import Extensions
 import FAS
 import Foundation
@@ -33,6 +34,19 @@ public struct DisassembleOptions: Sendable {
  about it: a short description of a literal, the name of a variable, the
  word of a code (see `ListingComments`).
 
+ A function can hold other functions as literals: the one that makes a
+ script object defined in a handler (`DefineActor`), and the handlers
+ of that object (`DefineProcedure`). Each one is listed after the
+ function that holds it, so that no code of the file is left out. Its
+ `path` ends with `.literal[n]`. Functions held one inside the other
+ are listed down to a depth (`maximumHeldFunctionDepth`): past it, a
+ diagnostic says that some are not listed.
+
+ A function whose code is not what a compiler writes gets a diagnostic
+ for each such place: see `DisassemblyFunction.findings`. When its
+ jumps are not those of a compiler, its listing tells what a run
+ reaches.
+
  - Throws: when the data is not a compiled script, or is a JavaScript
    for Automation (JXA) script, which has no bytecode. In strict mode,
    also on a cut-off instruction.
@@ -54,24 +68,81 @@ func disassembleOnThisThread(_ input: [UInt8], options: DisassembleOptions) thro
     let document = try FAS.parse(input, options: ParseOptions(strict: options.strict, limits: options.limits.parseLimits))
     let script = try normalize(document)
     var out = Disassembly(version: String(decoding: document.version, as: UTF8.self), diagnostics: document.diagnostics.map(Diagnostic.init))
+    try list(script, into: &out, options: options)
+    return out
+}
 
+/**
+ How deep the functions that other functions hold as literals are
+ listed. A script object defined in a handler takes two levels: the
+ function that makes it, and each of its handlers. In a file changed by
+ hand, a chain of such functions can be as long as the file allows,
+ and the path of each one is longer than the one before.
+ */
+let maximumHeldFunctionDepth = 64
+
+/** Lists the functions of a script into `out`: see `disassemble`. */
+func list(_ script: CompiledScript, into out: inout Disassembly, options: DisassembleOptions) throws {
     let comments = ListingComments(registry: options.terminology?.registry ?? (try? Registry.default()))
+    // The functions that are listed: one that two places hold is listed once.
+    var listedFunctions: Set<ObjectIdentifier> = []
+    // True once a diagnostic says that functions are held too deep to be listed.
+    var reportedDepth = false
 
-    func appendFunction(_ function: Function, _ owner: String, _ path: String, _ scopes: [[Value]]) throws {
+    func appendFunction(_ function: Function, _ owner: String, _ path: String, _ scopes: [[Value]], depth: Int = 0) throws {
+        guard listedFunctions.insert(ObjectIdentifier(function.raw)).inserted else {
+            return
+        }
         let decoded = try decode(function.offset, function.code, strict: options.strict)
         var listed = DisassemblyFunction(
             offset: function.offset, name: function.name.summary, arguments: function.arguments.summary,
             owner: owner, path: path,
         )
         out.diagnostics.append(contentsOf: decoded.diagnostics.map(Diagnostic.init))
-        for inst in decoded.instructions {
-            listed.instructions.append(DisassemblyInstruction(
+        func line(_ inst: Instruction, unreachable: Bool = false) -> DisassemblyInstruction {
+            DisassemblyInstruction(
                 offset: inst.offset, opcode: inst.byte, mnemonic: inst.mnemonic, rawHex: inst.raw.hex,
                 operands: inst.operands.map { DisassemblyOperand(kind: $0.kind.rawValue, value: $0.value) },
                 annotations: comments.comments(for: inst, in: function, scopes: scopes),
-            ))
+                unreachable: unreachable,
+            )
+        }
+        let findings = shapeFindings(decoded.instructions, size: function.code.count)
+        if findings.isEmpty {
+            listed.instructions = decoded.instructions.map { line($0) }
+            // The order of the listing is the order of a run. The stack is followed in that order.
+            for finding in stackFindings(decoded.instructions, number: function.wholeNumber(ofLiteral:)).findings {
+                listed.findings.append(DisassemblyFinding(offset: finding.offset, message: finding.message, kind: .values))
+                out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
+            }
+        } else {
+            // The order of the listing is not the order of a run: tell what a run reaches.
+            let graph = flowGraph(function.code, listed: decoded.instructions)
+            listed.findings = findings.map { DisassemblyFinding(offset: $0.offset, message: $0.message) }
+            listed.instructions = decoded.instructions.map { line($0, unreachable: !graph.reaches($0.offset)) }
+            listed.hiddenInstructions = graph.hidden.map { line($0) }
+            for finding in findings {
+                out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
+            }
         }
         out.functions.append(listed)
+        // The functions that this one holds as literals.
+        let holder = path.isEmpty ? "function[\(function.offset)]" : path
+        for (index, literal) in function.literals.enumerated() where literal.isTypedFunctionVector {
+            guard let vector = literal.vector, let inner = Function(offset: index, vector: vector) else {
+                continue
+            }
+            guard depth < maximumHeldFunctionDepth else {
+                // Told once: the functions that are left out can be as many as the file has.
+                if !reportedDepth, !listedFunctions.contains(ObjectIdentifier(vector)) {
+                    reportedDepth = true
+                    let message = "functions are held as literals more than \(maximumHeldFunctionDepth) deep: the ones inside \(holder) are not listed"
+                    out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, message: message))
+                }
+                continue
+            }
+            try appendFunction(inner, owner, "\(holder).literal[\(index)]", [function.variables] + scopes, depth: depth + 1)
+        }
     }
 
     /** Lists the handlers of a script object, then those of the script objects inside it. */
@@ -93,5 +164,4 @@ func disassembleOnThisThread(_ input: [UInt8], options: DisassembleOptions) thro
     for object in script.table.scriptObjects {
         try appendScriptObject(object, rootScope)
     }
-    return out
 }

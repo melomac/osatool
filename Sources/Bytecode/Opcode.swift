@@ -446,6 +446,11 @@ package struct Instruction: Sendable {
         Int(self.packed >> 56)
     }
 
+    /** The position after the last byte of the instruction: where the next one starts. */
+    package var end: Int {
+        self.offset + self.length
+    }
+
     /**
      The number of operands that are not in the code, because the code
      is cut off. They are the last ones, and their value in `opcode` is

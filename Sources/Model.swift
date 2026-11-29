@@ -210,6 +210,19 @@ package final class Function {
     package func literal(_ index: Int) -> Value? {
         self.literals.indices.contains(index) ? self.literals[index] : nil
     }
+
+    /**
+     Returns the whole number that literal `index` is, or `nil` for
+     another literal. The system takes the count of a list, or of the
+     arguments of a call, from such a number and from nothing else
+     (`BCMakeList`).
+     */
+    package func wholeNumber(ofLiteral index: Int) -> Int? {
+        if case let .integer(value) = self.literal(index) {
+            return Int(exactly: value)
+        }
+        return nil
+    }
 }
 
 /**

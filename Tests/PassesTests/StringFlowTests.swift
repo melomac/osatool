@@ -52,6 +52,28 @@ import Testing
     try #require((first as? StringLiteral)?.value == "value-suffix", "source text")
 }
 
+/**
+ In a handler whose statements may not run in the order printed, what
+ one statement sets is not known by the next one. Pieces written side
+ by side are still joined.
+ */
+@Test func `strings follows no variable in code that may not run in order`() throws {
+    let handler = Handler(body: [
+        SetStmt(target: Variable(name: "first"), value: StringLiteral(value: "cu")),
+        SetStmt(target: Variable(name: "second"), value: concatenate(Variable(name: "first"), StringLiteral(value: "rl"))),
+        SetStmt(target: Variable(name: "third"), value: concatenate(StringLiteral(value: "cu"), StringLiteral(value: "rl"))),
+    ])
+    handler.isUnstructured = true
+    let script = Script(handlers: [handler])
+
+    _ = Strings().rewrite(script)
+
+    let second = try #require(handler.body[1] as? SetStmt).value
+    #expect(second is Binary, "the value of a variable was taken from the statement before")
+    let third = try #require(handler.body[2] as? SetStmt).value
+    #expect((third as? StringLiteral)?.value == "curl")
+}
+
 @Test func `strings merges only agreed branch values`() throws {
     func makeScript(_ left: String, _ right: String) -> Script {
         Script(handlers: [Handler(body: [

@@ -217,7 +217,7 @@ private func initializer(_ name: String, literals: [Value], code: [UInt8]) -> Ve
 
     // A plain one is rebuilt, with no report.
     let plain = Decompiler(script: CompiledScript(), options: RebuildOptions(terms: terms))
-    let object = plain.actor(initializer("s", literals: [], code: [0x6b, 0xb0, 0x4f, 0x0f]), "s", [])
+    let object = plain.actor(initializer("s", literals: [], code: [0x6b, 0xb0, 0x0f]), "s", [])
     #expect(object.name == "s" && plain.diagnostics.isEmpty && plain.actorBudget == maximumScriptObjectsInHandlers - 1)
 }
 
@@ -232,15 +232,15 @@ private func initializer(_ name: String, literals: [Value], code: [UInt8]) -> Ve
  */
 @Test func `a script is read up to a number of instructions`() throws {
     let terms = try Registry.default()
-    // `1`, `2`, `3`, each one a statement, then `Return`.
-    let code: [UInt8] = [0x6b, 0x4f, 0x6c, 0x4f, 0x6d, 0x4f, 0x0f]
+    // `1`, `2`, `3`, each one a statement, then `GetResult` and `Return`.
+    let code: [UInt8] = [0x6b, 0x4f, 0x6c, 0x4f, 0x6d, 0x4f, 0x50, 0x0f]
     func handler(_ decompiler: Decompiler, _ name: String) throws -> [String] {
         let body = try decompiler.function(Function(offset: 2, name: bytes(name), code: code), []).body
         return body.compactMap { (($0 as? AST.Expression)?.value as? NumberLiteral)?.integer }.map { String($0) }
     }
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions(terms: terms))
     #expect(decompiler.instructionBudget == maximumInstructions)
-    decompiler.instructionBudget = 11
+    decompiler.instructionBudget = 12
     #expect(try handler(decompiler, "first") == ["1", "2", "3"])
     #expect(decompiler.instructionBudget == 4 && decompiler.diagnostics.isEmpty)
     // Four instructions are left: two statements of the second handler.

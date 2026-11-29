@@ -29,15 +29,73 @@ public struct DisassemblyFunction: Sendable {
     public var owner: String
     /** For a handler of a nested script object: where it was found. */
     public var path: String
+    /** The code read from its first byte to its last, one instruction after the other. */
     public var instructions: [DisassemblyInstruction]
+    /**
+     The places where the code is not what a compiler writes. Empty
+     for compiled code. There are two kinds (`DisassemblyFinding.Kind`).
 
-    public init(offset: Int, name: String, arguments: String, owner: String = "", path: String = "", instructions: [DisassemblyInstruction] = []) {
+     `order`: a jump that ends no block, a branch into another
+     instruction, an end that closes nothing. The system runs such code
+     all the same, in an order that `instructions` does not show. So
+     each instruction tells whether a run can reach it (`unreachable`),
+     and `hiddenInstructions` holds what a run reaches inside them.
+
+     `values`: the code runs in the order of the listing, but it does
+     not use the stack as a compiler does. An instruction takes a value
+     that another statement left, or a count that is not written in the
+     code, or a block ends with more or less than its one value. It is
+     looked for only in a function that has no finding of the first
+     kind.
+     */
+    public var findings: [DisassemblyFinding]
+    /**
+     The instructions a run reaches that `instructions` does not have,
+     because they start inside one of its instructions:
+
+     ```
+     00000  590004       Jump → 0x5
+     00003  61000f       PushLiteralExtended     in `instructions`, never reached
+     00005      0f       Return                  in `hiddenInstructions`
+     ```
+     */
+    public var hiddenInstructions: [DisassemblyInstruction]
+
+    public init(
+        offset: Int, name: String, arguments: String, owner: String = "", path: String = "",
+        instructions: [DisassemblyInstruction] = [], findings: [DisassemblyFinding] = [],
+        hiddenInstructions: [DisassemblyInstruction] = [],
+    ) {
         self.offset = offset
         self.name = name
         self.arguments = arguments
         self.owner = owner
         self.path = path
         self.instructions = instructions
+        self.findings = findings
+        self.hiddenInstructions = hiddenInstructions
+    }
+}
+
+/** One place where the code of a function is not what a compiler writes. */
+public struct DisassemblyFinding: Sendable, Equatable {
+    /** What the finding is about. The raw value is the text of `kind` in the JSON. */
+    public enum Kind: String, Sendable {
+        /** The order the instructions run in. */
+        case order
+        /** The values the instructions take from the stack. */
+        case values
+    }
+
+    /** Position of the instruction inside the function's code. */
+    public var offset: Int
+    public var message: String
+    public var kind: Kind
+
+    public init(offset: Int, message: String, kind: Kind = .order) {
+        self.offset = offset
+        self.message = message
+        self.kind = kind
     }
 }
 
@@ -68,14 +126,25 @@ public struct DisassemblyInstruction: Sendable {
      instruction refers to.
      */
     public var annotations: [String]
+    /**
+     True when no run of the function reaches the instruction. It is
+     worked out only for a function that has findings: in compiled
+     code, what follows a `return` is never reached either, and that
+     is in the source.
+     */
+    public var unreachable: Bool
 
-    public init(offset: Int, opcode: UInt8, mnemonic: String, rawHex: String, operands: [DisassemblyOperand] = [], annotations: [String] = []) {
+    public init(
+        offset: Int, opcode: UInt8, mnemonic: String, rawHex: String, operands: [DisassemblyOperand] = [],
+        annotations: [String] = [], unreachable: Bool = false,
+    ) {
         self.offset = offset
         self.opcode = opcode
         self.mnemonic = mnemonic
         self.rawHex = rawHex
         self.operands = operands
         self.annotations = annotations
+        self.unreachable = unreachable
     }
 }
 
@@ -93,6 +162,20 @@ public extension Disassembly {
 
      Columns: offset, raw bytes, mnemonic, operands, then annotations
      after `;`.
+
+     A function whose code is not what a compiler writes starts with
+     its findings. Its instructions that no run reaches are marked, and
+     those a run reaches inside other instructions come last:
+
+     ```
+     function[2] "run" arguments=nil
+       ; not the code of a compiler: a run may not follow the order of the listing
+       ; 00000: Jump leads to 0x5, inside another instruction
+       00000  590004       Jump                     branch-target=0x5
+       00003  61000f       PushLiteralExtended      literal-index=15  ; never reached
+       ; reached inside the instructions above:
+       00005  0f           Return
+     ```
      */
     func text() -> String {
         var out = "FAS \(version)\n"
@@ -105,19 +188,20 @@ public extension Disassembly {
                 out += " path=\(function.path)"
             }
             out += "\n"
-            for inst in function.instructions {
-                out += "  \(inst.offset.hex(width: 5))  \(inst.rawHex.padded(to: 12)) \(inst.mnemonic.padded(to: 24))"
-                for (index, operand) in inst.operands.enumerated() {
-                    if index > 0 {
-                        out += ", "
-                    }
-                    out += "\(operand.kind)=\(operand.text)"
+            if let first = function.findings.first {
+                let what = switch first.kind {
+                case .order: "a run may not follow the order of the listing"
+                case .values: "an instruction may not take the values that seem to be its own"
                 }
-                if !inst.annotations.isEmpty {
-                    out += "  ; "
-                    out += inst.annotations.joined(separator: ", ")
+                out += "  ; not the code of a compiler: \(what)\n"
+                for finding in function.findings {
+                    out += "  ; \(finding.offset.hex(width: 5)): \(finding.message)\n"
                 }
-                out += "\n"
+            }
+            function.instructions.forEach { out += $0.line }
+            if !function.hiddenInstructions.isEmpty {
+                out += "  ; reached inside the instructions above:\n"
+                function.hiddenInstructions.forEach { out += $0.line }
             }
         }
         return out
@@ -129,7 +213,9 @@ public extension Disassembly {
 
      Keys come in a fixed order, and a field that is empty and optional
      (`owner`, `path`, `operands`, `annotations`, `diagnostics`, a zero
-     `offset` or `function` of a diagnostic) is left out.
+     `offset` or `function` of a diagnostic) is left out. So are
+     `findings`, `hidden_instructions` and a false `unreachable`: the
+     listing of compiled code has none of them.
      */
     func json() -> String {
         var root: [(String, JSONValue)] = [
@@ -147,23 +233,15 @@ public extension Disassembly {
                 if !function.path.isEmpty {
                     fields.append(("path", .string(function.path)))
                 }
-                fields.append(("instructions", .array(function.instructions.map { inst in
-                    var fields: [(String, JSONValue)] = [
-                        ("offset", .number(inst.offset)),
-                        ("opcode", .number(Int(inst.opcode))),
-                        ("mnemonic", .string(inst.mnemonic)),
-                        ("raw_hex", .string(inst.rawHex)),
-                    ]
-                    if !inst.operands.isEmpty {
-                        fields.append(("operands", .array(inst.operands.map {
-                            .object([("kind", .string($0.kind)), ("value", .number($0.value))])
-                        })))
-                    }
-                    if !inst.annotations.isEmpty {
-                        fields.append(("annotations", .array(inst.annotations.map { .string($0) })))
-                    }
-                    return .object(fields)
-                })))
+                if !function.findings.isEmpty {
+                    fields.append(("findings", .array(function.findings.map {
+                        .object([("offset", .number($0.offset)), ("kind", .string($0.kind.rawValue)), ("message", .string($0.message))])
+                    })))
+                }
+                fields.append(("instructions", .array(function.instructions.map(\.json))))
+                if !function.hiddenInstructions.isEmpty {
+                    fields.append(("hidden_instructions", .array(function.hiddenInstructions.map(\.json))))
+                }
                 return .object(fields)
             })),
         ]
@@ -193,6 +271,47 @@ public extension Disassembly {
         }
         // The listing escapes `<`, `>` and `&`, as schema version 1 does.
         return JSONValue.object(root).text(escapesHTML: true)
+    }
+}
+
+extension DisassemblyInstruction {
+    /** The line of the instruction in the text listing. */
+    var line: String {
+        var out = "  \(self.offset.hex(width: 5))  \(self.rawHex.padded(to: 12)) \(self.mnemonic.padded(to: 24))"
+        for (index, operand) in self.operands.enumerated() {
+            if index > 0 {
+                out += ", "
+            }
+            out += "\(operand.kind)=\(operand.text)"
+        }
+        let notes = self.annotations + (self.unreachable ? ["never reached"] : [])
+        if !notes.isEmpty {
+            out += "  ; "
+            out += notes.joined(separator: ", ")
+        }
+        return out + "\n"
+    }
+
+    /** The instruction in the JSON listing. */
+    var json: JSONValue {
+        var fields: [(String, JSONValue)] = [
+            ("offset", .number(self.offset)),
+            ("opcode", .number(Int(self.opcode))),
+            ("mnemonic", .string(self.mnemonic)),
+            ("raw_hex", .string(self.rawHex)),
+        ]
+        if !self.operands.isEmpty {
+            fields.append(("operands", .array(self.operands.map {
+                .object([("kind", .string($0.kind)), ("value", .number($0.value))])
+            })))
+        }
+        if !self.annotations.isEmpty {
+            fields.append(("annotations", .array(self.annotations.map { .string($0) })))
+        }
+        if self.unreachable {
+            fields.append(("unreachable", .boolean(true)))
+        }
+        return .object(fields)
     }
 }
 

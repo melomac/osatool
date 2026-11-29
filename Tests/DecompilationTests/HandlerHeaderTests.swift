@@ -76,7 +76,8 @@ private func header(_ function: Function) throws -> String {
 
 /** One header for each form of the parameters of a handler. */
 @Test func `handler headers from stored parameters`() throws {
-    let return1: [UInt8] = [0x0f]
+    // `PushUndefined`, `Return`: what the compiler writes for a handler with no statement.
+    let return1: [UInt8] = [0x68, 0x0f]
     func function(_ name: Value, _ arguments: Value, _ labels: Value, _ variables: String...) -> Function {
         Function(offset: 2, name: name, arguments: arguments, labels: labels, variables: variables.map { bytes($0) }, code: return1)
     }
@@ -110,7 +111,7 @@ private func header(_ function: Function) throws -> String {
     func function(_ event: Value, _ arguments: Value, _ labels: Value, _ variables: String...) -> Function {
         Function(
             offset: 2, name: event, arguments: arguments, labels: labels,
-            variables: variables.map { bytes($0) }, code: [0x0f],
+            variables: variables.map { bytes($0) }, code: [0x68, 0x0f],
         )
     }
     // A command of Standard Additions: its words can be used anywhere.

@@ -61,7 +61,8 @@ package struct Strings: Pass {
         for handler in handlers {
             let scope = StringScope(
                 blocked: handler.blockedVariables(level),
-                trackLocals: level.trackLocals && !handler.body.letsLocalsEscape,
+                // Statements that may not run in the order printed tell nothing to the next ones.
+                trackLocals: level.trackLocals && !handler.isUnstructured && !handler.body.letsLocalsEscape,
             )
             StringEnvironment().rewrite(handler.body, scope)
         }

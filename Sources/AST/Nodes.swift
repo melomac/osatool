@@ -259,6 +259,14 @@ package final class Handler: Node {
     package var isImplicit: Bool
     /** True when the source named the event by its code: `on «event emalcpma»`. */
     package var isRawEvent = false
+    /**
+     True when the jumps of the code are not those a compiler writes,
+     or when it does not use the stack as a compiler does: the
+     statements may not run in the order of `body`, or not with the
+     values that are in it. A pass must not take what one statement
+     does as known by the next one.
+     */
+    package var isUnstructured = false
 
     package init(
         name: String = "", eventCode: EventCode? = nil, parameters: [Parameter] = [],

@@ -83,12 +83,19 @@ private func names(_ pattern: any Expr?) -> [String] {
     #expect((s.handler.body.last as? AST.Expression)?.value === pair)
 }
 
-/** A `Pop` after a store of something that is not a part works as before. */
+/**
+ A `Pop` after a store of something that is not a part: the store is a
+ statement, with the value that was on top when it was made. A value
+ pushed later is not the one the name has.
+ */
 @Test func `a store that is not a part of the value below is not a pattern`() throws {
     let s = try contractState()
     s.stack = [Variable(name: "pair"), item(1, of: Variable(name: "other"))]
     store("a", in: s)
     #expect(s.patternParts.isEmpty)
     #expect(s.stack.count == 1)
-    #expect((s.pending as? Variable)?.name == "a")
+    #expect(s.pending == nil)
+    let statement = try #require(s.handler.body.last as? SetStmt)
+    #expect((statement.target as? Variable)?.name == "a")
+    #expect(((statement.value as? Specifier)?.container as? Variable)?.name == "other")
 }

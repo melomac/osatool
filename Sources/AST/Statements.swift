@@ -236,10 +236,13 @@ package final class Timeout: Stmt {
     }
 }
 
+/** `with transaction` … `end transaction`, or `with transaction session` when the script names one. */
 package final class Transaction: Stmt {
+    package var session: any Expr?
     package var body: [any Stmt]
 
-    package init(body: [any Stmt] = []) {
+    package init(session: any Expr? = nil, body: [any Stmt] = []) {
+        self.session = session
         self.body = body
     }
 }

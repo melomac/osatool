@@ -68,7 +68,7 @@ extension State {
         case .repeatNTimes: self.repeatTimes()
         case .repeatWhile: self.repeatCondition(.while)
         case .repeatUntil: self.repeatCondition(.until)
-        case let .repeatInCollection(variable): self.repeatInCollection(variable)
+        case let .repeatInCollection(variable): try self.repeatInCollection(variable)
         case let .repeatInRange(variable): self.repeatInRange(variable)
         case .tell: self.open(Block(.tell(Tell(target: self.pop()))))
         case .endTell: self.endTell()
@@ -76,7 +76,7 @@ extension State {
         case .endConsider: self.end(\.considerNode)
         case .beginTimeout: self.open(Block(.timeout(Timeout(seconds: self.read(self.pop())))))
         case .endTimeout: self.end(\.timeoutNode)
-        case let .beginTransaction(end): self.open(Block(.transaction(Transaction()), endAt: end))
+        case let .beginTransaction(end): self.beginTransaction(end: end)
         case .endTransaction: self.endTransaction()
         case let .errorHandler(handler): self.open(Block(.try(Try()), elseAt: handler))
         case let .endErrorHandler(end): self.endErrorHandler(end: end)
@@ -87,8 +87,9 @@ extension State {
         case .getResult: self.emit(Blank())
         // Opcodes that leave no trace in the source. `PushNext` gives a
         // value used at run time by the `Continue` that follows it.
-        case .pushNext, .endDefineActor, .defineProcedure, .defineClosure, .matchLiteral:
+        case .pushNext, .endDefineActor, .matchLiteral:
             break
+        case let .defineProcedure(literal), let .defineClosure(literal): try self.defineHandler(literal, inst)
         case let .defineProperty(literal): self.defineProperty(literal)
         case .getData: self.getData()
         case .invalid:
@@ -114,6 +115,10 @@ extension State {
      Removes the top of the stack. A `Pop` right after `PushUndefined`
      removes that marker, which is not on the stack.
 
+     After a store (`PopVariable`, `SetData`), the value removed is the
+     one that was stored. It is one name of a pattern (see
+     `takePatternPart`), or the store is a statement that ends here.
+
      Inside a handler, `using terms from` leaves its application, pushed
      and removed at once. Nothing says where the block ends:
 
@@ -137,6 +142,11 @@ extension State {
         if let target = self.pending, self.takePatternPart(target) {
             // One name of `set {a, b} to …` is set: see `PatternPart`.
             self.pending = nil
+        } else if self.pending != nil, !self.stack.isEmpty {
+            // The target was set from this value when its instruction ran
+            // (`BCPopVariable`). The statement is made now: a value pushed
+            // after this `Pop` is not the one the target has.
+            self.assignPending(self.read(self.pop()))
         } else if !self.stack.isEmpty {
             let top = self.pop()
             // `{name} of x`: `x` is removed once its parts are made (see `sharedContainer`).
@@ -265,7 +275,7 @@ extension State {
 
     /**
      Rebuilds a script object defined inside a handler. Its name is the
-     pending assignment target, or the nearest name on the stack.
+     pending assignment target, or the name pushed for it.
      */
     func defineScriptObject(_ literal: Int) {
         let raw = function.literal(literal)?.vector
@@ -274,7 +284,14 @@ extension State {
             name = variable.name
             self.pending = nil
         } else {
-            while !self.stack.isEmpty, name == nil {
+            // The place of the script in the source is on top, and its name
+            // under it (`BCDefineActor` takes the two). The compiler writes
+            // `PushUndefined` for one that is missing, which is not on the
+            // stack.
+            if self.previous != .pushUndefined, !self.stack.isEmpty {
+                _ = self.pop()
+            }
+            if self.beforePrevious != .pushUndefined, !self.stack.isEmpty {
                 let nameExpr = self.pop()
                 if let text = nameExpr as? StringLiteral {
                     name = text.value
@@ -288,6 +305,65 @@ extension State {
         } else {
             self.push(ScriptObject(name: name ?? ""))
         }
+    }
+
+    /**
+     `DefineProcedure` and `DefineClosure` give a handler to the script
+     object the code runs in. The handler is a literal of the function,
+     and it is defined under its own name (`BCDefineHandler`).
+
+     The compiler writes them in one place: the function that makes a
+     script object defined in a handler, for each handler of that
+     object. `Decompiler.actor` prints those.
+
+     The system runs them anywhere. In a file changed by hand, any
+     handler can so define another one when it runs, or replace one:
+
+     ```
+     on helper()                 the handler of the table, which is printed
+         return "ls"
+     end helper
+     DefineProcedure 3           in the run handler: literal 3 is another `helper`
+     do shell script helper()    runs the one of the literal
+     ```
+
+     So the handler of the literal is rebuilt and printed after this
+     one, a line marks the place where it is defined, and the whole is
+     reported.
+
+     - Throws: the report, once the work is done.
+     */
+    func defineHandler(_ literal: Int, _ inst: Instruction) throws {
+        if self.isInitializer {
+            return
+        }
+        let decompiler = self.decompiler
+        guard
+            let raw = self.function.literal(literal)?.vector,
+            let procedure = Function(offset: literal, vector: raw)
+        else {
+            throw ScriptError("\(inst.mnemonic) defines a handler from literal \(literal), which is not one")
+        }
+        let name = procedure.name.functionName(decompiler.options.terms).name
+        let error = ScriptError("\(inst.mnemonic) defines the handler \(name.quoted) when this code runs: a compiler writes this only for a script object")
+        self.emit(Comment(text: "the handler \(name) is defined here, when this code runs: it is printed after this handler"))
+        // A handler that is defined in two places is printed once.
+        guard decompiler.rebuiltAtRunTime.insert(ObjectIdentifier(raw)).inserted else {
+            throw error
+        }
+        guard
+            decompiler.runTimeDefinitionDepth < maximumScriptObjectDepth,
+            decompiler.rebuiltAtRunTime.count <= maximumScriptObjectsInHandlers
+        else {
+            throw ScriptError("\(error.message); too many handlers are defined this way, and this one is not printed")
+        }
+        decompiler.runTimeDefinitionDepth += 1
+        defer { decompiler.runTimeDefinitionDepth -= 1 }
+        let defined = try decompiler.function(procedure, self.parentScopes)
+        let owner = self.handler.isRunHandler ? "the run handler" : "the handler \(self.handler.name)"
+        defined.body.insert(Comment(text: "defined when \(owner) runs, at 0x\(inst.offset.hex): it takes the place of a handler of the same name"), at: 0)
+        decompiler.handlersDefinedAtRunTime.append(defined)
+        throw error
     }
 
     /**
@@ -438,14 +514,54 @@ extension State {
         }
     }
 
-    func repeatInCollection(_ variable: Int) {
+    /**
+     `repeat with x in list`. The stack holds the list, the number of
+     its items and the index of the first one:
+
+     ```
+     list, Dup, «class» item, 2, MessageSend count      the list, then `count` of it
+     Push1, PushUndefined, RepeatInCollection
+     ```
+
+     The system goes from the index to the number it finds there
+     (`BCRepeatInCollection`), and the statement that is printed says
+     neither. So the number must be `count` of that same list: with
+     another one, the loop does not go through the list that is read.
+     `stackFindings` checks the index.
+
+     - Throws: when the number is another value.
+     */
+    func repeatInCollection(_ variable: Int) throws {
         if let (_, node) = self.current(\.repeatNode) {
             node.kind = .in
             node.variable = self.variable(variable)
             _ = self.pop()
-            _ = self.pop()
-            node.collection = self.pop()
+            let count = self.pop()
+            let collection = self.pop()
+            node.collection = collection
+            if !self.isItemCount(count, of: collection) {
+                self.usesOtherValues = true
+                throw ScriptError("RepeatInCollection takes a number of passes that is not the count of its list: \(otherValuesNote)")
+            }
         }
+    }
+
+    /** True when `count` is `count` of the items of `collection`, as the compiler writes it for a loop. */
+    func isItemCount(_ count: any Expr, of collection: any Expr) -> Bool {
+        guard
+            let command = count as? CommandCall,
+            command.code == "corecnte",
+            command.target == nil,
+            command.arguments.count == 2,
+            let direct = command.arguments[0] as? DirectArgument,
+            direct.value === collection,
+            let each = command.arguments[1] as? NamedArgument,
+            each.code == "kocl",
+            (each.value as? Keyword)?.code == .four("cobj")
+        else {
+            return false
+        }
+        return true
     }
 
     func repeatInRange(_ variable: Int) {
@@ -489,6 +605,16 @@ extension State {
             considered = ["case"]
         }
         self.open(Block(.consider(Considering(options: considered, ignored: ignored)), endAt: end))
+    }
+
+    /**
+     Opens a `with transaction` block. The compiler pushes the session
+     before it, or `PushUndefined`, which is not on the stack, when the
+     source names none.
+     */
+    func beginTransaction(end: Int) {
+        let session = self.previous == .pushUndefined || self.stack.isEmpty ? nil : self.read(self.pop())
+        self.open(Block(.transaction(Transaction(session: session)), endAt: end))
     }
 
     func endTransaction() {

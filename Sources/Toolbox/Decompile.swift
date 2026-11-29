@@ -21,6 +21,13 @@ public struct DecompileOptions: Sendable {
     public var strict: Bool
     /** When true, a compiled script stored inside the script is not opened. */
     public var disableEmbeddedUnwrap: Bool
+    /**
+     When true, a compiled script stored inside the script is opened
+     also when the script does more than run it. The code of the script
+     around it is then not in the result: see `omitsOuterCode`. It does
+     nothing when `disableEmbeddedUnwrap` is set.
+     */
+    public var forceEmbeddedUnwrap: Bool
     /** Upper bounds for what the file can ask for. */
     public var limits: Limits
     /** The dictionaries used to name codes. `nil` means `ScriptingTerminology.builtIn()`. */
@@ -29,11 +36,12 @@ public struct DecompileOptions: Sendable {
     public var passes: [DecompilePass]
 
     public init(
-        strict: Bool = false, disableEmbeddedUnwrap: Bool = false, limits: Limits = Limits(),
-        terminology: ScriptingTerminology? = nil, passes: [DecompilePass] = [],
+        strict: Bool = false, disableEmbeddedUnwrap: Bool = false, forceEmbeddedUnwrap: Bool = false,
+        limits: Limits = Limits(), terminology: ScriptingTerminology? = nil, passes: [DecompilePass] = [],
     ) {
         self.strict = strict
         self.disableEmbeddedUnwrap = disableEmbeddedUnwrap
+        self.forceEmbeddedUnwrap = forceEmbeddedUnwrap
         self.limits = limits
         self.terminology = terminology
         self.passes = passes
@@ -73,15 +81,42 @@ public struct DecompileResult: Sendable {
     public var diagnostics: [Diagnostic]
     /** True when the result comes from a script stored inside the input. */
     public var embedded: Bool
+    /**
+     True when the script holds another compiled script as data and
+     that one was not opened, because the script does more than run
+     it. The data is in the source text, as `«data scpt…»`.
+
+     With `forceEmbeddedUnwrap`, it is also true when the script around
+     the one that was opened holds more than that one: the other ones
+     are not in the source text at all.
+     */
+    public var holdsUnopenedScript: Bool
+    /**
+     True when the script that was opened was stored in a script that
+     does more than run it (`forceEmbeddedUnwrap`). The code of that
+     outer script is not in the source text.
+     */
+    public var omitsOuterCode: Bool
+    /**
+     True when the script that was opened was all of the input: a file
+     that is the data of a compiled script alone, with no script
+     around it. No loader was left out, and with
+     `disableEmbeddedUnwrap` there is nothing to print.
+     */
+    public var inputIsDataAlone: Bool
     /** The language of the source text. */
     public var language: ScriptLanguage
 
     public init(
-        source: String = "", diagnostics: [Diagnostic] = [], embedded: Bool = false, language: ScriptLanguage = .appleScript,
+        source: String = "", diagnostics: [Diagnostic] = [], embedded: Bool = false, holdsUnopenedScript: Bool = false,
+        omitsOuterCode: Bool = false, inputIsDataAlone: Bool = false, language: ScriptLanguage = .appleScript,
     ) {
         self.source = source
         self.diagnostics = diagnostics
         self.embedded = embedded
+        self.holdsUnopenedScript = holdsUnopenedScript
+        self.omitsOuterCode = omitsOuterCode
+        self.inputIsDataAlone = inputIsDataAlone
         self.language = language
     }
 
@@ -139,6 +174,19 @@ public struct StrictDecompilationError: LocalizedError, CustomStringConvertible,
  instead, and `embedded` is true in the result. Up to eight scripts
  stored one inside the other are opened that way.
 
+ A loader is a script that does nothing but run the script it carries
+ (see `Script.loaderPayload`), or a file that is that data alone. A
+ script with any other code is printed itself, and
+ `holdsUnopenedScript` is true: opening the inner script in its place
+ would hide that code.
+
+ `forceEmbeddedUnwrap` opens the inner script of such a script all the
+ same, for a caller that has read the outer one and wants the other.
+ `omitsOuterCode` is then true in the result. It is done once: the
+ script that is opened is printed by the rule above, also when it holds
+ a script too. Of several scripts held by one script, the first one in
+ the file is opened.
+
  A compiled JavaScript for Automation (JXA) script has no bytecode: it
  holds its source text, also when it is run-only. The result is that
  text as it is stored, and its `language` is `.javaScript`. The options
@@ -178,18 +226,38 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
     let terms = try options.terminology?.registry ?? Registry.default()
     let passes = try options.passes.map { try $0.pass() }
     let document = try FAS.parse(input, options: ParseOptions(strict: options.strict, limits: options.limits.parseLimits))
-    if !options.disableEmbeddedUnwrap, let payload = document.root.embeddedScript {
+    // `isAlone`: the data is all of the input, not what a script carries.
+    func open(_ payload: [UInt8], _ options: DecompileOptions, isAlone: Bool = false) throws -> DecompileResult {
         if opened >= maximumEmbeddedScripts {
             throw ScriptError("more than \(maximumEmbeddedScripts) scripts are stored one inside the other")
         }
         var nested = try decompileOnThisThread(payload, options: options, opened: opened + 1)
         nested.embedded = true
+        nested.inputIsDataAlone = isAlone
         return nested
+    }
+    // A file that is the data alone has no code of its own.
+    if !options.disableEmbeddedUnwrap, case let .rawData(data) = document.root, let payload = data.compiledScript {
+        return try open(payload, options, isAlone: true)
     }
     let script = try normalize(document)
     let rebuilt = try Decompilation.run(script, options: RebuildOptions(strict: options.strict, terms: terms))
     var tree = rebuilt.script
+    if !options.disableEmbeddedUnwrap, let payload = tree.loaderPayload {
+        return try open(payload, options)
+    }
+    let carried = options.disableEmbeddedUnwrap ? [] : document.root.carriedScripts
+    if options.forceEmbeddedUnwrap, let payload = carried.first {
+        // Only this script is opened that way, not the ones inside it.
+        var inner = options
+        inner.forceEmbeddedUnwrap = false
+        var nested = try open(payload, inner)
+        nested.omitsOuterCode = true
+        nested.holdsUnopenedScript = nested.holdsUnopenedScript || carried.count > 1
+        return nested
+    }
     var result = DecompileResult(diagnostics: (document.diagnostics + rebuilt.diagnostics).map(Diagnostic.init))
+    result.holdsUnopenedScript = !carried.isEmpty
     for pass in passes {
         let (rewritten, diagnostics) = pass.rewrite(tree)
         tree = rewritten
@@ -206,27 +274,106 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
     return result
 }
 
+extension [UInt8] {
+    /**
+     The compiled script that a block of raw data holds, when it holds
+     one. Such a block starts with the bytes `scptFasd`: the data type
+     `scpt`, then the magic of a compiled script. The value is the
+     inner script (from `Fasd` on).
+     */
+    var compiledScript: [UInt8]? {
+        self.starts(with: "scptFasd".utf8) ? Array(self[4...]) : nil
+    }
+}
+
 extension Value {
     /**
-     A compiled script stored as raw data inside the object graph, when
-     there is one.
-
-     Such a block starts with the bytes `scptFasd`: the data type `scpt`,
-     then the magic of a compiled script. The value is the inner script
-     (from `Fasd` on).
+     The compiled scripts stored as raw data somewhere in the object
+     graph, in the order of the file. A script that is stored twice is
+     there once.
      */
-    var embeddedScript: [UInt8]? {
+    var carriedScripts: [[UInt8]] {
         // The values still to visit wait in a list: a long list does not use the stack.
         var seen = Visited()
         var waiting = [self]
+        var scripts: [[UInt8]] = []
         while let value = waiting.popLast() {
-            if case let .rawData(data) = value, data.count >= 8, data[..<8].elementsEqual("scptFasd".utf8) {
-                return Array(data[4...])
+            if case let .rawData(data) = value, let script = data.compiledScript, !scripts.contains(script) {
+                scripts.append(script)
             }
             if seen.enter(value) {
                 value.appendChildren(to: &waiting, alsoData: true)
             }
         }
-        return nil
+        return scripts
+    }
+}
+
+extension Script {
+    /**
+     The compiled script that this script runs, when it does nothing
+     else: it is a loader.
+
+     ```
+     run script «data scpt…»          set res to run script «data scpt…»
+                                      return res
+     return run script «data scpt…»
+     ```
+
+     Nothing else is a loader: not a script with a property, a handler
+     or one more statement, and not `run script` with parameters. The
+     inner script is printed in place of a loader, so anything else in
+     it would not be printed at all, and a file could keep its real
+     code there, beside a harmless script that it never runs.
+
+     The data is taken from the statement, not looked for in the file:
+     it is the script that runs.
+     */
+    var loaderPayload: [UInt8]? {
+        guard
+            self.members.count == 1,
+            let handler = self.members[0].handler,
+            handler.isRunHandler,
+            handler.parameters.isEmpty,
+            !handler.isUnstructured
+        else {
+            return nil
+        }
+        var statements = handler.body.filter { !($0 is Blank) }
+        guard let first = statements.first else {
+            return nil
+        }
+        statements.removeFirst()
+        var call: any Expr?
+        switch first {
+        case let node as AST.Expression:
+            call = node.value
+        case let node as Return:
+            call = node.value
+        case let node as SetStmt:
+            // `set res to run script …` can be followed by `return res`.
+            guard let target = node.target as? Variable else {
+                return nil
+            }
+            call = node.value
+            if let last = statements.first as? Return, (last.value as? Variable)?.name == target.name {
+                statements.removeFirst()
+            }
+        default:
+            return nil
+        }
+        guard
+            statements.isEmpty,
+            let command = call as? CommandCall,
+            command.code == "sysodsct",
+            command.target == nil,
+            command.arguments.count == 1,
+            let data = (command.arguments[0] as? DirectArgument)?.value as? RawDataLiteral,
+            data.type == "scpt",
+            data.data.starts(with: "Fasd".utf8)
+        else {
+            return nil
+        }
+        return data.data
     }
 }

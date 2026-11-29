@@ -65,7 +65,7 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil) -> (cod
         #expect(result.output.contains("USAGE: osatool"), "\(args)")
     }
     let help = runTool(["decompile", "--help"])
-    for want in ["--strict", "--no-unwrap", "--pass <pass>", "<file>", "(.scpt, .scptd or .app)"] {
+    for want in ["--strict", "--no-unwrap", "--unwrap ", "--pass <pass>", "<file>", "(.scpt, .scptd or .app)"] {
         #expect(help.output.contains(want), "help missing \(want)")
     }
 }

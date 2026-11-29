@@ -92,25 +92,42 @@ package func decode(_ functionOffset: Int, _ code: [UInt8], strict: Bool, limit:
             out.isCut = true
             break
         }
-        let start = position
-        let byte = code[start]
-        var reader = CodeReader(code: code, position: start + 1)
-        var instruction = Instruction(offset: start, byte: byte, opcode: Opcode(byte: byte, operands: &reader))
-
-        if reader.missing > 0 {
-            let error = ScriptError("truncated operand for \(instruction.mnemonic) at 0x\(start.hex)")
-            out.diagnostics.append(Diagnostic(stage: .decode, function: functionOffset, offset: start, opcode: byte, message: error.message))
+        let instruction = decodeInstruction(code, at: position)
+        out.instructions.append(instruction)
+        if instruction.missingOperands > 0 {
+            let error = ScriptError("truncated operand for \(instruction.mnemonic) at 0x\(position.hex)")
+            out.diagnostics.append(Diagnostic(stage: .decode, function: functionOffset, offset: position, opcode: instruction.byte, message: error.message))
             if strict {
                 throw error
             }
-            instruction.missingOperands = reader.missing
-            instruction.takeBytes(code, start ..< code.count)
-            out.instructions.append(instruction)
             break
         }
-        position = reader.position
-        instruction.takeBytes(code, start ..< position)
-        out.instructions.append(instruction)
+        position = instruction.end
     }
     return out
+}
+
+/**
+ Decodes the instruction that starts at one position of the bytecode.
+
+ `decode` reads the code from its start, one instruction after the
+ other. A jump can lead anywhere, also inside the operand of one of
+ those instructions: this reads what is there.
+
+ When the code ends before an operand, the instruction has
+ `missingOperands` set and holds the bytes that are left.
+
+ - `start`: a position inside `code`.
+ */
+package func decodeInstruction(_ code: [UInt8], at start: Int) -> Instruction {
+    let byte = code[start]
+    var reader = CodeReader(code: code, position: start + 1)
+    var instruction = Instruction(offset: start, byte: byte, opcode: Opcode(byte: byte, operands: &reader))
+    if reader.missing > 0 {
+        instruction.missingOperands = reader.missing
+        instruction.takeBytes(code, start ..< code.count)
+    } else {
+        instruction.takeBytes(code, start ..< reader.position)
+    }
+    return instruction
 }

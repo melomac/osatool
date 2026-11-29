@@ -11,6 +11,7 @@ import PackageDescription
 //   Extensions      helpers on Swift types, the error and diagnostic types
 //   FAS             parser of the compiled script format, reader of a JXA script
 //   Bytecode        opcode table and instruction decoder
+//   ControlFlow     where the code of a function leads, what is on its stack, and whether a compiler wrote it
 //   Model           function tables of a script (one file: Sources/Model.swift)
 //   Terminology     codes -> words, and the dictionaries linked in as a section
 //   AST             syntax tree and source printer
@@ -26,10 +27,10 @@ import PackageDescription
 // A target of one file sits in the folder of all the others, and must
 // say that their folders are not its own.
 let sourceFolders = [
-    "Extensions", "FAS", "Bytecode", "Terminology", "AST", "Passes", "Decompilation", "Toolbox", "osatool",
+    "Extensions", "FAS", "Bytecode", "ControlFlow", "Terminology", "AST", "Passes", "Decompilation", "Toolbox", "osatool",
 ]
 let testFolders = [
-    "ExtensionsTests", "FASTests", "BytecodeTests", "ModelTests", "TerminologyTests", "ASTTests",
+    "ExtensionsTests", "FASTests", "BytecodeTests", "ControlFlowTests", "ModelTests", "TerminologyTests", "ASTTests",
     "PassesTests", "DecompilationTests", "ToolboxTests", "testdata",
 ]
 
@@ -47,6 +48,7 @@ let package = Package(
         .target(name: "Extensions"),
         .target(name: "FAS", dependencies: ["Extensions"]),
         .target(name: "Bytecode", dependencies: ["Extensions"]),
+        .target(name: "ControlFlow", dependencies: ["Bytecode", "Extensions"]),
         .target(
             name: "Model", dependencies: ["FAS", "Extensions"],
             path: "Sources", exclude: sourceFolders, sources: ["Model.swift"],
@@ -65,11 +67,11 @@ let package = Package(
         .target(name: "Passes", dependencies: ["AST", "Terminology", "Extensions"]),
         .target(
             name: "Decompilation",
-            dependencies: ["AST", "Bytecode", "FAS", "Model", "Terminology", "Extensions"],
+            dependencies: ["AST", "Bytecode", "ControlFlow", "FAS", "Model", "Terminology", "Extensions"],
         ),
         .target(
             name: "OSAToolbox",
-            dependencies: ["AST", "Bytecode", "Decompilation", "FAS", "Model", "Passes", "Terminology", "Extensions"],
+            dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Model", "Passes", "Terminology", "Extensions"],
             path: "Sources/Toolbox",
         ),
         .executableTarget(
@@ -85,6 +87,7 @@ let package = Package(
         .testTarget(name: "ExtensionsTests", dependencies: ["Extensions"]),
         .testTarget(name: "FASTests", dependencies: ["FAS", "Extensions", "TestSupport"]),
         .testTarget(name: "BytecodeTests", dependencies: ["Bytecode", "Extensions", "TestSupport"]),
+        .testTarget(name: "ControlFlowTests", dependencies: ["ControlFlow", "Bytecode", "Extensions"]),
         .testTarget(name: "ModelTests", dependencies: ["Model", "FAS", "Extensions", "TestSupport"]),
         .testTarget(name: "TerminologyTests", dependencies: ["Terminology", "Extensions"]),
         .testTarget(name: "ASTTests", dependencies: ["AST", "Terminology", "Extensions"]),
