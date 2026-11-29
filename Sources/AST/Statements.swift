@@ -306,3 +306,65 @@ package final class Comment: Stmt {
         self.text = text
     }
 }
+
+/**
+ A place that a `JumpTo` leads to: `«label 2»`.
+
+ AppleScript has no jump and no label. The three statements below are
+ for code that was changed by hand after it was compiled, where a jump
+ ends no `if` and no `repeat` (see `ControlFlow.RunPlan`). They are
+ printed between chevrons, like every text of the tool that is not
+ AppleScript: such a handler does not compile again.
+ */
+package final class JumpLabel: Stmt {
+    package var number: Int
+
+    package init(number: Int = 0) {
+        self.number = number
+    }
+}
+
+/**
+ A jump that no statement of AppleScript can say:
+
+ ```
+ «jump to label 2»                    Jump
+ «jump to label 2 unless x > 5»       TestIf: the jump is made when the test is false
+ «jump to 0x40, outside the code»     a place that has no label
+ ```
+
+ - `label`: the number of the `JumpLabel` it leads to, or `nil`.
+ - `place`: what is printed for the target when it has no label.
+ - `unless`: the test of a `TestIf`.
+ */
+package final class JumpTo: Stmt {
+    package var label: Int?
+    package var place: String
+    package var unless: any Expr?
+
+    package init(label: Int? = nil, place: String = "", unless: any Expr? = nil) {
+        self.label = label
+        self.place = place
+        self.unless = unless
+    }
+}
+
+/**
+ Statements that no run reaches, because a jump goes over them. They
+ are printed as comments:
+
+ ```
+ -- never reached:
+ --     set x to 10
+ ```
+
+ What follows a `return` in compiled code is not such a block: it is in
+ the source, and it is printed as it is.
+ */
+package final class Unreached: Stmt {
+    package var body: [any Stmt]
+
+    package init(body: [any Stmt] = []) {
+        self.body = body
+    }
+}

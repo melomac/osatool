@@ -33,6 +33,8 @@ extension SourceFormatter {
             self.inside(node).block(self.usingTermsHeader(node), node.body, end: "end using terms from", indent)
         case is Blank:
             ""
+        case let node as Unreached:
+            self.unreached(node, indent)
         default:
             if let object = (statement as? Expression)?.value as? ScriptObject {
                 self.scriptObject(object, indent)
@@ -133,9 +135,26 @@ extension SourceFormatter {
             "exit repeat"
         case let node as Comment:
             "-- " + node.text
+        case let node as JumpLabel:
+            "«label \(node.number)»"
+        case let node as JumpTo:
+            "«jump to " + (node.label.map { "label \($0)" } ?? node.place) + (node.unless.map { " unless " + self.expr($0) } ?? "") + "»"
         default:
             "-- unsupported statement " + statement.nodeName
         }
+    }
+
+    /**
+     Prints statements that no run reaches as comments, one for each
+     line they take, under a line that says what they are.
+     */
+    func unreached(_ node: Unreached, _ indent: Int) -> String {
+        let prefix = self.margin(indent) + "--"
+        var lines = [prefix + " never reached:"]
+        for line in self.statements(node.body, 1).split(separator: "\n") where !line.allSatisfy(\.isWhitespace) {
+            lines.append(prefix + " " + line)
+        }
+        return lines.joined(separator: "\n")
     }
 
     /**

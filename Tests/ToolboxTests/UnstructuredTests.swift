@@ -46,13 +46,23 @@ let jumpIntoTestIf: [UInt8] = [0x59, 0x00, 0x07]
 @Test func `a jump over statements is told in the source`() throws {
     let result = try decompile(changedScript(at: 6, jumpOverIf))
     let lines = result.source.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-    // The statements are printed, with a first line that says what they are worth.
-    #expect(lines.prefix(4) == [
-        "on stackResultProbe()",
-        "-- the jumps of this code are not those a compiler writes: it may not run in the order printed",
-        "log \"=== Basic IF ===\"",
-        "if x > 5 then",
-    ])
+    // The jump is printed as one, with a label where it leads. What it goes over is in comments.
+    #expect(result.source.hasPrefix("""
+    on stackResultProbe()
+        -- the jumps of this code are not those a compiler writes: it may not run in the order printed
+        log "=== Basic IF ==="
+        «jump to label 1»
+        -- never reached:
+        --     if x > 5 then
+        --         log "x is greater than 5"
+        --     end if
+        «label 1»
+        log "=== IF…ELSE ==="
+        set x to 3
+        if x > 5 then
+
+    """))
+    #expect(lines.count { $0.hasPrefix("«") } == 2)
     #expect(result.diagnostics.map(\.description) == [
         "decompile at 0x6: Jump leads to 0x1a and ends no if and no repeat: the handler may not run in the order printed",
     ])
@@ -146,6 +156,81 @@ let jumpIntoTestIf: [UInt8] = [0x59, 0x00, 0x07]
     #expect(throws: (any Error).self) {
         try decompile(script, options: DecompileOptions(strict: true))
     }
+}
+
+/**
+ A jump into the bytes of `TestIf`. From there the system reads other
+ instructions than the ones read from the start (`Equal`, then `Or`),
+ and comes back to those at 0x12, in the middle of the statement
+ `log "x is greater than 5"`:
+
+ ```
+ «jump to label 1»                  the jump, to 0xe
+ if x > 5 then                      never reached, but the block is entered
+     «label 2»                      at 0x12
+     log "x is greater than 5"
+ end if
+ …
+ -- reached inside the instructions above:
+ «label 1»                          what a run reads from 0xe
+ «jump to label 2»
+ ```
+ */
+@Test func `a jump into an instruction is followed in the source`() throws {
+    let result = try decompile(changedScript(at: 6, jumpIntoTestIf))
+    #expect(result.source.contains("""
+        log "=== Basic IF ==="
+        «jump to label 1»
+        -- no run reaches the first line of the block that follows: a jump leads inside it
+        if x > 5 then
+            «label 2»
+            -- label 2 is inside the statement that follows, at 0x12: a run that jumps there has not made its first values
+            log "x is greater than 5"
+        end if
+        log "=== IF…ELSE ==="
+
+    """))
+    #expect(result.source.contains("""
+        -- reached inside the instructions above:
+        «label 1»
+        -- at 0xf: the run goes to -0x1b86, outside the code after Or
+        «jump to label 2»
+    end stackResultProbe
+
+    """))
+    // The listing names the same place.
+    #expect(try disassemble(changedScript(at: 6, jumpIntoTestIf)).text().contains("Or                      branch-target=-0x1b86\n"))
+}
+
+/**
+ The test of the first `if` leads backward, to the start of the
+ handler: a loop that no `repeat` makes. The `Jump` that ended the
+ first part of the `if` ends nothing any more.
+
+ ```
+ 0000d  1dfff2    TestIf → 0x0
+ 00015  590003    Jump → 0x19
+ ```
+ */
+@Test func `a test that leads backward is printed as a jump`() throws {
+    let result = try decompile(changedScript(at: 0xe, [0xff, 0xf2]))
+    #expect(result.source.hasPrefix("""
+    on stackResultProbe()
+        -- the jumps of this code are not those a compiler writes: it may not run in the order printed
+        «label 1»
+        log "=== Basic IF ==="
+        set x to 10
+        «jump to label 1 unless x > 5»
+        log "x is greater than 5"
+        «jump to label 2»
+        «label 2»
+        log "=== IF…ELSE ==="
+
+    """))
+    #expect(result.diagnostics.map(\.message) == [
+        "TestIf leads backward, to 0x0: the handler may not run in the order printed",
+        "Jump leads to 0x19 and ends no if and no repeat: the handler may not run in the order printed",
+    ])
 }
 
 /**

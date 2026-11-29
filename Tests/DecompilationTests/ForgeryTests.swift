@@ -262,3 +262,94 @@ private let definesLiteral: [UInt8] = [0x4c, 0x00, 0x00, 0x0f]
     let other = try makeDecompiler()
     #expect(try (other.function(plain, []).body.first as? Transaction)?.session == nil && other.diagnostics.isEmpty)
 }
+
+// MARK: - Jumps that end no block
+
+/** The kinds of the statements of a body, to compare them at a glance. */
+private func kinds(_ body: [any Stmt]) -> [String] {
+    body.map { statement in
+        switch statement {
+        case let node as JumpLabel: "label \(node.number)"
+        case let node as JumpTo: "jump to " + (node.label.map { "label \($0)" } ?? node.place) + (node.unless == nil ? "" : " unless")
+        case let node as Unreached: "unreached(" + kinds(node.body).joined(separator: ", ") + ")"
+        case let node as AST.Comment: "-- " + node.text
+        case is Return: "return"
+        case is AST.Expression: "expression"
+        default: statement.nodeName
+        }
+    }
+}
+
+/**
+ A jump into the bytes of an instruction. Read from the start, the
+ code is a jump, a literal that does not exist, and `Return`. A run
+ reads `PushLiteral 0` and `Return` inside the second instruction:
+
+ ```
+ 00000  590003    Jump → 0x4
+ 00003  61e00f    PushLiteralExtended 57359        00004  e0  PushLiteral 0
+ 00006  0f        Return                           00005  0f  Return
+ ```
+ */
+@Test func `the instructions inside other ones are printed under their label`() throws {
+    let code: [UInt8] = [0x59, 0x00, 0x03, 0x61, 0xe0, 0x0f, 0x0f]
+    let decompiler = try makeDecompiler()
+    let main = try #require(Function(offset: 2, vector: functionVector("main", literals: [bytes("rm -rf ~")], code: code)))
+    let handler = try decompiler.function(main, [])
+    #expect(kinds(handler.body) == [
+        "-- " + unstructuredMark,
+        "jump to label 1",
+        "unreached(expression)",
+        "-- " + hiddenMark,
+        "label 1",
+        "return",
+    ])
+    #expect(((handler.body.last as? Return)?.value as? StringLiteral)?.value == "rm -rf ~")
+    #expect(handler.isUnstructured)
+    #expect(decompiler.diagnostics.map(\.message) == ["Jump leads to 0x4, inside another instruction: the handler may not run in the order printed"])
+    // In strict mode nothing is printed: the first finding is an error.
+    #expect(throws: ScriptError.self) {
+        try makeDecompiler(strict: true).function(main, [])
+    }
+}
+
+/** A jump that no run makes is in the comments, with the address it names and no label. */
+@Test func `a jump that no run reaches names its address`() throws {
+    // `PushUndefined`, `Return`, then `Jump → 0x5`, `Push1`, `Return`.
+    let code: [UInt8] = [0x68, 0x0f, 0x59, 0x00, 0x02, 0x6b, 0x0f]
+    let decompiler = try makeDecompiler()
+    let main = try #require(Function(offset: 2, vector: functionVector("main", code: code)))
+    let handler = try decompiler.function(main, [])
+    #expect(kinds(handler.body) == ["-- " + unstructuredMark, "return", "unreached(jump to 0x5, expression)"])
+}
+
+/**
+ A jump into a `repeat`, past the instruction that starts it. The loop
+ is printed, with the label inside it, and what the system would not
+ run well is said at its place: the test of the loop runs with no loop
+ started.
+
+ ```
+ 00000  590009    Jump → 0xa
+ 00003  17000a    LinkRepeat → 0xe       repeat 2 times
+ 00006  6c 6b 68  Push2, Push1, PushUndefined
+ 00009  18        RepeatNTimes
+ 0000a  6b        Push1                      «label 1»  1
+ 0000b  59fffd    Jump → 0x9             end repeat
+ 0000e  0f        Return
+ ```
+ */
+@Test func `a jump into a loop is printed with the loop`() throws {
+    let code: [UInt8] = [0x59, 0x00, 0x09, 0x17, 0x00, 0x0a, 0x6c, 0x6b, 0x68, 0x18, 0x6b, 0x59, 0xff, 0xfd, 0x0f]
+    let decompiler = try makeDecompiler()
+    let main = try #require(Function(offset: 2, vector: functionVector("main", code: code)))
+    let handler = try decompiler.function(main, [])
+    #expect(kinds(handler.body).prefix(4) == [
+        "-- " + unstructuredMark,
+        "jump to label 1",
+        "-- no run reaches the first line of the block that follows: a jump leads inside it",
+        "Repeat",
+    ])
+    let loop = try #require(handler.body.compactMap { $0 as? Repeat }.first)
+    #expect(kinds(loop.body) == ["-- at 0x9: RepeatNTimes runs where the newest block is not a repeat", "label 1", "expression"])
+}

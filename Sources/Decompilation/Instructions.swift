@@ -62,6 +62,10 @@ extension State {
         case let .continue(literal): self.continueCall(literal, false)
         case let .positionalContinue(literal): self.continueCall(literal, true)
         // Blocks
+        case let .testIf(target) where self.plan?.jumps.contains(inst.offset) == true:
+            self.jumpAway(to: target, unless: self.read(self.pop()))
+        case let .jump(target) where self.plan?.jumps.contains(inst.offset) == true:
+            self.jumpAway(to: target)
         case let .testIf(elseAt): self.open(Block(.if(If(condition: self.read(self.pop()))), elseAt: elseAt))
         case let .jump(target): self.jump(to: target, from: inst.offset)
         case let .linkRepeat(end): self.open(Block(.repeat(Repeat(kind: .forever)), endAt: end))
@@ -95,6 +99,26 @@ extension State {
         case .invalid:
             throw ScriptError("unsupported opcode \(inst.mnemonic) (0x\(inst.byte.hex(width: 2)))")
         }
+    }
+
+    // MARK: - Jumps of code changed by hand
+
+    /**
+     A `Jump` or a `TestIf` that ends no block: it is printed as a jump
+     (see `RunPlan`).
+
+     What the statement being read has made so far is printed first. It
+     ran before the jump, and its values go with the run, not with the
+     instructions that follow in the code:
+
+     ```
+     PushLiteral "a", Push0, MessageSend log      log "a"
+     Jump → 0x19                                  «jump to label 2»
+     ```
+     */
+    func jumpAway(to target: Int, unless test: any Expr? = nil) {
+        self.flushPendingExpression()
+        self.emit(self.jumpStatement(to: target, unless: test))
     }
 
     // MARK: - Values

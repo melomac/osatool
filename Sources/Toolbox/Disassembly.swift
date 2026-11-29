@@ -1,4 +1,5 @@
 import Bytecode
+import ControlFlow
 import Extensions
 
 /** The version of the JSON form of a listing. */
@@ -319,7 +320,8 @@ extension DisassemblyOperand {
     /** The value as the listing prints it: a branch target in hexadecimal, any other value in decimal. */
     var text: String {
         if self.kind == OperandKind.branchTarget.rawValue {
-            return "0x" + self.value.hex
+            // A branch of damaged code can lead before the code: `-0x1b86`.
+            return self.value.address
         }
         return String(self.value)
     }

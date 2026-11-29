@@ -615,7 +615,10 @@ final class Decompiler {
             item.stage = .decompile
             self.add(item)
         }
-        let isUnstructured = try self.checkShape(decoded, of: function)
+        let shape = try self.checkShape(decoded, of: function)
+        let isUnstructured = !shape.isEmpty
+        // Such code is printed with the jumps it makes: see `RunPlan`.
+        let plan = isUnstructured ? runPlan(function.code, listed: decoded.instructions, findings: shape) : nil
         // The stack is followed in the blocks that the shape gives: without the shape, there is nothing to follow.
         var stack = isUnstructured || decoded.isCut ? StackCheck() : self.stackCheck(decoded, of: function)
         var usesOtherValues = try self.report(stack.findings, of: function)
@@ -638,9 +641,47 @@ final class Decompiler {
         handler.parameters = stored.parameters(isUserHandler: event == nil, variables: variables)
         let state = State(decompiler: self, function: function, handler: handler, variables: variables, parentScopes: parentScopes)
         state.isInitializer = isInitializer
-        for (index, inst) in decoded.instructions.enumerated() {
+        state.plan = plan
+        if try self.read(decoded.instructions, state, usesOtherValues ? [] : stack.depths) {
+            usesOtherValues = true
+        }
+        if let plan {
+            try handler.body.append(contentsOf: self.hiddenStatements(plan, like: state))
+        }
+        handler.body = self.nestUsingTerms(handler.body)
+        if plan != nil {
+            handler.body = self.withUnreached(handler.body, state.unreached).statements
+        }
+        self.handlerUse[ObjectIdentifier(handler)] = (state.globalNames, variables, state.parentDepth)
+        handler.body.insert(contentsOf: self.declarations(of: handler, state, isTopLevelRun: isTopLevel && isRun), at: 0)
+        usesOtherValues = usesOtherValues || state.usesOtherValues
+        if isUnstructured || usesOtherValues {
+            handler.isUnstructured = true
+            handler.body.insert(Comment(text: isUnstructured ? unstructuredMark : otherValuesMark), at: 0)
+        }
+        return handler
+    }
+
+    /**
+     Reads instructions into a state, one after the other, then closes
+     the blocks that are still open and makes the last statement.
+
+     - `depths`: for each instruction, what the system holds once it
+       has run (see `stackCheck`), or nothing to compare.
+     - Returns: true when the values held after an instruction are not
+       those of `depths`. It is reported once.
+     - Throws: in strict mode, on the first problem.
+     */
+    func read(_ instructions: [Instruction], _ state: State, _ depths: [StackDepth?] = []) throws -> Bool {
+        let function = state.function
+        var differs = false
+        for (index, inst) in instructions.enumerated() {
             state.closeAt(inst.offset)
             state.closeLogic(inst.offset)
+            if let plan = state.plan {
+                state.mark(inst.offset)
+                state.noteReach(plan.reaches(inst.offset))
+            }
             do {
                 try state.instruction(inst)
             } catch {
@@ -650,8 +691,8 @@ final class Decompiler {
                 }
             }
             // The values held here are compared with those the system holds: see `stackCheck`.
-            if !usesOtherValues, stack.depths.indices.contains(index), let depth = stack.depths[index], !depth.fits(state.stack.count) {
-                usesOtherValues = true
+            if !differs, depths.indices.contains(index), let depth = depths[index], !depth.fits(state.stack.count) {
+                differs = true
                 let message = "\(inst.mnemonic) leaves \(state.stack.count) values to read where the system has \(depth.values): \(otherValuesNote)"
                 self.report(function.offset, at: inst.offset, message)
                 if self.options.strict {
@@ -677,15 +718,101 @@ final class Decompiler {
             state.assignPending(state.read(state.pop()))
         }
         state.flushPatternParts()
-        handler.body = self.nestUsingTerms(handler.body)
-        self.handlerUse[ObjectIdentifier(handler)] = (state.globalNames, variables, state.parentDepth)
-        handler.body.insert(contentsOf: self.declarations(of: handler, state, isTopLevelRun: isTopLevel && isRun), at: 0)
-        usesOtherValues = usesOtherValues || state.usesOtherValues
-        if isUnstructured || usesOtherValues {
-            handler.isUnstructured = true
-            handler.body.insert(Comment(text: isUnstructured ? unstructuredMark : otherValuesMark), at: 0)
+        return differs
+    }
+
+    /**
+     Returns the statements of the instructions that a run reaches
+     inside other instructions (`RunPlan.hiddenRuns`). A jump into the
+     bytes of an instruction makes the system read other instructions
+     from there, which the reading from the start does not have:
+
+     ```
+     0000d  1d000a    TestIf → 0x18         as it is read from the start
+     0000e    00      Equal                 as a run reads it, from a jump to 0xe
+     0000f    0a….    Or → …
+     ```
+
+     Each group is read alone, under the label that the jump names,
+     and ends with a jump to the place where it goes on in the code
+     that is read from the start.
+
+     - `state`: the state of the function, for its names.
+     */
+    func hiddenStatements(_ plan: RunPlan, like state: State) throws -> [any Stmt] {
+        var out: [any Stmt] = []
+        for run in plan.hiddenRuns {
+            // These instructions count like the others: see `maximumInstructions`.
+            guard self.instructionBudget >= run.count else {
+                out.append(Comment(text: "more instructions are reached that way: they are not printed"))
+                break
+            }
+            self.instructionBudget -= run.count
+            let part = Handler(name: state.handler.name, eventCode: state.handler.eventCode, isRunHandler: state.handler.isRunHandler)
+            let inner = State(decompiler: self, function: state.function, handler: part, variables: state.variables, parentScopes: state.parentScopes)
+            inner.isInitializer = state.isInitializer
+            inner.plan = plan
+            _ = try self.read(run, inner)
+            out.append(contentsOf: part.body)
+            if let next = plan.continuation(of: run) {
+                let place = plan.place(next)
+                out.append(JumpTo(label: place.label, place: place.text))
+            }
         }
-        return handler
+        return out.isEmpty ? [] : [Comment(text: hiddenMark)] + out
+    }
+
+    /**
+     Gathers the statements that no run reaches into `Unreached`
+     blocks, which are printed as comments.
+
+     A block is one of them when no run reaches its first line, nor
+     any statement inside it. If not, it is printed, and what is not
+     reached inside it is gathered there.
+
+     - `unreached`: see `State.unreached`.
+     - Returns: the statements, and true when no run reaches any of them.
+     */
+    func withUnreached(_ statements: [any Stmt], _ unreached: Set<ObjectIdentifier>, depth: Int = 0) -> (statements: [any Stmt], noneRuns: Bool) {
+        // `using terms from` blocks can be many, one inside the other: past a depth, nothing is gathered.
+        guard depth < 2 * maximumBlockDepth else {
+            return (statements, false)
+        }
+        var out: [any Stmt] = []
+        var group: [any Stmt] = []
+        var noneRuns = true
+        for statement in statements {
+            var isUnreached = unreached.contains(ObjectIdentifier(statement))
+            let bodies = statement.bodies
+            if !bodies.isEmpty {
+                let inner = bodies.map { self.withUnreached($0, unreached, depth: depth + 1) }
+                isUnreached = isUnreached && inner.allSatisfy(\.noneRuns)
+                if !isUnreached {
+                    statement.setBodies(inner.map(\.statements))
+                }
+            }
+            if isUnreached {
+                group.append(statement)
+                continue
+            }
+            if !group.isEmpty {
+                out.append(Unreached(body: group))
+                group = []
+            }
+            // A block that a jump enters past its first line.
+            if statement.isOpenedBlock, unreached.contains(ObjectIdentifier(statement)) {
+                out.append(Comment(text: "no run reaches the first line of the block that follows: a jump leads inside it"))
+            }
+            out.append(statement)
+            // A comment says nothing of a run.
+            if !(statement is Comment) {
+                noneRuns = false
+            }
+        }
+        if !group.isEmpty {
+            out.append(Unreached(body: group))
+        }
+        return (out, noneRuns)
     }
 
     /**
@@ -735,17 +862,19 @@ final class Decompiler {
      of their addresses. That is the order they run in only for this
      shape. For another one the handler is still printed, because its
      statements are worth reading, but with a diagnostic for each place
-     and a first line that says so (`unstructuredMark`).
+     and a first line that says so (`unstructuredMark`). Its jumps that
+     end no block are printed as jumps, and what no run reaches as
+     comments: see `RunPlan`.
 
      Code that was cut is not checked: its end is missing, and that was
      reported.
 
-     - Returns: true when the code does not have the shape.
+     - Returns: the places where the code does not have the shape.
      - Throws: in strict mode, the first finding.
      */
-    func checkShape(_ decoded: DecodedFunction, of function: Function) throws -> Bool {
+    func checkShape(_ decoded: DecodedFunction, of function: Function) throws -> [Finding] {
         if decoded.isCut {
-            return false
+            return []
         }
         let findings = shapeFindings(decoded.instructions, size: function.code.count)
         for finding in findings {
@@ -755,7 +884,7 @@ final class Decompiler {
                 throw ScriptError(message)
             }
         }
-        return !findings.isEmpty
+        return findings
     }
 
     /** The handlers that the last functions defined when they run, to print after them. */
@@ -1115,6 +1244,9 @@ let unstructuredMark = "the jumps of this code are not those a compiler writes: 
 /** What the diagnostic of each such place ends with. */
 let unstructuredNote = "the handler may not run in the order printed"
 
+/** The line before the statements of the instructions that a run reaches inside other ones: see `Decompiler.hiddenStatements`. */
+let hiddenMark = "reached inside the instructions above:"
+
 /** The first line of a handler whose code does not use the stack as a compiler does: see `Decompiler.stackCheck`. */
 let otherValuesMark = "the values of this code are not kept as a compiler keeps them: a statement may not run with the values printed"
 
@@ -1123,3 +1255,36 @@ let otherValuesNote = "the handler may not run with the values printed"
 
 /** The name printed for a script object whose name cannot be found. */
 let unnamedScriptObject = "scriptObject"
+
+extension Stmt {
+    /** True for a block that `State.open` opens, and that is made a statement when it is closed. */
+    var isOpenedBlock: Bool {
+        self is If || self is Repeat || self is Try || self is Tell || self is Considering || self is Timeout || self is Transaction
+    }
+
+    /** Gives the statement new lists of statements, in the order of `bodies`. */
+    func setBodies(_ bodies: [[any Stmt]]) {
+        switch self {
+        case let node as If where bodies.count == 2:
+            node.then = bodies[0]
+            node.else = bodies[1]
+        case let node as Try where bodies.count == 2:
+            node.body = bodies[0]
+            node.errorBody = bodies[1]
+        case let node as Repeat where bodies.count == 1:
+            node.body = bodies[0]
+        case let node as Tell where bodies.count == 1:
+            node.body = bodies[0]
+        case let node as Considering where bodies.count == 1:
+            node.body = bodies[0]
+        case let node as Timeout where bodies.count == 1:
+            node.body = bodies[0]
+        case let node as Transaction where bodies.count == 1:
+            node.body = bodies[0]
+        case let node as UsingTerms where bodies.count == 1:
+            node.body = bodies[0]
+        default:
+            break
+        }
+    }
+}

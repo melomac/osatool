@@ -1,5 +1,6 @@
 import AST
 import Bytecode
+import ControlFlow
 import Extensions
 import FAS
 import Model
@@ -203,6 +204,22 @@ final class State {
     var isInitializer = false
     /** True once an instruction was found to run with other values than the ones read: see `Decompiler.stackCheck`. */
     var usesOtherValues = false
+    /** For code whose jumps are not those of a compiler: how it is printed. See `RunPlan`. */
+    var plan: RunPlan?
+    /**
+     True when a run reaches one of the instructions read since the
+     last statement was made. A statement made while it is false is
+     one that no run reaches: see `unreached`.
+     */
+    var isReached = false
+    /** True when a statement was made since `isReached` was last set: the next instruction starts a new one. */
+    var madeStatement = false
+    /**
+     The statements that no run reaches, and the blocks whose first
+     line no run reaches. `Decompiler.withUnreached` prints them as
+     comments.
+     */
+    var unreached: Set<ObjectIdentifier> = []
 
     init(decompiler: Decompiler, function: Function, handler: Handler, variables: [String] = [], parentScopes: [NameScope] = []) {
         self.decompiler = decompiler
@@ -226,6 +243,13 @@ final class State {
         var statement = statement
         if let expression = statement as? Expression, let node = expression.value as? ContinueExpr {
             statement = Continue(call: node.call)
+        }
+        // A block is noted when it is opened, and its statements one by one.
+        if self.plan != nil, !statement.isOpenedBlock {
+            if !self.isReached {
+                self.unreached.insert(ObjectIdentifier(statement))
+            }
+            self.madeStatement = true
         }
         // The same expression can be used by many statements. The sum of
         // what they print is limited like one expression is in `push`.
@@ -486,6 +510,58 @@ final class State {
         }
         block.stackBase = self.stack.count
         self.blocks.append(block)
+        if self.plan != nil {
+            if !self.isReached, let node = block.scope.statement {
+                self.unreached.insert(ObjectIdentifier(node))
+            }
+            self.madeStatement = true
+        }
+    }
+
+    /**
+     Notes whether a run reaches the instruction that is read next,
+     for the statement it is a part of.
+     */
+    func noteReach(_ reached: Bool) {
+        if self.madeStatement {
+            self.madeStatement = false
+            self.isReached = false
+        }
+        self.isReached = self.isReached || reached
+    }
+
+    /**
+     Puts what a `RunPlan` has for an address before the statement of
+     the instruction there: what was found about it, and a label when
+     a jump leads to it.
+
+     A jump can lead into the middle of a statement, after the
+     instructions that make its first values. The statement is printed
+     whole, and a line says that the label is inside it.
+     */
+    func mark(_ offset: Int) {
+        guard let plan = self.plan else {
+            return
+        }
+        for note in plan.notes[offset] ?? [] {
+            self.append(Comment(text: "at \(offset.address): \(note)"))
+        }
+        if let number = plan.labels[offset] {
+            let base = self.blocks[self.blocks.count - 1].stackBase
+            let inside = self.stack.count > base || self.pending != nil || !self.patternParts.isEmpty || !self.logic.isEmpty
+            self.append(JumpLabel(number: number))
+            if inside {
+                self.append(Comment(text: "label \(number) is inside the statement that follows, at \(offset.address): a run that jumps there has not made its first values"))
+            }
+        }
+    }
+
+    /** The statement for a `Jump` or a `TestIf` that is printed as a jump: see `RunPlan`. */
+    func jumpStatement(to target: Int, unless test: any Expr? = nil) -> JumpTo {
+        // A label is where a run comes from a jump: one that no run makes names the address.
+        let place = self.plan?.place(target)
+        let reached = self.isReached
+        return JumpTo(label: reached ? place?.label : nil, place: (reached ? place?.text : nil) ?? target.address, unless: test)
     }
 
     /** Completes the `and` / `or` operations whose right side ends at `pc`. */

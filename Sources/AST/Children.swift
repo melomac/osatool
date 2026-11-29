@@ -248,6 +248,18 @@ package extension Timeout {
     }
 }
 
+package extension JumpTo {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+        self.unless = self.unless.flatMap { rewrite($0) }
+    }
+}
+
+package extension Unreached {
+    var bodies: [[any Stmt]] {
+        [self.body]
+    }
+}
+
 package extension Transaction {
     func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
         self.session = rewrite(self.session)

@@ -144,3 +144,28 @@ import Testing
     #expect(loop(x) == "repeat with i from 1 to 3 by x\nend repeat")
     #expect(loop(nil) == "repeat with i from 1 to 3\nend repeat")
 }
+
+/** What is printed for code changed by hand, where a jump ends no block: see `JumpTo`. */
+@Test func `jumps, labels and statements that no run reaches`() throws {
+    let f = try contractFormatter()
+    #expect(f.stmt(JumpLabel(number: 2), 1) == "    «label 2»")
+    #expect(f.stmt(JumpTo(label: 2, place: "label 2"), 0) == "«jump to label 2»")
+    #expect(f.stmt(JumpTo(place: "0x40, outside the code"), 0) == "«jump to 0x40, outside the code»")
+    let test = Binary(op: .greater, left: Variable(name: "x"), right: NumberLiteral(integer: 5))
+    #expect(f.stmt(JumpTo(label: 1, place: "label 1", unless: test), 0) == "«jump to label 1 unless x > 5»")
+
+    // Each line is a comment, at the margin of the block, under a line that says what they are.
+    let unreached = Unreached(body: [
+        SetStmt(target: Variable(name: "x"), value: NumberLiteral(integer: 10)),
+        If(condition: test, then: [Blank(), ExitRepeat()]),
+    ])
+    #expect(f.stmt(unreached, 1) == """
+        -- never reached:
+        --     set x to 10
+        --     if x > 5 then
+        --         exit repeat
+        --     end if
+    """)
+    // The session of a transaction is on its first line.
+    #expect(f.stmt(Transaction(session: Variable(name: "s")), 0) == "with transaction s\nend transaction")
+}

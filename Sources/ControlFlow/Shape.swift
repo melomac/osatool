@@ -517,7 +517,7 @@ struct ShapeScan {
     }
 }
 
-extension Int {
+package extension Int {
     /** A place in the code, as a finding writes it: `0x1a`, and `-0xe` for one before the code. */
     var address: String {
         self < 0 ? "-0x" + self.magnitude.hex : "0x" + self.hex
