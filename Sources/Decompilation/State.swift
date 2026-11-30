@@ -724,7 +724,14 @@ final class State {
      inside `tell current application`, no application is told. A
      `tell` to `me` or to an object, like `tell window 1`, changes
      nothing, and so does a `tell` that the compiler added by itself.
-     The printer follows the same rule: see `SourceFormatter.inside(_:)`.
+
+     `using terms from application "X"` gives the words of X, and
+     `using terms from scripting additions` those of no application,
+     whatever is around it. The compiler was asked: inside the second
+     one it refuses a word of the Finder, also in a `tell` block for
+     the Finder.
+
+     The printer follows the same rules: see `SourceFormatter.inside(_:)`.
      */
     var terms: Registry? {
         guard let all = self.decompiler.scriptTerms else {
@@ -740,8 +747,8 @@ final class State {
         }
         for block in self.blocks.reversed() {
             // `using terms from` lasts to the end of the block it is in, or to where the stored source ends it.
-            if let application = self.openUsingTerms.last(where: { $0.block === block && $0.application != nil })?.application {
-                return scoped(application)
+            if let inner = self.openUsingTerms.last(where: { $0.block === block }) {
+                return inner.application.map(scoped) ?? all
             }
             guard
                 let node = block.scope.tellNode,

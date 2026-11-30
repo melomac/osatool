@@ -3,6 +3,7 @@
 import Extensions
 import FAS
 import Model
+import Terminology
 import Testing
 
 // MARK: - Records of the stored source, made by hand
@@ -452,6 +453,29 @@ private func usingTermsHandler() -> (handler: Handler, places: CodePlaces, outer
     s.openUsingTerms[0] = OpenUsingTerms(node: node, block: Block(.repeat(Repeat(kind: .forever))), application: nil, end: 9)
     s.endUsingTerms(at: 10)
     #expect(s.openUsingTerms.isEmpty && s.places.ends[ObjectIdentifier(node)] == 9)
+}
+
+/**
+ The words that the decompiler reads a command with are those of the
+ innermost `using terms from` block that is open: those of its
+ application, or of no application for `using terms from scripting
+ additions`. When the block is ended, the one around it counts again.
+ */
+@Test func `the words of the innermost using terms block`() throws {
+    let s = try contractState()
+    s.decompiler.scriptTerms = try Registry.default()
+    let reveal = try EventCode(parsing: "miscmvis")
+    #expect(s.terms != nil && s.terms?.command(reveal) == nil)
+    s.openUsingTerms = [OpenUsingTerms(node: UsingTerms(), block: s.blocks[0], application: .name("Finder"), end: 30)]
+    #expect(s.terms?.command(reveal)?.name == "reveal")
+    s.openUsingTerms.append(OpenUsingTerms(node: UsingTerms(), block: s.blocks[0], application: nil, end: 19))
+    #expect(s.terms?.command(reveal) == nil)
+    // The inner block ends at 19: the next statement is read with the words of the Finder again.
+    s.endUsingTerms(at: 20)
+    #expect(s.openUsingTerms.count == 1)
+    #expect(s.terms?.command(reveal)?.name == "reveal")
+    s.endUsingTerms(at: 31)
+    #expect(s.terms?.command(reveal) == nil)
 }
 
 /** Of two blocks of the stored source, one inside the other, the inner one has the instruction. */

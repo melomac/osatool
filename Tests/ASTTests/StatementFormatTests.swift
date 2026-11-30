@@ -192,3 +192,43 @@ import Testing
     #expect("Fin\u{202e}der".stringLiteral == "\"Fin«U+202E»der\"")
     #expect(f.stmt(Comment(text: "the handler a\nreturn 1 is defined here"), 0) == "-- the handler a«U+000A»return 1 is defined here")
 }
+
+/**
+ Which words are known in a `using terms from` block. Inside one for an
+ application, a command of that application has its word. Inside
+ `using terms from scripting additions`, no application gives its
+ words, whatever block is around: the compiler refuses `reveal` there,
+ also in a `tell` block for the Finder. A command that has no word is
+ printed by its code.
+ */
+@Test func `words inside using terms blocks`() throws {
+    let f = try contractFormatter()
+    func reveal() throws -> Expression {
+        try Expression(value: CommandCall(code: EventCode(parsing: "miscmvis"), arguments: [DirectArgument(value: Variable(name: "x"))]))
+    }
+    let finder = Application(name: "Finder")
+    let block = try UsingTerms(application: finder, body: [reveal(), UsingTerms(body: [reveal()]), reveal()])
+    #expect(try f.statements([block, reveal()], 0) == """
+    using terms from application "Finder"
+        reveal x
+        using terms from scripting additions
+            «event miscmvis» x
+        end using terms from
+        reveal x
+    end using terms from
+    «event miscmvis» x
+
+    """)
+    let told = try Tell(target: finder, body: [reveal(), UsingTerms(body: [reveal(), UsingTerms(application: finder, body: [reveal()])])])
+    #expect(f.stmt(told, 0) == """
+    tell application "Finder"
+        reveal x
+        using terms from scripting additions
+            «event miscmvis» x
+            using terms from application "Finder"
+                reveal x
+            end using terms from
+        end using terms from
+    end tell
+    """)
+}

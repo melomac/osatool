@@ -106,14 +106,25 @@ extension SourceFormatter {
         return inner
     }
 
-    /** The printer for the statements of a `using terms from` block: the words of its application are known there. */
+    /**
+     The printer for the statements of a `using terms from` block: the
+     words of its application are known there. Inside `using terms from
+     scripting additions`, those of no application are, whatever block
+     is around it.
+     */
     func inside(_ node: UsingTerms) -> SourceFormatter {
-        guard let application = node.application?.applicationName else {
-            return self
-        }
         var inner = self
         let all = self.allTerms ?? self.terms
         inner.allTerms = all
+        guard let application = node.application?.applicationName else {
+            // Without an application, the block is the one of the scripting additions; a block for
+            // an application that is not known, like one given by a variable, changes nothing.
+            if node.application == nil {
+                inner.terms = all
+                inner.usingTerms = false
+            }
+            return inner
+        }
         inner.terms = all?.scoped(to: application)
         inner.usingTerms = true
         return inner
