@@ -546,6 +546,8 @@ package final class ScriptObject: Expr {
     package var name: String
     /** The declarations of the script object, in the order of the source. */
     package var members: [Member]
+    /** The comments of the source around the script object, and after its last declaration. */
+    package var comments = Comments()
 
     package var properties: [Property] {
         get { self.members.compactMap(\.property) }

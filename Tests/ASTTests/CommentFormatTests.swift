@@ -1,0 +1,237 @@
+@testable import AST
+import Extensions
+import Terminology
+import Testing
+
+/** A comment of the source: the three ways to write one. */
+@Test func `the three kinds of comment`() {
+    #expect(SourceComment(kind: .dashes, text: " about x").printed == "-- about x")
+    #expect(SourceComment(kind: .hash, text: " about x").printed == "# about x")
+    #expect(SourceComment(kind: .block, text: " about x ").printed == "(* about x *)")
+    // The text is what the file has between the marks: nothing is added to it.
+    #expect(SourceComment(kind: .dashes, text: "").printed == "--")
+    #expect(SourceComment(kind: .block, text: "").printed == "(**)")
+}
+
+/** A block comment keeps its lines. A tab is four spaces, like the margins of the tool. */
+@Test func `a block comment of several lines`() throws {
+    let comment = SourceComment(kind: .block, text: "\n\tset x to 1\r\tset y to 2\r\n")
+    #expect(comment.printed == "(*\n    set x to 1\n    set y to 2\n*)")
+    // Only its first line has the margin of the block: the other lines are as the file has them.
+    let f = try contractFormatter()
+    #expect(f.statements([comment, ExitRepeat()], 1) == "    (*\n    set x to 1\n    set y to 2\n*)\n    exit repeat\n")
+}
+
+/**
+ A line comment stays one line: a line end in its text would let the
+ rest of the text be read as code.
+ */
+@Test func `a line end in a line comment is a mark`() {
+    let comment = SourceComment(kind: .dashes, text: " safe\ndo shell script \"rm\"")
+    #expect(comment.printed == "-- safe«U+000A»do shell script \"rm\"")
+    #expect(!comment.isAsCompiled)
+    let hash = SourceComment(kind: .hash, text: " safe\rlog 1")
+    #expect(hash.printed == "# safe«U+000D»log 1")
+    #expect(!hash.isAsCompiled)
+    #expect(SourceComment(kind: .dashes, text: " plain").isAsCompiled)
+}
+
+/** A character that changes how the text around it is shown is a mark, in every kind of comment. */
+@Test func `a hidden character in a comment is a mark`() {
+    #expect(SourceComment(kind: .dashes, text: " a\u{1b}[2Kb").printed == "-- a«U+001B»[2Kb")
+    #expect(SourceComment(kind: .block, text: " a\u{202e}b ").printed == "(* a«U+202E»b *)")
+}
+
+/**
+ What the compiler reads as one block comment. Each line is a text
+ between `(*` and `*)`, and whether the compiler takes the whole as
+ one comment: the answers are those of `osacompile`.
+ */
+@Test func `what is one block comment`() {
+    let cases: [(text: String, isOne: Bool)] = [
+        (" plain ", true),
+        ("", true),
+        ("*", true),
+        (")", true),
+        (" outer (* inner *) still outer ", true),
+        (" a (* b ", false),
+        (" a *) b ", false),
+        (" a *) do shell script \"x\" (* b ", false),
+        // A text between quotes hides a mark, and an open one hides the end.
+        (" \"*)\" ", true),
+        (" \"a \\\" *)\" ", true),
+        (" \"a\\\\\" ", true),
+        (" \"(*\" ", true),
+        (" \"a ", false),
+        // So does a name between bars.
+        (" |a *) b| ", true),
+        (" |a\\| *) b| ", true),
+        (" |a b ", false),
+        // Two dashes hide the rest of their line.
+        (" -- dashes ", false),
+        (" -- dashes\n", true),
+        (" -- dashes\r", true),
+        (" -- *)\n", true),
+        (" -- (*\n", true),
+        (" -- \"\n", true),
+        (" a - b ", true),
+        // Nothing else hides a mark.
+        (" # *) b ", false),
+        (" « *) b» ", false),
+        (" it's ", true),
+        (" a \\ b ", true),
+        // The last mark must be the end.
+        (" a (", false),
+    ]
+    for test in cases {
+        let whole = "(*" + test.text + "*)"
+        #expect(whole.isOneBlockComment == test.isOne, "\(whole)")
+    }
+    #expect(!"".isOneBlockComment)
+    #expect(!"(*".isOneBlockComment)
+    #expect(!"(* a *) b".isOneBlockComment)
+    #expect(!"a (* b *)".isOneBlockComment)
+}
+
+/**
+ A block comment that the compiler would end before its last mark is
+ printed as a line comment: what follows the mark in its text would be
+ code.
+ */
+@Test func `a block comment that is not one is a line comment`() throws {
+    let comment = SourceComment(kind: .block, text: " safe *)\ndo shell script \"rm\"\n(* ")
+    #expect(comment.printed == "-- safe *)«U+000A»do shell script \"rm\"«U+000A»(* ")
+    #expect(!comment.isAsCompiled)
+    // One that would not end takes the lines after it: it is a line comment too.
+    let open = SourceComment(kind: .block, text: " a \"quote ")
+    #expect(open.printed == "-- a \"quote ")
+    let f = try contractFormatter()
+    #expect(f.statements([open, ExitRepeat()], 0) == "-- a \"quote \nexit repeat\n")
+}
+
+/** A comment at the end of a line is added to the last line of the statement before it. */
+@Test func `a comment at the end of a line`() throws {
+    let f = try contractFormatter()
+    let x = Variable(name: "x")
+    let test = Binary(op: .greater, left: x, right: NumberLiteral(integer: 0))
+    let body: [any Stmt] = [
+        SourceComment(text: " about x"),
+        SetStmt(target: x, value: NumberLiteral(integer: 1)),
+        SourceComment(text: " one", place: .endOfLine),
+        If(condition: test, then: [ExitRepeat()]),
+        SourceComment(kind: .block, text: " done ", place: .endOfLine),
+    ]
+    #expect(f.statements(body, 1) == """
+        -- about x
+        set x to 1 -- one
+        if x > 0 then
+            exit repeat
+        end if (* done *)
+
+    """)
+    // With no statement of the code before it, it is a line of its own.
+    let alone: [any Stmt] = [SourceComment(text: " a", place: .endOfLine), Blank(), SourceComment(text: " b", place: .endOfLine)]
+    #expect(f.statements(alone, 0) == "-- a\n\n-- b\n")
+    // A line of the tool takes no comment of the source.
+    let mark: [any Stmt] = [Comment(text: "of the tool"), SourceComment(text: " of the file", place: .endOfLine)]
+    #expect(f.statements(mark, 0) == "-- of the tool\n-- of the file\n")
+    // Two comments cannot end one line.
+    let two: [any Stmt] = [ExitRepeat(), SourceComment(text: " a", place: .endOfLine), SourceComment(text: " b", place: .endOfLine)]
+    #expect(f.statements(two, 0) == "exit repeat -- a\n-- b\n")
+}
+
+/** The comment of the first line of a block is the first statement of the block. */
+@Test func `a comment on the first line of a block`() throws {
+    let f = try contractFormatter()
+    func header(_ text: String) -> SourceComment {
+        SourceComment(text: " " + text, place: .header)
+    }
+    let a = Variable(name: "a")
+    let b = Variable(name: "b")
+    let chain = If(
+        condition: a, then: [header("first"), ExitRepeat()],
+        else: [If(condition: b, then: [header("second")], else: [header("third"), ExitRepeat()])],
+    )
+    #expect(f.stmt(chain, 0) == """
+    if a then -- first
+        exit repeat
+    else if b then -- second
+    else -- third
+        exit repeat
+    end if
+    """)
+    let attempt = Try(body: [header("try"), ExitRepeat()], errorBody: [header("caught")])
+    #expect(f.stmt(attempt, 0) == "try -- try\n    exit repeat\non error -- caught\nend try")
+    #expect(f.stmt(Repeat(kind: .forever, body: [header("loop")]), 0) == "repeat -- loop\nend repeat")
+    #expect(f.stmt(Tell(target: Me(), body: [header("me")]), 0) == "tell me -- me\nend tell")
+    #expect(f.stmt(Timeout(seconds: NumberLiteral(integer: 5), body: [header("wait")]), 0) == "with timeout of 5 seconds -- wait\nend timeout")
+    #expect(f.stmt(UsingTerms(body: [header("words")]), 0) == "using terms from scripting additions -- words\nend using terms from")
+    // Only the first statement of a block ends its first line.
+    #expect(f.stmt(Repeat(kind: .forever, body: [ExitRepeat(), header("late")]), 0) == "repeat\n    exit repeat\n    -- late\nend repeat")
+}
+
+/** Statements that no run reaches are comments: a comment of the source among them stays inside. */
+@Test func `a comment among statements that no run reaches`() throws {
+    let f = try contractFormatter()
+    let unreached = Unreached(body: [
+        SourceComment(kind: .block, text: " two\nlines "),
+        ExitRepeat(),
+        SourceComment(text: " why", place: .endOfLine),
+    ])
+    #expect(f.stmt(unreached, 0) == """
+    -- never reached:
+    --     (* two
+    -- lines *)
+    --     exit repeat -- why
+    """)
+}
+
+/** The comments around the declarations of a script. */
+@Test func `comments around declarations`() throws {
+    func comment(_ text: String, _ kind: CommentKind = .dashes) -> SourceComment {
+        SourceComment(kind: kind, text: " " + text)
+    }
+    var property = Property(name: "n", value: NumberLiteral(integer: 0))
+    property.comments.before = [comment("how many times")]
+    property.comments.opening = comment("none yet")
+    let handler = Handler(name: "bump", body: [ExitRepeat()])
+    handler.comments.before = [comment("adds one"), comment("and gives the count")]
+    handler.comments.opening = comment("no parameter")
+    handler.comments.closing = comment("bump", .hash)
+    let object = ScriptObject(name: "counter", properties: [property], handlers: [handler])
+    object.comments.before = [comment("a counter ", .block)]
+    object.comments.opening = comment("one for each window")
+    object.comments.inside = [comment("nothing more yet")]
+    object.comments.closing = comment("counter")
+    let script = Script(objects: [object])
+    script.properties.append(Property(name: "p", value: NumberLiteral(integer: 1)))
+    script.comments.inside = [comment("the end")]
+    let got = try contractFormatter().script(script)
+    #expect(got == """
+    (* a counter *)
+    script counter -- one for each window
+        -- how many times
+        property n : 0 -- none yet
+
+        -- adds one
+        -- and gives the count
+        on bump() -- no parameter
+            exit repeat
+        end bump # bump
+
+        -- nothing more yet
+    end script -- counter
+
+    property p : 1
+
+    -- the end
+
+    """)
+}
+
+/** A script of comments alone is printed: its comments are all it has. */
+@Test func `a script of comments alone`() throws {
+    let script = Script()
+    script.comments.inside = [SourceComment(text: " nothing here")]
+    #expect(try contractFormatter().script(script) == "-- nothing here\n")
+}

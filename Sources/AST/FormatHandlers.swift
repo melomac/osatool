@@ -4,15 +4,18 @@ import Terminology
 extension SourceFormatter {
     /**
      Prints one handler: its header, its statements, and its `end` line.
-     See `handlerHeader` for the forms of the header.
+     See `handlerHeader` for the forms of the header. A comment of the
+     source can end the first line and the last one.
      */
     func handler(_ handler: Handler, _ indent: Int) -> String {
         let prefix = self.margin(indent)
+        let opening = self.endComment(handler.comments.opening)
+        let closing = self.endComment(handler.comments.closing)
         if let (header, end) = self.colonHeader(handler) {
-            return "\(prefix)on \(header)\n" + self.statements(handler.body, indent + 1) + "\(prefix)end \(end)"
+            return "\(prefix)on \(header)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(prefix)end \(end)\(closing)"
         }
         let (name, parameters) = self.handlerHeader(handler)
-        return "\(prefix)on \(name)\(parameters)\n" + self.statements(handler.body, indent + 1) + "\(prefix)end \(name)"
+        return "\(prefix)on \(name)\(parameters)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(prefix)end \(name)\(closing)"
     }
 
     /**

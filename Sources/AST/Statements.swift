@@ -299,11 +299,64 @@ package final class UsingTerms: Stmt {
     }
 }
 
+/** A line that the tool adds to say something about the code: `-- text`. It is not a comment of the source (see `SourceComment`). */
 package final class Comment: Stmt {
     package var text: String
 
     package init(text: String = "") {
         self.text = text
+    }
+}
+
+/** How a comment of the source is written. */
+package enum CommentKind: Sendable {
+    /** `-- text`, to the end of the line. */
+    case dashes
+    /** `# text`, to the end of the line. */
+    case hash
+    /** `(* text *)`, on one line or on several. */
+    case block
+}
+
+/** Where a comment of the source is. */
+package enum CommentPlace: Sendable {
+    /** On a line of its own. */
+    case ownLine
+    /** At the end of the last line of the statement before it: `set x to 1 -- …`, `end if -- …`. */
+    case endOfLine
+    /** At the end of the first line of the block it is the first statement of: `if x then -- …`, `else -- …`. */
+    case header
+}
+
+/**
+ A comment of the source, as the file stores it.
+
+ An editable script keeps its comments, and a run-only script keeps
+ those of a script object that is defined in a handler. The compiler
+ allows a comment in two places: on lines of its own, or at the end of
+ a line. So it is a statement of the list it is in:
+
+ ```
+ -- about x                      ownLine
+ set x to 1 -- one               endOfLine, after the `set` statement
+ if x > 0 then -- positive       header, the first statement of the `then` part
+     log x
+ end if (* done *)               endOfLine, after the `if` statement
+ ```
+
+ `text` is what the file has between the marks, with nothing changed:
+ it is text of the file, and the printer makes sure that it stays a
+ comment (see `SourceComment.printed`).
+ */
+package final class SourceComment: Stmt {
+    package var kind: CommentKind
+    package var text: String
+    package var place: CommentPlace
+
+    package init(kind: CommentKind = .dashes, text: String = "", place: CommentPlace = .ownLine) {
+        self.kind = kind
+        self.text = text
+        self.place = place
     }
 }
 

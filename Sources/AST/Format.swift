@@ -70,13 +70,16 @@ package struct SourceFormatter {
         whole.terms = self.terms?.using(script.uses.compactMap(\.applicationName), scriptingAdditions: script.uses.loadScriptingAdditions)
         let notes = NameNotes()
         whole.notes = notes
-        let text = whole.members(script.members, 0).joined(separator: "\n\n") + "\n"
+        // The comments after the last line of code are a block of their own.
+        let last = self.commentLines(script.comments.inside, 0)
+        let end = last.isEmpty ? [] : [last.joined(separator: "\n")]
+        let text = (whole.members(script.members, 0) + end).joined(separator: "\n\n") + "\n"
         if notes.names.isEmpty {
             return text
         }
         whole.notes = nil
         whole.barredNames = notes.names
-        return whole.members(script.members, 0).joined(separator: "\n\n") + "\n"
+        return (whole.members(script.members, 0) + end).joined(separator: "\n\n") + "\n"
     }
 
     /**
@@ -189,6 +192,17 @@ package struct SourceFormatter {
      `use` lines and properties that follow each other are one block.
      A script object or a handler is a block of its own. The statements
      of an implicit run handler are a block too, with no `on run` line.
+
+     The comments of the source before a declaration are the first
+     lines of its block:
+
+     ```
+     -- how many times
+     property n : 0 -- none yet
+
+     -- adds one
+     on bump()
+     ```
      */
     func members(_ members: [Member], _ indent: Int) -> [String] {
         let prefix = self.margin(indent)
@@ -201,6 +215,10 @@ package struct SourceFormatter {
                 lines = []
             }
         }
+        /** Adds a block, under the comments of the source that come before it. */
+        func add(_ block: String, after comments: [SourceComment]) {
+            blocks.append((self.commentLines(comments, indent) + [block]).joined(separator: "\n"))
+        }
         for member in members {
             switch member {
             case let .use(use):
@@ -208,14 +226,15 @@ package struct SourceFormatter {
             case let .globals(declaration):
                 lines.append(prefix + self.line(declaration))
             case let .property(property):
-                lines.append(prefix + "property " + self.propertyName(property) + " : " + self.expr(property.value))
+                lines.append(contentsOf: self.commentLines(property.comments.before, indent))
+                lines.append(prefix + "property " + self.propertyName(property) + " : " + self.expr(property.value) + self.endComment(property.comments.opening))
             case let .object(object):
                 endLines()
-                blocks.append(self.scriptObject(object, indent))
+                add(self.scriptObject(object, indent), after: object.comments.before)
             case let .handler(handler):
                 endLines()
                 if !handler.isImplicit {
-                    blocks.append(self.handlerBlock(handler, indent))
+                    add(self.handlerBlock(handler, indent), after: handler.comments.before)
                 } else if !handler.body.isEmpty {
                     blocks.append(String(self.statements(handler.body, indent).dropLast()))
                 }
@@ -262,14 +281,22 @@ package struct SourceFormatter {
         return self.name(property.name)
     }
 
-    /** Prints a script object, from `script name` to `end script`. */
+    /**
+     Prints a script object, from `script name` to `end script`. A
+     comment of the source can end these two lines, and the comments
+     after its last declaration are a block before `end script`.
+     */
     func scriptObject(_ node: ScriptObject, _ indent: Int) -> String {
         let prefix = self.margin(indent)
-        let blocks = self.members(node.members, indent + 1)
+        var blocks = self.members(node.members, indent + 1)
+        let last = self.commentLines(node.comments.inside, indent + 1)
+        if !last.isEmpty {
+            blocks.append(last.joined(separator: "\n"))
+        }
         let body = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
         // A script object made in a handler can have no name.
         let header = node.name.isEmpty ? "script" : "script " + self.name(node.name)
-        return prefix + header + "\n" + body + prefix + "end script"
+        return prefix + header + self.endComment(node.comments.opening) + "\n" + body + prefix + "end script" + self.endComment(node.comments.closing)
     }
 }
 

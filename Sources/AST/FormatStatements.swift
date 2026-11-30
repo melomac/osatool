@@ -1,10 +1,39 @@
 extension SourceFormatter {
-    /** Prints statements, one after the other, each ended by a line feed. */
+    /**
+     Prints statements, one after the other, each ended by a line feed.
+
+     A comment of the source that is at the end of a line is added to
+     the last line of the statement before it:
+
+     ```
+     set x to 1 -- one
+     if x > 0 then
+         log x
+     end if -- done
+     ```
+
+     With no statement before it to take it, it is printed on a line of
+     its own. So is the comment of the first line of a block that no
+     block has taken (see `headerComment`).
+     */
     func statements(_ statements: [any Stmt], _ indent: Int) -> String {
         var out = ""
+        // True when the text ends with the last line of a statement of the code.
+        var takesComment = false
         for statement in statements {
+            if let comment = statement as? SourceComment {
+                if comment.place == .endOfLine, takesComment {
+                    out.removeLast()
+                    out += " " + comment.printed + "\n"
+                } else {
+                    out += self.margin(indent) + comment.printed + "\n"
+                }
+                takesComment = false
+                continue
+            }
             out += self.stmt(statement, indent)
             out += "\n"
+            takesComment = !(statement is Blank || statement is Comment || statement is Unreached || statement is JumpLabel)
         }
         return out
     }
@@ -33,6 +62,9 @@ extension SourceFormatter {
             self.inside(node).block(self.usingTermsHeader(node), node.body, end: "end using terms from", indent)
         case is Blank:
             ""
+        case let node as SourceComment:
+            // Alone, a comment of the source is a line of its own: see `statements`.
+            self.margin(indent) + node.printed
         case let node as Unreached:
             self.unreached(node, indent)
         default:
@@ -104,11 +136,13 @@ extension SourceFormatter {
 
     /**
      Prints a block: its first line, its statements one level deeper,
-     and its last line.
+     and its last line. A comment of the source can end the first line
+     (see `headerComment`).
      */
     func block(_ header: String, _ body: [any Stmt], end: String, _ indent: Int) -> String {
         let prefix = self.margin(indent)
-        return prefix + header + "\n" + self.statements(body, indent + 1) + prefix + end
+        let (comment, rest) = self.headerComment(body)
+        return prefix + header + comment + "\n" + self.statements(rest, indent + 1) + prefix + end
     }
 
     /** Prints a statement that is one line, without its margin. */
@@ -196,16 +230,19 @@ extension SourceFormatter {
         let prefix = self.margin(indent)
         var out = ""
         var branch = node
-        out += "\(prefix)if \(self.expr(branch.condition)) then\n"
-        out += self.statements(branch.then, indent + 1)
+        /** Adds one part: its first line, with the comment of the source that ends it, and its statements. */
+        func part(_ line: String, _ body: [any Stmt]) {
+            let (comment, rest) = self.headerComment(body)
+            out += prefix + line + comment + "\n"
+            out += self.statements(rest, indent + 1)
+        }
+        part("if \(self.expr(branch.condition)) then", branch.then)
         while branch.else.count == 1, let next = branch.else[0] as? If {
-            out += "\(prefix)else if \(self.expr(next.condition)) then\n"
-            out += self.statements(next.then, indent + 1)
+            part("else if \(self.expr(next.condition)) then", next.then)
             branch = next
         }
         if !branch.else.isEmpty {
-            out += "\(prefix)else\n"
-            out += self.statements(branch.else, indent + 1)
+            part("else", branch.else)
         }
         out += "\(prefix)end if"
         return out
@@ -274,10 +311,12 @@ extension SourceFormatter {
      */
     func tryBlock(_ node: Try, _ indent: Int) -> String {
         let prefix = self.margin(indent)
-        var out = prefix + "try\n" + self.statements(node.body, indent + 1)
+        let (comment, body) = self.headerComment(node.body)
+        var out = prefix + "try" + comment + "\n" + self.statements(body, indent + 1)
         if !node.errorBody.isEmpty || !node.errorName.isEmpty || !node.parameters.isEmpty {
-            out += prefix + self.parts(self.errorHeaderParts(node), barred: self.barring.errorHeaderParts(node)) + "\n"
-            out += self.statements(node.errorBody, indent + 1)
+            let (errorComment, errorBody) = self.headerComment(node.errorBody)
+            out += prefix + self.parts(self.errorHeaderParts(node), barred: self.barring.errorHeaderParts(node)) + errorComment + "\n"
+            out += self.statements(errorBody, indent + 1)
         }
         out += prefix + "end try"
         return out

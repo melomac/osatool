@@ -138,9 +138,44 @@ package extension [Member] {
     }
 }
 
+/**
+ The comments of the source around a declaration: a property, a
+ handler, a script object.
+
+ ```
+ -- makes a counter                       before
+ script counter -- one for each window    opening
+     property n : 0
+     -- nothing more yet                  inside
+ end script -- counter                    closing
+ ```
+
+ A property is one line: it has `before` and `opening` only. For a
+ whole script, `inside` holds the comments that come after its last
+ line of code.
+ */
+package struct Comments {
+    /** On lines of their own, before the declaration. */
+    package var before: [SourceComment] = []
+    /** At the end of the first line of the declaration. */
+    package var opening: SourceComment?
+    /** On lines of their own, after everything else inside the declaration. */
+    package var inside: [SourceComment] = []
+    /** At the end of the last line of the declaration. */
+    package var closing: SourceComment?
+
+    package init() {}
+
+    package var isEmpty: Bool {
+        self.before.isEmpty && self.opening == nil && self.inside.isEmpty && self.closing == nil
+    }
+}
+
 package final class Script: Node {
     /** The declarations of the script, in the order of the source. */
     package var members: [Member]
+    /** The comments after the last line of code of the script: see `Comments.inside`. */
+    package var comments = Comments()
 
     package var uses: [Use] {
         get { self.members.compactMap(\.use) }
@@ -237,6 +272,8 @@ package struct Property {
     package var name: String
     package var keyword: Keyword?
     package var value: any Expr?
+    /** The comments of the source before the property and at the end of its line. */
+    package var comments = Comments()
 
     package init(name: String = "", keyword: Keyword? = nil, value: any Expr? = nil) {
         self.name = name
@@ -267,6 +304,12 @@ package final class Handler: Node {
      does as known by the next one.
      */
     package var isUnstructured = false
+    /**
+     The comments of the source before the handler, and at the end of
+     its first and of its last line. Those between its statements are
+     in `body`.
+     */
+    package var comments = Comments()
 
     package init(
         name: String = "", eventCode: EventCode? = nil, parameters: [Parameter] = [],
