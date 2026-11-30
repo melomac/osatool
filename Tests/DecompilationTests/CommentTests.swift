@@ -580,6 +580,60 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     #expect(found.map(\.start) == [0, 10] && found.map(\.end) == [27, 19])
 }
 
+// MARK: - Forms
+
+/** The stored source says which statements are written in a form of their own. */
+@Test func `the forms of the statements of a handler`() {
+    let source = block(
+        record(SourceTag.ifStatement, type: 1, at: (0, 13), statement(at: (0, 1)), statement(at: (4, 9))),
+        record(SourceTag.ifStatement, at: (14, 27), statement(at: (14, 15)), statement(at: (18, 23))),
+        record(SourceTag.tell, type: 1, at: (28, 38), record(SourceTag.get, at: (32, 33), statement(at: (32, 33)))),
+        record(SourceTag.tell, at: (39, 49), statement(at: (43, 48))),
+    )
+    let found = source.handlerSource.forms
+    #expect(found.map { "\($0.form) \($0.start)-\($0.end)" } == ["oneLineIf 0-13", "oneLineTell 28-38", "get 32-33"])
+}
+
+/**
+ A form goes to the statement made between its two offsets, when that
+ statement is of the kind that the form needs. The handler is the one
+ of `placedHandler`.
+ */
+@Test func `forms are given to the statements of the code`() throws {
+    var (handler, places, block) = placedHandler()
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    decompiler.placeComments([], forms: [(.oneLineIf, 6, 23), (.get, 10, 17), (.get, 23, 27)], in: handler, &places)
+    #expect(block.isOnOneLine)
+    #expect((block.then[0] as? Expression)?.hasGet == true)
+    #expect((handler.body[2] as? Expression)?.hasGet == true)
+    // The block has two lines, an expression and the empty line that ends it: it is printed as a block.
+    #expect(try printed(handler) == """
+    set a to 1
+    if a then
+        get 1
+
+    end if
+    get 2
+
+    """)
+}
+
+/**
+ A stored source that does not go with the code: a form at offsets
+ where the code has no statement, or one of another kind. Nothing
+ changes.
+ */
+@Test func `forms that match no statement change nothing`() throws {
+    var (handler, places, block) = placedHandler()
+    let before = try printed(handler)
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    decompiler.placeComments([], forms: [
+        (.oneLineTell, 6, 23), (.get, 6, 23), (.oneLineIf, 0, 5), (.get, 0, 5), (.oneLineIf, 60000, 60001), (.oneLineIf, 23, 22),
+    ], in: handler, &places)
+    #expect(!block.isOnOneLine)
+    #expect(try printed(handler) == before)
+}
+
 // MARK: - Declarations
 
 /** The comments around the declarations of a script: each one is found by its kind and its name. */
@@ -620,6 +674,7 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     #expect(handler.comments.before.map { $0.comment?.printed } == [nil, "(* on a line that is no declaration *)", "-- about f"])
     #expect(handler.comments.closing?.printed == "-- after f")
     #expect(handler.body == body)
+    #expect(!handler.startsWithTo && comments.hasStatements)
     // A declaration gives its comments once, and only under its own kind.
     #expect(comments.take(SourceTag.handler, DeclarationName(name("f"))) == nil)
     #expect(comments.take(SourceTag.property, DeclarationName(word: "s")) == nil)
@@ -629,6 +684,18 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     #expect(described(comments.beforeStatements) == ["ownLine 0-0 -- before the statement", "empty 0-0"])
     // What no declaration took is not lost.
     #expect(comments.rest.map { $0.comment?.printed } == ["-- about a handler that the script does not have", "-- the end", nil])
+}
+
+/** A handler that the source starts with `to` has the type 256, and a script with no statement of its own says so. */
+@Test func `the word that starts a handler`() {
+    let source = block(
+        record(SourceTag.handler, type: 256, record(73, .bytes(Array("polish".utf8))), .null),
+        record(SourceTag.handler, record(73, .bytes(Array("rub".utf8))), .null),
+    )
+    let comments = DeclarationComments(source)
+    #expect(comments.take(SourceTag.handler, DeclarationName(word: "polish"))?.startsWithTo == true)
+    #expect(comments.take(SourceTag.handler, DeclarationName(word: "rub"))?.startsWithTo == false)
+    #expect(!comments.hasStatements)
 }
 
 /** A handler is found by its event too, and a property by the code of its name. */

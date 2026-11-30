@@ -25,6 +25,7 @@ import Model
  script (104)    [3] its name                                 [4] its declarations
  property (106)  [3] its name
  using terms from (119)      only its two offsets are read
+ if (90), tell (79), get (101)     its type and its two offsets: see `SourceForm`
  ```
 
  The type of a line record says what it adds to what it holds:
@@ -63,6 +64,33 @@ enum SourceTag {
     static let block: UInt8 = 107
     static let line: UInt8 = 108
     static let usingTerms: UInt8 = 119
+    static let ifStatement: UInt8 = 90
+    static let tell: UInt8 = 79
+    static let get: UInt8 = 101
+}
+
+/**
+ A way to write a statement that compiles to the same code as another
+ one. The code does not tell them apart, and the stored source does:
+
+ ```
+ if x then y           the record of the `if` has the type 1         if x then
+                                                                         y
+                                                                     end if
+ tell x to y           the record of the `tell` has the type 1       tell x … end tell
+ get x                 a record of its own around the expression     x
+ to f() … end f        the record of the handler has the type 256    on f() … end f
+ ```
+
+ The compiler was asked for each one: the two forms compile to the
+ same file, whatever the statement is. So a form is only another
+ spelling. It is used where the code has the statement that the form
+ needs, and left where it has another one.
+ */
+enum SourceForm {
+    case oneLineIf
+    case oneLineTell
+    case get
 }
 
 extension Statement {
@@ -194,6 +222,8 @@ struct HandlerSource {
      ends (see `State.endUsingTerms`). The code says only the first.
      */
     var usingTerms: [(start: Int, end: Int)] = []
+    /** The statements that are written in a form of their own, each with the two offsets of its code: see `SourceForm`. */
+    var forms: [(form: SourceForm, start: Int, end: Int)] = []
 
     /** How many comments there are, without the empty lines. */
     var commentCount: Int {
@@ -239,9 +269,19 @@ extension Value {
                     continue
                 }
                 guard record.isLine else {
-                    // Outside the handlers such a block has no code, and its offsets are both 0.
-                    if record.tag == SourceTag.usingTerms, record.start < record.end {
-                        result.usingTerms.append((Int(record.start), Int(record.end)))
+                    let (start, end) = (Int(record.start), Int(record.end))
+                    switch record.tag {
+                    case SourceTag.usingTerms where start < end:
+                        // Outside the handlers such a block has no code, and its offsets are both 0.
+                        result.usingTerms.append((start, end))
+                    case SourceTag.ifStatement where record.typeInfo & 0xff == 1:
+                        result.forms.append((.oneLineIf, start, end))
+                    case SourceTag.tell where record.typeInfo & 0xff == 1:
+                        result.forms.append((.oneLineTell, start, end))
+                    case SourceTag.get:
+                        result.forms.append((.get, start, end))
+                    default:
+                        break
                     }
                     for child in record.children.reversed() where child.hasChildren {
                         waiting.append(.visit(child))
@@ -353,6 +393,8 @@ final class DeclarationComments {
         var comments = Comments()
         /** What the record of a handler or of a script object holds for its content. */
         var body = Value.null
+        /** True for a handler that the source starts with `to`: see `SourceForm`. */
+        var startsWithTo = false
     }
 
     /** The comment at the end of the first line of the script object. */
@@ -361,6 +403,11 @@ final class DeclarationComments {
     var beforeStatements: [PlacedLine] = []
     /** The function of that run handler, when it was given these comments: see `Decompiler.declarationComments`. */
     var run: ObjectIdentifier?
+    /**
+     True when the source has statements among its declarations: the
+     run handler is written as these statements, with no `on run` line.
+     */
+    var hasStatements = false
     private var notes: [Note?] = []
     /** For each kind and name, the notes that no declaration has taken yet, in order. */
     private var waiting: [Key: [Int]] = [:]
@@ -422,6 +469,7 @@ final class DeclarationComments {
                     name = header.children[3]
                 }
                 var note = Note(body: declaration.children[4])
+                note.startsWithTo = declaration.tag == SourceTag.handler && declaration.typeInfo & 0x100 != 0
                 note.comments.before = pending
                 note.comments.closing = ending
                 pending = []
@@ -440,6 +488,7 @@ final class DeclarationComments {
                     self.beforeStatements += lines.map { PlacedLine(comment: $0.comment, start: start, end: start) }
                     pending = []
                     afterStatement = true
+                    self.hasStatements = true
                 } else if let ending {
                     pending.append(.comment(ending))
                 }
@@ -649,12 +698,17 @@ extension Decompiler {
      no statements yet, and the comment of its first line is put right
      after it.
 
+     The statements that the source writes in a form of their own
+     (`SourceForm`) are found the same way, and noted.
+
      - `handler`: the handler, with its statements as the code gave them.
      - `places`: where these statements are in the code. Each line that
        is added is noted there too, at its first offset.
      */
-    func placeComments(_ comments: [PlacedLine], in handler: Handler, _ places: inout CodePlaces) {
-        guard !comments.isEmpty else {
+    func placeComments(
+        _ comments: [PlacedLine], forms: [(form: SourceForm, start: Int, end: Int)] = [], in handler: Handler, _ places: inout CodePlaces,
+    ) {
+        guard !comments.isEmpty || !forms.isEmpty else {
             return
         }
         /** Builds the list of some statements, with the lists of the blocks among them. */
@@ -675,6 +729,23 @@ extension Decompiler {
             return made
         }
         let root = list(handler.body, nil, -1, .max)
+        // A form goes to the statement made between its two offsets, when it is of the kind that the form needs.
+        for form in forms {
+            let target = root.holding(form.start)
+            let rank = target.firstMade(from: form.start)
+            guard
+                rank < target.made.count,
+                target.made[rank].offset <= form.end
+            else {
+                continue
+            }
+            let statement = target.statements[target.made[rank].index]
+            switch form.form {
+            case .oneLineIf: (statement as? If)?.isOnOneLine = true
+            case .oneLineTell: (statement as? Tell)?.isOnOneLine = true
+            case .get: (statement as? Expression)?.hasGet = true
+            }
+        }
         for (order, placed) in comments.enumerated() {
             let target = root.holding(placed.start)
             let rank = target.firstMade(from: placed.start)

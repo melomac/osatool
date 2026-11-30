@@ -44,7 +44,10 @@ public struct DecompileOptions: Sendable {
      a comment, and `commentCount` tells how many there are.
 
      The file also keeps where a `using terms from` block ends in a
-     handler, which the code does not say: the block ends there.
+     handler, which the code does not say: the block ends there. And it
+     keeps the form of a statement, where two forms are the same code:
+     `if x then y` on one line, `tell x to y`, `get x`, `to` in place of
+     `on`, a run handler with or without its `on run` line.
 
      Without all this, the source is made from the code alone, as the
      one of a run-only script is.

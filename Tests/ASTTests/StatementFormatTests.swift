@@ -232,3 +232,61 @@ import Testing
     end tell
     """)
 }
+
+/**
+ A statement that the source has on one line is printed on one line,
+ when its block is one statement and nothing else. The compiler takes
+ any one statement there, also a block.
+ */
+@Test func `if and tell on one line`() throws {
+    let f = try contractFormatter()
+    let a = Variable(name: "a")
+    func oneLine(_ then: [any Stmt], else other: [any Stmt] = []) -> String {
+        let node = If(condition: a, then: then, else: other)
+        node.isOnOneLine = true
+        return f.stmt(node, 1)
+    }
+    #expect(oneLine([ExitRepeat()]) == "    if a then exit repeat")
+    #expect(oneLine([Repeat(kind: .forever, body: [ExitRepeat()])]) == "    if a then repeat\n        exit repeat\n    end repeat")
+    // The source does not have it on one line.
+    #expect(f.stmt(If(condition: a, then: [ExitRepeat()]), 1) == "    if a then\n        exit repeat\n    end if")
+    // What cannot be on one line is printed as a block.
+    #expect(oneLine([]) == "    if a then\n    end if")
+    #expect(oneLine([ExitRepeat(), ExitRepeat()]) == "    if a then\n        exit repeat\n        exit repeat\n    end if")
+    #expect(oneLine([ExitRepeat()], else: [ExitRepeat()]) == "    if a then\n        exit repeat\n    else\n        exit repeat\n    end if")
+    #expect(oneLine([SourceComment(text: " why")]) == "    if a then\n        -- why\n    end if")
+    #expect(oneLine([Blank()]) == "    if a then\n\n    end if")
+    #expect(oneLine([SourceComment(text: " first", place: .header), ExitRepeat()]) == "    if a then -- first\n        exit repeat\n    end if")
+
+    let tell = Tell(target: Variable(name: "x"), body: [ExitRepeat()])
+    tell.isOnOneLine = true
+    #expect(f.stmt(tell, 0) == "tell x to exit repeat")
+    // One inside the other, and the comment that ends the line.
+    let inner = If(condition: a, then: [ExitRepeat()])
+    inner.isOnOneLine = true
+    tell.body = [inner]
+    #expect(f.statements([tell, SourceComment(text: " both", place: .endOfLine)], 0) == "tell x to if a then exit repeat -- both\n")
+    tell.body = [ExitRepeat(), ExitRepeat()]
+    #expect(f.stmt(tell, 0) == "tell x\n    exit repeat\n    exit repeat\nend tell")
+}
+
+/** Inside `tell application "X" to …`, the words of X are known, as in the block. */
+@Test func `the words of a tell on one line`() throws {
+    let f = try contractFormatter()
+    let reveal = try Expression(value: CommandCall(code: EventCode(parsing: "miscmvis"), arguments: [DirectArgument(value: Variable(name: "x"))]))
+    let tell = Tell(target: Application(name: "Finder"), body: [reveal])
+    tell.isOnOneLine = true
+    #expect(f.stmt(tell, 0) == "tell application \"Finder\" to reveal x")
+}
+
+/** `get x` as a statement: the source has the word, and the code does not. */
+@Test func `get before a statement`() throws {
+    let f = try contractFormatter()
+    let x = Expression(value: Variable(name: "x"))
+    #expect(f.stmt(x, 0) == "x")
+    x.hasGet = true
+    #expect(f.stmt(x, 0) == "get x")
+    let sum = Expression(value: Binary(op: .add, left: NumberLiteral(integer: 1), right: Variable(name: "a")))
+    sum.hasGet = true
+    #expect(f.stmt(sum, 0) == "get 1 + a")
+}

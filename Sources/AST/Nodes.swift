@@ -336,6 +336,12 @@ package final class Handler: Node {
      in `body`.
      */
     package var comments = Comments()
+    /**
+     True when the source starts the handler with `to`, not `on`:
+     `to polish(x)`. It is the same code, so only the stored source of
+     the script says it.
+     */
+    package var startsWithTo = false
 
     package init(
         name: String = "", eventCode: EventCode? = nil, parameters: [Parameter] = [],

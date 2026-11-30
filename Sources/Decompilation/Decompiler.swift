@@ -14,8 +14,9 @@ package struct RebuildOptions {
     package var terms: Registry?
     /**
      When true, the comments and the empty lines that the file keeps are
-     put in the syntax tree, and a `using terms from` block ends where
-     the file says: see `SourceTag`.
+     put in the syntax tree, a `using terms from` block ends where the
+     file says, and a statement has the form that the file says: see
+     `SourceTag`, `SourceForm`.
      */
     package var comments: Bool
 
@@ -84,14 +85,9 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
                 let handler = try decompiler.function(function, [rootScope], isTopLevel: true)
                 decompiler.give(note, to: handler, in: function.offset)
                 decompiler.nameAfterEntry(handler, entry, function)
-                // The statements at the top level of a script are its run
-                // handler, and the compiler puts it after everything else.
-                // A run handler found there is printed that way. One that
-                // defines a script object by a statement is not: at the top
-                // level of a script, `script s` … `end script` is an object
-                // of the script itself, which no statement makes.
-                let definesObject = handler.body.contains { ($0 as? Expression)?.value is ScriptObject }
-                if handler.isRunHandler, handler.parameters.isEmpty, entry.offset == table.entries.last?.offset, !definesObject {
+                // The statements at the top level of a script are its run handler: it is printed
+                // that way, but when the source of the script is kept and writes `on run`.
+                if decompiler.canBeStatements(handler, at: entry, of: table), note == nil {
                     handler.isImplicit = true
                 }
                 output.members.append(.handler(handler))
@@ -432,6 +428,28 @@ final class Decompiler {
     }
 
     /**
+     True for a run handler that can be printed as statements among
+     the declarations of its script, with no `on run` line.
+
+     The two ways to write it compile to the same code when the handler
+     is the last declaration: the compiler puts the statements of a
+     script after everything else. The compiler was asked, for a script
+     and for a script object. A run handler with parameters has its
+     line. So has one that defines a script object by a statement:
+     among declarations, `script s` … `end script` is an object of the
+     script itself, which no statement makes.
+
+     Nothing in the code says which way the source has. The statements
+     of the script itself are printed as statements, and those of a
+     script object in `on run` … `end run`. The stored source of an
+     editable script says what was written (`DeclarationComments`).
+     */
+    func canBeStatements(_ handler: Handler, at entry: Entry, of table: ScriptTable) -> Bool {
+        let definesObject = handler.body.contains { ($0 as? Expression)?.value is ScriptObject }
+        return handler.isRunHandler && handler.parameters.isEmpty && entry.offset == table.entries.last?.offset && !definesObject
+    }
+
+    /**
      Reads the comments around the declarations of a script, or of a
      script object, from its stored source.
 
@@ -476,13 +494,14 @@ final class Decompiler {
         return note
     }
 
-    /** Gives a handler the comments before it and at the end of its last line. */
+    /** Gives a handler the comments before it and at the end of its last line, and the word that starts it. */
     func give(_ note: DeclarationComments.Note?, to handler: Handler, in slot: Int) {
         guard let note else {
             return
         }
         handler.comments.before = note.comments.before
         handler.comments.closing = note.comments.closing
+        handler.startsWithTo = note.startsWithTo
         self.keep(note.comments, in: slot)
     }
 
@@ -562,6 +581,11 @@ final class Decompiler {
                     let handler = try self.function(function, scopes)
                     self.give(note, to: handler, in: function.offset)
                     self.nameAfterEntry(handler, entry, function)
+                    // In a script object the run handler is printed as `on run` … `end run`, but when
+                    // the source of the object is kept and writes it as statements.
+                    if self.canBeStatements(handler, at: entry, of: table), note == nil, comments.hasStatements {
+                        handler.isImplicit = true
+                    }
                     object.members.append(.handler(handler))
                     object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
                 } catch {
@@ -960,7 +984,7 @@ final class Decompiler {
         for comment in stored.placed.compactMap(\.comment) {
             self.keep(comment, in: function.offset)
         }
-        self.placeComments(stored.placed, in: handler, &places)
+        self.placeComments(stored.placed, forms: stored.forms, in: handler, &places)
     }
 
     /**

@@ -17,6 +17,8 @@ import TestSupport
  positions.expected.applescript    what the tool prints
  ```
 
+ `forms` has each statement that can be written in two ways.
+
  An editable script keeps every comment. `run_only_script_object` is
  compiled run-only: such a script keeps the comments of a script
  object that is defined in a handler, and no other. In its source, a
@@ -31,16 +33,9 @@ private let commentFixtures: [String] = ((try? TestData.names(in: "comments", su
 
 /** How many comments each script has in its source, and how many of them its compiled form keeps. */
 private let commentCounts = [
-    "declarations": 21, "empty_lines": 4, "kinds": 12, "positions": 33, "run_only_script_object": 9, "script_object_statements": 8,
-    "run_only_using_terms": 0, "using_terms": 4,
+    "declarations": 21, "empty_lines": 4, "forms": 2, "kinds": 12, "positions": 33, "run_only_script_object": 9,
+    "run_only_using_terms": 0, "script_object_statements": 8, "using_terms": 4,
 ]
-
-/**
- The scripts whose source has statements in a script object, outside
- any handler. The tool prints them in `on run` … `end run`, one level
- deeper: it is the same code.
- */
-private let printedInRunHandler: Set<String> = ["script_object_statements"]
 
 /** The source of a fixture as its compiled form keeps it: without the comments marked as lost. */
 private func keptSource(_ name: String) throws -> String {
@@ -69,15 +64,7 @@ func `a script with comments decompiles to its expected source`(name: String) th
 @Test(arguments: commentFixtures)
 func `every comment and every empty line comes back`(name: String) throws {
     let printed = try TestData.text("comments/\(name).expected.applescript")
-    guard printedInRunHandler.contains(name) else {
-        #expect(try printed == keptSource(name).replacingOccurrences(of: "\t", with: "    "))
-        return
-    }
-    // The same lines, but for the two lines of the run handler and the margin of what is inside it.
-    func words(_ text: String) -> [String] {
-        lines(text).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0 != "on run" && $0 != "end run" }
-    }
-    #expect(try words(printed) == words(keptSource(name)))
+    #expect(try printed == keptSource(name).replacingOccurrences(of: "\t", with: "    "))
 }
 
 /** Without the comments, the script is printed as its run-only form is: from its code alone. */
@@ -137,6 +124,52 @@ func `a script is printed without its comments when asked`(name: String) throws 
     """))
     // Every block is still closed, at the end of the handler.
     #expect(alone.components(separatedBy: "end using terms from").count == kept.components(separatedBy: "end using terms from").count)
+}
+
+/**
+ A statement can be written in two ways that compile to the same code:
+ `if x then y` on one line or as a block, `tell x to y`, `get x` or
+ `x`, `to f()` or `on f()`, a run handler with its `on run` line or as
+ the statements of the script. With the stored source the tool prints
+ what the author wrote. Without it, it prints one form for each.
+ */
+@Test func `a statement is printed in the form of the source`() throws {
+    let script = try TestData.bytes("comments/forms.scpt")
+    let kept = try decompile(script, options: DecompileOptions(strict: true)).source
+    #expect(try kept == TestData.text("comments/forms.applescript").replacingOccurrences(of: "\t", with: "    "))
+    let alone = try decompile(script, options: DecompileOptions(strict: true, comments: false)).source
+    #expect(alone.hasPrefix("""
+    on forms(a, x)
+        if a then
+            log 1
+        end if
+        if a then
+            log 2
+        end if
+        tell x
+            log 3
+        end tell
+
+    """))
+    #expect(alone.contains("\n    x\n    item 1 of x\n    x\n"))
+    #expect(!alone.contains("get ") && !alone.contains("to forms") && !alone.contains(" to log") && !alone.contains("then log"))
+    // The run handler is the last declaration: from the code alone, it is the statements of the script.
+    #expect(alone.hasSuffix("\nend helper\n\nforms(true, me)\n"))
+    #expect(kept.hasSuffix("\nend helper\n\nto run\n    forms(true, me)\nend run\n"))
+}
+
+/**
+ The statements of a script object are printed in `on run` … `end run`
+ from the code alone, and as the statements that the source has when
+ the stored source is there.
+ */
+@Test func `the statements of a script object are printed as the source has them`() throws {
+    let script = try TestData.bytes("comments/script_object_statements.scpt")
+    let kept = try decompile(script, options: DecompileOptions(strict: true)).source
+    #expect(kept.contains("\n    property total : 0\n\n    -- before a statement of the object\n    set total to total + 1\n"))
+    #expect(!kept.contains("on run"))
+    let alone = try decompile(script, options: DecompileOptions(strict: true, comments: false)).source
+    #expect(alone.contains("\n    property total : 0\n\n    on run\n        set total to total + 1\n"))
 }
 
 /** The files of `testdata/comments` go by three: `Scripts/update-comments.sh` was run. */

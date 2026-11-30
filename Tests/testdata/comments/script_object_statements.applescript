@@ -1,6 +1,7 @@
 -- before the object
 script worker -- on the script line
 	property total : 0
+
 	-- before a statement of the object
 	set total to total + 1
 	-- between two statements of the object

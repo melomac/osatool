@@ -319,3 +319,30 @@ import Testing
         try contractFormatter().script(script)
     }
 }
+
+/** A handler that the source starts with `to`. */
+@Test func `a handler that starts with to`() throws {
+    let handler = Handler(name: "polish", parameters: [Parameter(name: "x")], body: [ExitRepeat()])
+    handler.startsWithTo = true
+    handler.comments.opening = SourceComment(text: " with a cloth")
+    #expect(try contractFormatter().handler(handler, 0) == "to polish(x) -- with a cloth\n    exit repeat\nend polish")
+}
+
+/**
+ The statements of a script object, written with no `on run` line: they
+ are a block among its declarations, and the comments after them
+ follow them.
+ */
+@Test func `the statements of a script object`() throws {
+    let run = Handler(name: "run", body: [ExitRepeat()], isRunHandler: true, isImplicit: true)
+    let object = ScriptObject(name: "s", properties: [Property(name: "p", value: NumberLiteral(integer: 1))], handlers: [run])
+    object.comments.inside = [.comment(SourceComment(text: " the end"))]
+    #expect(try contractFormatter().scriptObject(object, 0) == """
+    script s
+        property p : 1
+
+        exit repeat
+        -- the end
+    end script
+    """)
+}

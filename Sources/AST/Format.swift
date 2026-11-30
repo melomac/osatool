@@ -70,31 +70,32 @@ package struct SourceFormatter {
         whole.terms = self.terms?.using(script.uses.compactMap(\.applicationName), scriptingAdditions: script.uses.loadScriptingAdditions)
         let notes = NameNotes()
         whole.notes = notes
-        let text = whole.blocks(of: script).joined(separator: "\n\n") + "\n"
+        let text = whole.blocks(script.members, then: script.comments.inside, 0).joined(separator: "\n\n") + "\n"
         if notes.names.isEmpty {
             return text
         }
         whole.notes = nil
         whole.barredNames = notes.names
-        return whole.blocks(of: script).joined(separator: "\n\n") + "\n"
+        return whole.blocks(script.members, then: script.comments.inside, 0).joined(separator: "\n\n") + "\n"
     }
 
     /**
-     The blocks of a whole script: those of its members, then the
-     comments of the source that come after its last line of code.
+     The blocks of a script, or of a script object: those of its
+     members, then the comments of the source that come after its last
+     line of code.
 
      These comments follow the statements of the script with no empty
      line, when the statements are what is printed last and the source
      has no empty line there. If not, they are a block of their own.
      */
-    func blocks(of script: Script) -> [String] {
-        var blocks = self.members(script.members, 0)
-        let comments = self.lastSourceLines(script.comments.inside, 0).joined(separator: "\n")
+    func blocks(_ members: [Member], then last: [SourceLine], _ indent: Int) -> [String] {
+        var blocks = self.members(members, indent)
+        let comments = self.lastSourceLines(last, indent).joined(separator: "\n")
         if comments.isEmpty {
             return blocks
         }
-        let isApart = script.comments.inside.first?.comment == nil
-        if let last = script.members.last?.handler, last.isImplicit, !last.body.isEmpty, !blocks.isEmpty, !isApart {
+        let isApart = last.first?.comment == nil
+        if let handler = members.last?.handler, handler.isImplicit, !handler.body.isEmpty, !blocks.isEmpty, !isApart {
             blocks[blocks.count - 1] += "\n" + comments
         } else {
             blocks.append(comments)
@@ -318,11 +319,7 @@ package struct SourceFormatter {
      */
     func scriptObject(_ node: ScriptObject, _ indent: Int) -> String {
         let prefix = self.margin(indent)
-        var blocks = self.members(node.members, indent + 1)
-        let last = self.lastSourceLines(node.comments.inside, indent + 1)
-        if !last.isEmpty {
-            blocks.append(last.joined(separator: "\n"))
-        }
+        let blocks = self.blocks(node.members, then: node.comments.inside, indent + 1)
         let body = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
         // A script object made in a handler can have no name.
         let header = node.name.isEmpty ? "script" : "script " + self.name(node.name)

@@ -5,17 +5,19 @@ extension SourceFormatter {
     /**
      Prints one handler: its header, its statements, and its `end` line.
      See `handlerHeader` for the forms of the header. A comment of the
-     source can end the first line and the last one.
+     source can end the first line and the last one, and the first line
+     starts with `to` when the source has that word.
      */
     func handler(_ handler: Handler, _ indent: Int) -> String {
-        let prefix = self.margin(indent)
+        let prefix = self.margin(indent) + (handler.startsWithTo ? "to" : "on")
+        let last = self.margin(indent) + "end"
         let opening = self.endComment(handler.comments.opening)
         let closing = self.endComment(handler.comments.closing)
         if let (header, end) = self.colonHeader(handler) {
-            return "\(prefix)on \(header)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(prefix)end \(end)\(closing)"
+            return "\(prefix) \(header)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(last) \(end)\(closing)"
         }
         let (name, parameters) = self.handlerHeader(handler)
-        return "\(prefix)on \(name)\(parameters)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(prefix)end \(name)\(closing)"
+        return "\(prefix) \(name)\(parameters)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(last) \(name)\(closing)"
     }
 
     /**

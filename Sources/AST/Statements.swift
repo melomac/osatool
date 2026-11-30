@@ -25,6 +25,12 @@ package final class Copy: Stmt {
 /** An expression used as a statement, for example a command call. */
 package final class Expression: Stmt {
     package var value: any Expr?
+    /**
+     True when the source has `get` before the expression: `get x`. As
+     a statement it is the same code as `x`, so only the stored source
+     of the script says it (see `SourceComment`).
+     */
+    package var hasGet = false
 
     package init(value: any Expr? = nil) {
         self.value = value
@@ -65,6 +71,13 @@ package final class If: Stmt {
     package var condition: any Expr?
     package var then: [any Stmt]
     package var `else`: [any Stmt]
+    /**
+     True when the source has the statement on one line: `if x then y`.
+     It is the same code as the block, so only the stored source of the
+     script says it. The printer writes it that way when the block is
+     one statement and nothing else (see `SourceFormatter.oneLine`).
+     */
+    package var isOnOneLine = false
 
     package init(condition: any Expr? = nil, then: [any Stmt] = [], else: [any Stmt] = []) {
         self.condition = condition
@@ -191,6 +204,8 @@ package final class Try: Stmt {
 package final class Tell: Stmt {
     package var target: any Expr?
     package var body: [any Stmt]
+    /** True when the source has the statement on one line: `tell x to y`. See `If.isOnOneLine`. */
+    package var isOnOneLine = false
 
     package init(target: any Expr? = nil, body: [any Stmt] = []) {
         self.target = target

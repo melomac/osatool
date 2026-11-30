@@ -45,13 +45,13 @@ extension SourceFormatter {
     func stmt(_ statement: any Stmt, _ indent: Int) -> String {
         switch statement {
         case let node as If:
-            self.ifBlock(node, indent)
+            self.oneLine(node, indent) ?? self.ifBlock(node, indent)
         case let node as Repeat:
             self.inside(node).block(self.repeatHeader(node), node.body, end: "end repeat", indent)
         case let node as Try:
             self.tryBlock(node, indent)
         case let node as Tell:
-            self.inside(node).block("tell " + self.expr(node.target, .or), node.body, end: "end tell", indent)
+            self.oneLine(node, indent) ?? self.inside(node).block("tell " + self.expr(node.target, .or), node.body, end: "end tell", indent)
         case let node as Considering:
             self.consideringBlock(node, indent)
         case let node as Timeout:
@@ -146,6 +146,65 @@ extension SourceFormatter {
     }
 
     /**
+     Returns the one statement that a block has, when it can follow the
+     first line of the block on the same line: `if x then y`, `tell x to
+     y`. `nil` for a block of no statement, or of more than one line: a
+     comment and an empty line are lines too.
+
+     The compiler takes any one statement there, also a block, which
+     then ends on its own last line:
+
+     ```
+     if a then repeat 2 times
+         log 1
+     end repeat
+     ```
+     */
+    func oneStatement(_ body: [any Stmt]) -> (any Stmt)? {
+        guard
+            body.count == 1,
+            let statement = body.first
+        else {
+            return nil
+        }
+        switch statement {
+        case is SourceComment, is Comment, is Blank, is Unreached, is JumpLabel, is JumpTo, is UsingTerms, is Declaration:
+            return nil
+        default:
+            return (statement as? Expression)?.value is ScriptObject ? nil : statement
+        }
+    }
+
+    /**
+     Prints an `if` statement on one line, when the source has it so
+     and the block is one statement with no `else` part. `nil` when it
+     is printed as a block.
+     */
+    func oneLine(_ node: If, _ indent: Int) -> String? {
+        guard
+            node.isOnOneLine,
+            node.else.isEmpty,
+            let statement = self.oneStatement(node.then)
+        else {
+            return nil
+        }
+        let prefix = self.margin(indent)
+        return prefix + "if " + self.expr(node.condition) + " then " + self.stmt(statement, indent).dropFirst(prefix.count)
+    }
+
+    /** Prints a `tell` statement on one line, when the source has it so and the block is one statement: see `oneLine`. */
+    func oneLine(_ node: Tell, _ indent: Int) -> String? {
+        guard
+            node.isOnOneLine,
+            let statement = self.oneStatement(node.body)
+        else {
+            return nil
+        }
+        let prefix = self.margin(indent)
+        return prefix + "tell " + self.expr(node.target, .or) + " to " + self.inside(node).stmt(statement, indent).dropFirst(prefix.count)
+    }
+
+    /**
      Prints a block: its first line, its statements one level deeper,
      and its last line. A comment of the source can end the first line
      (see `headerComment`).
@@ -164,7 +223,7 @@ extension SourceFormatter {
         case let node as Copy:
             "copy " + self.expr(node.source, .or) + " to " + self.expr(node.target)
         case let node as Expression:
-            self.expr(node.value, .statement)
+            (node.hasGet ? "get " : "") + self.expr(node.value, .statement)
         case let node as ErrorStmt:
             self.parts(
                 ["error"] + self.commandArguments(node.arguments, rawOnly: false, words: errorLabels),
