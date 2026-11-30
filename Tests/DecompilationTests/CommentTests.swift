@@ -34,9 +34,11 @@ private func statement(at range: (UInt16, UInt16), _ children: Value...) -> Valu
     .statement(Statement(tag: 73, start: range.0, end: range.1, children: [.null, .null, .null] + children))
 }
 
-/** Each comment as one line of text: its place, its offsets, how it is printed. */
-private func described(_ comments: [PlacedComment]) -> [String] {
-    comments.map { "\($0.comment.place) \($0.start)-\($0.end) \($0.comment.printed)" }
+/** Each comment as one line of text: its place, its offsets, how it is printed. An empty line has its offsets only. */
+private func described(_ lines: [PlacedLine]) -> [String] {
+    lines.map { line in
+        line.comment.map { "\($0.place) \(line.start)-\(line.end) \($0.printed)" } ?? "empty \(line.start)-\(line.end)"
+    }
 }
 
 // MARK: - Reading
@@ -169,8 +171,13 @@ private func placedHandler() -> (handler: Handler, places: CodePlaces, block: If
 }
 
 /** A comment made by hand, at its offsets. */
-private func placed(_ text: String, _ place: CommentPlace, _ start: Int, _ end: Int? = nil) -> PlacedComment {
-    PlacedComment(comment: SourceComment(text: " " + text, place: place), start: start, end: end ?? start)
+private func placed(_ text: String, _ place: CommentPlace, _ start: Int, _ end: Int? = nil) -> PlacedLine {
+    PlacedLine(comment: SourceComment(text: " " + text, place: place), start: start, end: end ?? start)
+}
+
+/** An empty line made by hand, at the offset of the code that follows it. */
+private func emptyLine(_ start: Int) -> PlacedLine {
+    PlacedLine(comment: nil, start: start, end: start)
 }
 
 /** The statements of the handler as text, with the default words. */
@@ -210,6 +217,48 @@ private func printed(_ handler: Handler) throws -> String {
     -- after everything
 
     """)
+}
+
+/** An empty line of the source goes where a comment on a line of its own would, and as many as there are. */
+@Test func `empty lines are placed by their offsets`() throws {
+    let (handler, places, _) = placedHandler()
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    decompiler.placeComments([emptyLine(0), emptyLine(6), emptyLine(6), emptyLine(12), emptyLine(24), emptyLine(28)], in: handler, places)
+    #expect(try printed(handler) == """
+
+    set a to 1
+
+
+    if a then
+
+        1
+
+    end if
+
+    2
+
+
+    """)
+}
+
+/**
+ The empty line that ends a block is in the code, and the source has
+ it too, or a comment there. What the source has is printed once.
+ */
+@Test func `the lines of the source that end a block`() throws {
+    func then(_ lines: [PlacedLine]) throws -> String {
+        let (handler, places, block) = placedHandler()
+        Decompiler(script: CompiledScript(), options: RebuildOptions()).placeComments(lines, in: handler, places)
+        // The empty line of the code is kept when the source ends with one.
+        #expect(block.then.count { ($0 as? Blank)?.hasCode == true } == (lines.last?.comment == nil ? 1 : 0))
+        return try SourceFormatter(terms: .default()).statements(block.then, 0)
+    }
+    let comment = placed("last", .ownLine, 18)
+    #expect(try then([emptyLine(18)]) == "1\n\n")
+    #expect(try then([emptyLine(18), emptyLine(18)]) == "1\n\n\n")
+    #expect(try then([comment]) == "1\n-- last\n")
+    #expect(try then([comment, emptyLine(18)]) == "1\n-- last\n\n")
+    #expect(try then([emptyLine(18), comment]) == "1\n\n-- last\n")
 }
 
 /** Without a comment there, the empty last line of a block stays. */
@@ -298,27 +347,32 @@ private func printed(_ handler: Handler) throws -> String {
         record(SourceTag.scriptObject, name("s"), .null),
         line(type: 1, " about a handler that the script does not have"),
         record(SourceTag.handler, record(73, name("gone")), .null),
+        line(type: 2),
         line(type: 1, " before the statement"),
+        line(type: 2),
         run,
         line(type: 1, " the end"),
+        line(type: 2),
     )
     let comments = DeclarationComments(source, runItems: runItems)
     let property = try #require(comments.take(SourceTag.property, DeclarationName(word: "p")))
-    #expect(property.comments.before.map(\.printed) == ["-- about p"])
+    #expect(property.comments.before.map { $0.comment?.printed } == ["-- about p"])
     #expect(property.comments.closing?.printed == "# one")
     // The comment of a line that is no declaration goes with the declaration that follows.
     let handler = try #require(comments.take(SourceTag.handler, DeclarationName(name("f"))))
-    #expect(handler.comments.before.map(\.printed) == ["(* on a line that is no declaration *)", "-- about f"])
+    // The empty line after `p` is kept: it sets the two declarations apart.
+    #expect(handler.comments.before.map { $0.comment?.printed } == [nil, "(* on a line that is no declaration *)", "-- about f"])
     #expect(handler.comments.closing?.printed == "-- after f")
     #expect(handler.body == body)
     // A declaration gives its comments once, and only under its own kind.
     #expect(comments.take(SourceTag.handler, DeclarationName(name("f"))) == nil)
     #expect(comments.take(SourceTag.property, DeclarationName(word: "s")) == nil)
     #expect(comments.take(SourceTag.scriptObject, DeclarationName(word: "s"))?.comments.isEmpty == true)
-    // The comment before a statement has the offset of that statement.
-    #expect(described(comments.beforeStatements) == ["ownLine 0-0 -- before the statement"])
+    // The lines before a statement have the offset of that statement. The empty line after
+    // the declaration before them is left out: the statements are a block of their own.
+    #expect(described(comments.beforeStatements) == ["ownLine 0-0 -- before the statement", "empty 0-0"])
     // What no declaration took is not lost.
-    #expect(comments.rest.map(\.printed) == ["-- about a handler that the script does not have", "-- the end"])
+    #expect(comments.rest.map { $0.comment?.printed } == ["-- about a handler that the script does not have", "-- the end", nil])
 }
 
 /** A handler is found by its event too, and a property by the code of its name. */

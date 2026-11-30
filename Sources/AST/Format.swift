@@ -84,16 +84,17 @@ package struct SourceFormatter {
      comments of the source that come after its last line of code.
 
      These comments follow the statements of the script with no empty
-     line, when the statements are what is printed last. After a
-     handler or a property they are a block of their own.
+     line, when the statements are what is printed last and the source
+     has no empty line there. If not, they are a block of their own.
      */
     func blocks(of script: Script) -> [String] {
         var blocks = self.members(script.members, 0)
-        let comments = self.commentLines(script.comments.inside, 0).joined(separator: "\n")
+        let comments = self.lastSourceLines(script.comments.inside, 0).joined(separator: "\n")
         if comments.isEmpty {
             return blocks
         }
-        if let last = script.members.last?.handler, last.isImplicit, !last.body.isEmpty, !blocks.isEmpty {
+        let isApart = script.comments.inside.first?.comment == nil
+        if let last = script.members.last?.handler, last.isImplicit, !last.body.isEmpty, !blocks.isEmpty, !isApart {
             blocks[blocks.count - 1] += "\n" + comments
         } else {
             blocks.append(comments)
@@ -222,6 +223,10 @@ package struct SourceFormatter {
      -- adds one
      on bump()
      ```
+
+     An empty line of the source ends the block of lines before it: two
+     properties with one between them are two blocks. Before a handler
+     or a script object, it sets the comments above it apart.
      */
     func members(_ members: [Member], _ indent: Int) -> [String] {
         let prefix = self.margin(indent)
@@ -234,9 +239,9 @@ package struct SourceFormatter {
                 lines = []
             }
         }
-        /** Adds a block, under the comments of the source that come before it. */
-        func add(_ block: String, after comments: [SourceComment]) {
-            blocks.append((self.commentLines(comments, indent) + [block]).joined(separator: "\n"))
+        /** Adds a block, under the lines of the source that come before it. */
+        func add(_ block: String, after before: [SourceLine]) {
+            blocks.append((self.sourceLines(before, indent) + [block]).joined(separator: "\n"))
         }
         for member in members {
             switch member {
@@ -245,7 +250,13 @@ package struct SourceFormatter {
             case let .globals(declaration):
                 lines.append(prefix + self.line(declaration))
             case let .property(property):
-                lines.append(contentsOf: self.commentLines(property.comments.before, indent))
+                for line in property.comments.before {
+                    if let comment = line.comment {
+                        lines.append(prefix + comment.printed)
+                    } else {
+                        endLines()
+                    }
+                }
                 lines.append(prefix + "property " + self.propertyName(property) + " : " + self.expr(property.value) + self.endComment(property.comments.opening))
             case let .object(object):
                 endLines()
@@ -308,7 +319,7 @@ package struct SourceFormatter {
     func scriptObject(_ node: ScriptObject, _ indent: Int) -> String {
         let prefix = self.margin(indent)
         var blocks = self.members(node.members, indent + 1)
-        let last = self.commentLines(node.comments.inside, indent + 1)
+        let last = self.lastSourceLines(node.comments.inside, indent + 1)
         if !last.isEmpty {
             blocks.append(last.joined(separator: "\n"))
         }

@@ -1,11 +1,11 @@
 #!/bin/sh
 #
 # Writes the compiled form and the expected source of the scripts with
-# comments again: Tests/testdata/comments/<name>.scpt and
-# <name>.expected.applescript, from <name>.applescript.
+# comments and empty lines again: Tests/testdata/comments/<name>.scpt
+# and <name>.expected.applescript, from <name>.applescript.
 #
-# An editable script keeps its comments, so each one is compiled as an
-# editable script. A script whose name starts with `run_only_` is
+# An editable script keeps its comments and its empty lines, so each
+# one is compiled as an editable script. A script whose name starts with `run_only_` is
 # compiled run-only: it shows the comments that such a script keeps.
 #
 # Run it after a change to one of these sources, or when a change to

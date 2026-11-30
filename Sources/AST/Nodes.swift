@@ -138,12 +138,28 @@ package extension [Member] {
     }
 }
 
+/** A line of the source that has no code: a comment, or an empty line. */
+package enum SourceLine {
+    case comment(SourceComment)
+    case empty
+
+    /** The comment of the line, or `nil` for an empty line. */
+    package var comment: SourceComment? {
+        if case let .comment(comment) = self {
+            comment
+        } else {
+            nil
+        }
+    }
+}
+
 /**
- The comments of the source around a declaration: a property, a
- handler, a script object.
+ The comments and the empty lines of the source around a declaration:
+ a property, a handler, a script object.
 
  ```
  -- makes a counter                       before
+                                          before: an empty line
  script counter -- one for each window    opening
      property n : 0
      -- nothing more yet                  inside
@@ -151,23 +167,33 @@ package extension [Member] {
  ```
 
  A property is one line: it has `before` and `opening` only. For a
- whole script, `inside` holds the comments that come after its last
- line of code.
+ whole script, `inside` holds the lines that come after its last line
+ of code.
+
+ Between two declarations the printer puts one empty line by itself
+ (see `SourceFormatter.members`). So an empty line of the source says
+ one thing there: that two lines which the printer would put together
+ are apart, like two properties, or a comment and the handler after it.
  */
 package struct Comments {
-    /** On lines of their own, before the declaration. */
-    package var before: [SourceComment] = []
-    /** At the end of the first line of the declaration. */
+    /** The lines before the declaration. */
+    package var before: [SourceLine] = []
+    /** The comment at the end of the first line of the declaration. */
     package var opening: SourceComment?
-    /** On lines of their own, after everything else inside the declaration. */
-    package var inside: [SourceComment] = []
-    /** At the end of the last line of the declaration. */
+    /** The lines after everything else inside the declaration. */
+    package var inside: [SourceLine] = []
+    /** The comment at the end of the last line of the declaration. */
     package var closing: SourceComment?
 
     package init() {}
 
     package var isEmpty: Bool {
         self.before.isEmpty && self.opening == nil && self.inside.isEmpty && self.closing == nil
+    }
+
+    /** Every comment, without the empty lines. */
+    package var all: [SourceComment] {
+        self.before.compactMap(\.comment) + [self.opening].compactMap(\.self) + self.inside.compactMap(\.comment) + [self.closing].compactMap(\.self)
     }
 }
 

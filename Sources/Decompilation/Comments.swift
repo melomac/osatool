@@ -4,7 +4,8 @@ import FAS
 import Model
 
 /**
- The comments of a script, read from its stored source.
+ The comments and the empty lines of a script, read from its stored
+ source.
 
  An editable script keeps a tree of records to print its text: the
  script, each script object and each handler have theirs. A run-only
@@ -12,8 +13,8 @@ import Model
  its tree is a value that the code of the handler uses, and it stays.
 
  The tool prints a script from its code, never from this tree. It only
- takes the comments from it, because the code has none. Three kinds of
- record are read, and the name of a declaration:
+ takes the comments and the empty lines from it, because the code has
+ none. Three kinds of record are read, and the name of a declaration:
 
  ```
  block (107)     [3] a list of items: lines, statements, declarations
@@ -33,15 +34,19 @@ import Model
  6  # …
  ```
 
+ A line record of type 2 that holds nothing is an empty line of the
+ source.
+
  A list of one item is that item, with no block around it. So what a
  block statement holds for its statements is a block, one statement,
  one line record, or nothing.
 
  Each record has two offsets in the code of its handler: where its
- code starts, and where it ends. A comment on a line of its own has
- the offset of the code that follows it. `Decompiler.placeComments`
- puts it there. Among the declarations of a script, a comment has no
- offset: it goes with the declaration that follows it.
+ code starts, and where it ends. A comment on a line of its own, or an
+ empty line, has the offset of the code that follows it.
+ `Decompiler.placeComments` puts it there. Among the declarations of a
+ script, such a line has no offset: it goes with the declaration that
+ follows it.
 
  The tree is data of the file like any other, and a file can be made by
  hand: it can hold any text, at any offset. So a comment is only ever
@@ -84,6 +89,11 @@ extension Statement {
         default: return nil
         }
         return (SourceComment(kind: kind, text: self.commentText), isHeader)
+    }
+
+    /** True for a line record that holds nothing and adds nothing: an empty line of the source. */
+    var isEmptyLine: Bool {
+        self.isLine && self.typeInfo & 0xff == 2 && self.children[3].isNull
     }
 
     /**
@@ -147,34 +157,37 @@ extension Value {
 }
 
 /**
- A comment of the stored source of a handler, with the offsets of its
- line record in the code of the handler. The place of the comment says
- what the offsets are those of:
+ A comment or an empty line of the stored source of a handler, with the
+ offsets of its line record in the code of the handler. The place of a
+ comment says what the offsets are those of:
 
  ```
  ownLine      the code that follows the comment: `start`
  endOfLine    the statement that the comment ends: from `start` to `end`
  header       the statements of the block whose first line the comment ends
  ```
+
+ An empty line has no comment. Like a comment on a line of its own, it
+ has the offset of the code that follows it.
  */
-struct PlacedComment {
-    var comment: SourceComment
+struct PlacedLine {
+    var comment: SourceComment?
     var start: Int
     var end: Int
 }
 
-/** The comments of the stored source of one handler. */
+/** The comments and the empty lines of the stored source of one handler. */
 struct HandlerComments {
     /** The comment at the end of the first line of the handler. */
     var opening: SourceComment?
-    /** The comments among its statements, in the order of the source. */
-    var placed: [PlacedComment] = []
+    /** The lines among its statements, in the order of the source. */
+    var placed: [PlacedLine] = []
 }
 
 extension Value {
     /**
-     Reads the comments of a handler from what its record holds for
-     its statements.
+     Reads the comments and the empty lines of a handler from what its
+     record holds for its statements.
 
      Every record under it is visited once, in the order of the source.
      A script object defined in the handler is not entered: its
@@ -185,7 +198,7 @@ extension Value {
     var handlerComments: HandlerComments {
         enum Work {
             case visit(Value)
-            case add(PlacedComment)
+            case add(PlacedLine)
         }
         var result = HandlerComments()
         let (opening, body) = self.takingOpening
@@ -215,20 +228,26 @@ extension Value {
                     continue
                 }
                 let held = record.children[3]
-                guard let found = record.comment else {
-                    waiting.append(.visit(held))
+                let found = record.comment
+                let placed = PlacedLine(comment: found?.comment, start: Int(record.start), end: Int(record.end))
+                guard let found else {
+                    // An empty line, or a line that only holds something.
+                    if record.isEmptyLine {
+                        result.placed.append(placed)
+                    } else {
+                        waiting.append(.visit(held))
+                    }
                     continue
                 }
-                let placed = PlacedComment(comment: found.comment, start: Int(record.start), end: Int(record.end))
                 if found.isHeader {
-                    placed.comment.place = .header
+                    found.comment.place = .header
                     result.placed.append(placed)
                     waiting.append(.visit(held))
                 } else if held.isNull {
                     result.placed.append(placed)
                 } else {
                     // The comment ends the last line of what the record holds: it comes after the comments inside.
-                    placed.comment.place = .endOfLine
+                    found.comment.place = .endOfLine
                     waiting.append(.add(placed))
                     waiting.append(.visit(held))
                 }
@@ -287,11 +306,11 @@ enum DeclarationName: Hashable {
 }
 
 /**
- The comments around the declarations of a script, or of a script
- object, read from its stored source.
+ The comments and the empty lines around the declarations of a script,
+ or of a script object, read from its stored source.
 
- Among declarations a comment has no offset, so it goes by its place
- in the list:
+ Among declarations a line has no offset, so it goes by its place in
+ the list:
 
  ```
  -- about p               before the property `p`
@@ -317,15 +336,15 @@ final class DeclarationComments {
 
     /** The comment at the end of the first line of the script object. */
     var opening: SourceComment?
-    /** The comments before a statement of the run handler, with the offset of that statement. */
-    var beforeStatements: [PlacedComment] = []
+    /** The comments and the empty lines before a statement of the run handler, with the offset of that statement. */
+    var beforeStatements: [PlacedLine] = []
     /** The function of that run handler, when it was given these comments: see `Decompiler.declarationComments`. */
     var run: ObjectIdentifier?
     private var notes: [Note?] = []
     /** For each kind and name, the notes that no declaration has taken yet, in order. */
     private var waiting: [Key: [Int]] = [:]
-    /** The comments after the last declaration and the last statement. */
-    private var after: [SourceComment] = []
+    /** The lines after the last declaration and the last statement. */
+    private var after: [SourceLine] = []
 
     private struct Key: Hashable {
         var tag: UInt8
@@ -347,7 +366,9 @@ final class DeclarationComments {
     init(_ source: Value, runItems: Set<ObjectIdentifier> = []) {
         let (opening, body) = source.takingOpening
         self.opening = opening
-        var pending: [SourceComment] = []
+        var pending: [SourceLine] = []
+        // True when the item before the lines of `pending` is a statement of the run handler.
+        var afterStatement = false
         for item in body.sourceItems {
             guard case let .statement(record) = item else {
                 continue
@@ -360,7 +381,9 @@ final class DeclarationComments {
                 if held.isNull {
                     // A comment on a line of its own, or an empty line.
                     if let ending {
-                        pending.append(ending)
+                        pending.append(.comment(ending))
+                    } else if record.isEmptyLine {
+                        pending.append(.empty)
                     }
                     continue
                 }
@@ -381,18 +404,23 @@ final class DeclarationComments {
                 note.comments.before = pending
                 note.comments.closing = ending
                 pending = []
+                afterStatement = false
                 if let name = DeclarationName(name) {
                     self.waiting[Key(tag: declaration.tag, name: name), default: []].append(self.notes.count)
                 }
                 self.notes.append(note)
             default:
                 if runItems.contains(ObjectIdentifier(record)) || runItems.contains(ObjectIdentifier(declaration)) {
-                    // The comment that ends its line is read with the run handler.
+                    // The comment that ends its line is read with the run handler. The empty lines between
+                    // a declaration and the first statement after it are left out: the statements of the
+                    // script are printed as a block of their own.
                     let start = Int(declaration.start)
-                    self.beforeStatements += pending.map { PlacedComment(comment: $0, start: start, end: start) }
+                    let lines = afterStatement ? pending[...] : pending.drop { $0.comment == nil }
+                    self.beforeStatements += lines.map { PlacedLine(comment: $0.comment, start: start, end: start) }
                     pending = []
+                    afterStatement = true
                 } else if let ending {
-                    pending.append(ending)
+                    pending.append(.comment(ending))
                 }
             }
         }
@@ -417,17 +445,17 @@ final class DeclarationComments {
     }
 
     /**
-     The comments that are left when every declaration has taken its
-     own: those of the declarations that were not found, in order, then
+     The lines that are left when every declaration has taken its own:
+     those of the declarations that were not found, in order, then
      those after the last line of code. No comment of the file is
      dropped.
      */
-    var rest: [SourceComment] {
-        var rest: [SourceComment] = []
+    var rest: [SourceLine] {
+        var rest: [SourceLine] = []
         for note in self.notes.compactMap(\.self) {
             rest += note.comments.before
             if let ending = note.comments.closing {
-                rest.append(ending)
+                rest.append(.comment(ending))
             }
         }
         return rest + self.after
@@ -467,8 +495,8 @@ private final class StatementList {
     var made: [(offset: Int, index: Int)] = []
     /** The lists of the blocks among the statements, in order. */
     var inner: [StatementList] = []
-    /** What is added: before the statement `position`, in the order of `rank` then of `order`. */
-    var added: [(position: Int, rank: Int, order: Int, comment: SourceComment)] = []
+    /** What is added, a comment or an empty line: before the statement `position`, in the order of `rank` then of `order`. */
+    var added: [(position: Int, rank: Int, order: Int, line: any Stmt)] = []
 
     init(_ statements: [any Stmt], owner: (statement: any Stmt, part: Int)? = nil, after: Int = -1, last: Int = .max) {
         self.statements = statements
@@ -528,9 +556,18 @@ private final class StatementList {
     /**
      Gives the statements with what was added, the lists inside first.
 
-     A comment on a line of its own that comes right before the empty
-     line that ends a block takes its place: the compiler writes the
-     same code for a comment there (see `Blank`).
+     The empty line that ends a block is in the code (see `Blank`), and
+     the source has it too, or a comment where the compiler writes the
+     same code. So the lines that are added right before it take its
+     place:
+
+     ```
+     log 1                  log 1                    log 1
+                            -- last                  -- last
+     end if                 end if
+                                                     end if
+     the line of the code   the comment alone        the comment, then the line of the code
+     ```
      */
     func finished() -> [any Stmt] {
         var parts: [ObjectIdentifier: [[any Stmt]]] = [:]
@@ -543,32 +580,40 @@ private final class StatementList {
         var out: [any Stmt] = []
         var next = 0
         for (index, statement) in self.statements.enumerated() {
-            var commentBefore = false
+            // True when the line added last, right before the statement, is a line of its own.
+            var lineBefore = false
             while next < added.count, added[next].position <= index {
-                out.append(added[next].comment)
-                commentBefore = added[next].comment.place == .ownLine
+                let line = added[next].line
+                out.append(line)
+                lineBefore = (line as? SourceComment).map { $0.place == .ownLine } ?? true
                 next += 1
             }
             if let bodies = parts[ObjectIdentifier(statement)] {
                 statement.setBodies(bodies)
             }
-            if !(statement is Blank && commentBefore) {
-                out.append(statement)
+            if let blank = statement as? Blank, blank.hasCode, lineBefore {
+                // An empty line of the source there is this one. A comment there has taken its place.
+                if (out.last as? Blank)?.hasCode == false {
+                    out[out.count - 1] = statement
+                }
+                continue
             }
+            out.append(statement)
         }
-        out += added[next...].map(\.comment)
+        out += added[next...].map(\.line)
         return out
     }
 }
 
 extension Decompiler {
     /**
-     Puts the comments of the stored source of a handler among its
-     statements, each one where its offset says (see `CodePlaces`).
+     Puts the comments and the empty lines of the stored source of a
+     handler among its statements, each one where its offset says (see
+     `CodePlaces`).
 
      ```
-     on a line of its own        in the innermost list of statements that holds its
-                                 offset, before the first statement made at that
+     on a line of its own,       in the innermost list of statements that holds its
+     or an empty line            offset, before the first statement made at that
                                  offset or after it; at the end without one
      at the end of a line        after the statement made between its two offsets
      at the end of the first     the first statement of the list that holds its
@@ -586,7 +631,7 @@ extension Decompiler {
      - `handler`: the handler, with its statements as the code gave them.
      - `places`: where these statements are in the code.
      */
-    func placeComments(_ comments: [PlacedComment], in handler: Handler, _ places: CodePlaces) {
+    func placeComments(_ comments: [PlacedLine], in handler: Handler, _ places: CodePlaces) {
         guard !comments.isEmpty else {
             return
         }
@@ -609,10 +654,14 @@ extension Decompiler {
         }
         let root = list(handler.body, nil, -1, .max)
         for (order, placed) in comments.enumerated() {
-            let comment = placed.comment
             let target = root.holding(placed.start)
             let rank = target.firstMade(from: placed.start)
             let position = target.position(rank)
+            guard let comment = placed.comment else {
+                // An empty line goes where a comment on a line of its own would.
+                target.added.append((position, 2, order, Blank(hasCode: false)))
+                continue
+            }
             switch comment.place {
             case .ownLine:
                 target.added.append((position, 2, order, comment))
@@ -652,7 +701,7 @@ extension Decompiler {
 
     /** Notes each comment of the comments around a declaration: see `keep`. */
     func keep(_ comments: Comments, in slot: Int) {
-        for comment in comments.before + comments.inside + [comments.opening, comments.closing].compactMap(\.self) {
+        for comment in comments.all {
             self.keep(comment, in: slot)
         }
     }

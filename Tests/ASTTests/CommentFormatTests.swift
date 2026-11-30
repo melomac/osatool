@@ -191,21 +191,24 @@ import Testing
     func comment(_ text: String, _ kind: CommentKind = .dashes) -> SourceComment {
         SourceComment(kind: kind, text: " " + text)
     }
+    func line(_ text: String, _ kind: CommentKind = .dashes) -> SourceLine {
+        .comment(comment(text, kind))
+    }
     var property = Property(name: "n", value: NumberLiteral(integer: 0))
-    property.comments.before = [comment("how many times")]
+    property.comments.before = [line("how many times")]
     property.comments.opening = comment("none yet")
     let handler = Handler(name: "bump", body: [ExitRepeat()])
-    handler.comments.before = [comment("adds one"), comment("and gives the count")]
+    handler.comments.before = [line("adds one"), line("and gives the count")]
     handler.comments.opening = comment("no parameter")
     handler.comments.closing = comment("bump", .hash)
     let object = ScriptObject(name: "counter", properties: [property], handlers: [handler])
-    object.comments.before = [comment("a counter ", .block)]
+    object.comments.before = [line("a counter ", .block)]
     object.comments.opening = comment("one for each window")
-    object.comments.inside = [comment("nothing more yet")]
+    object.comments.inside = [line("nothing more yet")]
     object.comments.closing = comment("counter")
     let script = Script(objects: [object])
     script.properties.append(Property(name: "p", value: NumberLiteral(integer: 1)))
-    script.comments.inside = [comment("the end")]
+    script.comments.inside = [line("the end")]
     let got = try contractFormatter().script(script)
     #expect(got == """
     (* a counter *)
@@ -236,8 +239,12 @@ import Testing
 @Test func `comments after the statements of a script`() throws {
     let run = Handler(name: "run", body: [ExitRepeat()], isRunHandler: true, isImplicit: true)
     let script = Script(handlers: [Handler(name: "f"), run])
-    script.comments.inside = [SourceComment(text: " the end")]
+    script.comments.inside = [.comment(SourceComment(text: " the end"))]
     #expect(try contractFormatter().script(script) == "on f()\nend f\n\nexit repeat\n-- the end\n")
+    // An empty line of the source before them sets them apart. Those after them are not printed.
+    script.comments.inside = [.empty, .empty, .comment(SourceComment(text: " the end")), .empty]
+    #expect(try contractFormatter().script(script) == "on f()\nend f\n\nexit repeat\n\n-- the end\n")
+    script.comments.inside = [.comment(SourceComment(text: " the end"))]
     // With no statement, they are a block of their own, after the last declaration.
     run.body = []
     #expect(try contractFormatter().script(script) == "on f()\nend f\n\n-- the end\n")
@@ -246,6 +253,69 @@ import Testing
 /** A script of comments alone is printed: its comments are all it has. */
 @Test func `a script of comments alone`() throws {
     let script = Script()
-    script.comments.inside = [SourceComment(text: " nothing here")]
+    script.comments.inside = [.comment(SourceComment(text: " nothing here"))]
     #expect(try contractFormatter().script(script) == "-- nothing here\n")
+}
+
+/**
+ An empty line of the source among statements is printed as it is. One
+ that ends a block is in the code, and it is printed the same way.
+ */
+@Test func `empty lines among statements`() throws {
+    let f = try contractFormatter()
+    let body: [any Stmt] = [Blank(hasCode: false), ExitRepeat(), Blank(hasCode: false), Blank(hasCode: false), ExitRepeat(), Blank()]
+    #expect(f.stmt(Repeat(kind: .forever, body: body), 0) == "repeat\n\n    exit repeat\n\n\n    exit repeat\n\nend repeat")
+}
+
+/**
+ Between two declarations the printer puts one empty line by itself. An
+ empty line of the source adds none there: it sets apart two lines that
+ the printer would put together.
+ */
+@Test func `empty lines around declarations`() throws {
+    func comment(_ text: String) -> SourceLine {
+        .comment(SourceComment(text: " " + text))
+    }
+    func property(_ name: String, _ before: [SourceLine]) -> Property {
+        var property = Property(name: name, value: NumberLiteral(integer: 1))
+        property.comments.before = before
+        return property
+    }
+    let handler = Handler(name: "f")
+    handler.comments.before = [.empty, .empty, comment("about the script"), .empty, .empty, comment("about f")]
+    let object = ScriptObject(name: "s", properties: [property("n", [.empty])])
+    object.comments.before = [comment("about s"), .empty]
+    object.comments.inside = [.empty, comment("last in s"), .empty]
+    let script = Script()
+    script.properties = [property("a", [.empty]), property("b", []), property("c", [.empty]), property("d", [comment("of c"), .empty, comment("of d")])]
+    script.handlers = [handler]
+    script.objects = [object]
+    #expect(try f(script) == """
+    property a : 1
+    property b : 1
+
+    property c : 1
+    -- of c
+
+    -- of d
+    property d : 1
+
+    -- about the script
+
+    -- about f
+    on f()
+    end f
+
+    -- about s
+
+    script s
+        property n : 1
+
+        -- last in s
+    end script
+
+    """)
+    func f(_ script: Script) throws -> String {
+        try contractFormatter().script(script)
+    }
 }

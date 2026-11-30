@@ -271,8 +271,10 @@ package final class ExitRepeat: Stmt {
 }
 
 /**
- An empty line that ends a block. The compiler writes code for it:
- the block then gives back the result of the statement before.
+ An empty line.
+
+ One that ends a block has code. The compiler writes it, and the block
+ then gives back the result of the statement before:
 
  ```
  on f()
@@ -280,9 +282,18 @@ package final class ExitRepeat: Stmt {
                  StoreResult, GetResult
  end f
  ```
+
+ An empty line anywhere else is one that the file keeps in its stored
+ source, like a comment (see `SourceComment`). It only sets two lines
+ apart, and `hasCode` is false.
  */
 package final class Blank: Stmt {
-    package init() {}
+    /** True for the empty line that ends a block, which the code has. */
+    package var hasCode: Bool
+
+    package init(hasCode: Bool = true) {
+        self.hasCode = hasCode
+    }
 }
 
 /**

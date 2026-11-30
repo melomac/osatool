@@ -5,7 +5,8 @@ import Testing
 import TestSupport
 
 /**
- The comments that a compiled script keeps, printed back.
+ The comments and the empty lines that a compiled script keeps, printed
+ back.
 
  The scripts are in `testdata/comments`. Each one has its source, its
  compiled form and the source the tool prints for it:
@@ -27,7 +28,9 @@ import TestSupport
 private let commentFixtures: [String] = ((try? TestData.names(in: "comments", suffix: ".scpt")) ?? [])
 
 /** How many comments each script has in its source, and how many of them its compiled form keeps. */
-private let commentCounts = ["declarations": 21, "kinds": 12, "positions": 33, "run_only_script_object": 9, "script_object_statements": 8]
+private let commentCounts = [
+    "declarations": 21, "empty_lines": 4, "kinds": 12, "positions": 33, "run_only_script_object": 9, "script_object_statements": 8,
+]
 
 /**
  The scripts whose source has statements in a script object, outside
@@ -54,16 +57,17 @@ func `a script with comments decompiles to its expected source`(name: String) th
 }
 
 /**
- The tool prints the code of a script, and takes only the comments
- from its stored source. These sources are written the way the tool
- prints, so each comment must come back on the line it was on: none is
- lost, and none is moved.
+ The tool prints the code of a script, and takes only the comments and
+ the empty lines from its stored source. These sources are written the
+ way the tool prints, so what is printed must be the source itself,
+ with four spaces for a tab: no comment and no empty line is lost, or
+ moved.
  */
 @Test(arguments: commentFixtures)
-func `every comment comes back on its line`(name: String) throws {
+func `every comment and every empty line comes back`(name: String) throws {
     let printed = try TestData.text("comments/\(name).expected.applescript")
     guard printedInRunHandler.contains(name) else {
-        #expect(try lines(printed) == lines(keptSource(name)))
+        #expect(try printed == keptSource(name).replacingOccurrences(of: "\t", with: "    "))
         return
     }
     // The same lines, but for the two lines of the run handler and the margin of what is inside it.
@@ -79,6 +83,8 @@ func `a script is printed without its comments when asked`(name: String) throws 
     let result = try decompile(TestData.bytes("comments/\(name).scpt"), options: DecompileOptions(strict: true, comments: false))
     #expect(result.commentCount == 0)
     #expect(!result.source.contains("--") && !result.source.contains("(*") && !result.source.contains("#"))
+    // Nor its empty lines: two of them never follow each other in what the tool prints by itself.
+    #expect(!result.source.contains("\n\n\n"))
 }
 
 /** The files of `testdata/comments` go by three: `Scripts/update-comments.sh` was run. */

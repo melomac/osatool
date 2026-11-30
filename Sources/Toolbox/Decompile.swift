@@ -35,13 +35,16 @@ public struct DecompileOptions: Sendable {
     /** Passes applied to the syntax tree, in order, before printing. */
     public var passes: [DecompilePass]
     /**
-     When true, the comments that the file keeps are printed. An
-     editable script keeps all of them, and a run-only script those of
-     a script object defined in a handler.
+     When true, the comments that the file keeps are printed, and its
+     empty lines. An editable script keeps all of them, and a run-only
+     script those of a script object defined in a handler.
 
      A comment is text of the file, not code that the tool read: it
      says what its author wanted to say. It is printed so that it stays
      a comment, and `commentCount` tells how many there are.
+
+     Without them, the source is made from the code alone, as the one
+     of a run-only script is.
      */
     public var comments: Bool
 

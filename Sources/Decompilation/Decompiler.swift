@@ -12,7 +12,7 @@ package struct RebuildOptions {
     package var strict: Bool
     /** The words of the language and of the applications. Without them, codes are printed raw. */
     package var terms: Registry?
-    /** When true, the comments that the file keeps are put in the syntax tree: see `SourceTag`. */
+    /** When true, the comments and the empty lines that the file keeps are put in the syntax tree: see `SourceTag`. */
     package var comments: Bool
 
     package init(strict: Bool = false, terms: Registry? = nil, comments: Bool = true) {
@@ -199,7 +199,7 @@ final class Decompiler {
      object, for the function of its run handler: the statements are
      those of that handler (see `declarationComments`).
      */
-    var statementComments: [ObjectIdentifier: [PlacedComment]] = [:]
+    var statementComments: [ObjectIdentifier: [PlacedLine]] = [:]
     /**
      The stored source of the statements of a function that does not
      hold it itself: a handler of a script object defined in a handler,
@@ -454,9 +454,9 @@ final class Decompiler {
      taken theirs: those that the run handler did not place, then
      `DeclarationComments.rest`.
      */
-    func rest(of comments: DeclarationComments) -> [SourceComment] {
+    func rest(of comments: DeclarationComments) -> [SourceLine] {
         let unplaced = comments.run.flatMap { self.statementComments.removeValue(forKey: $0) } ?? []
-        return unplaced.map(\.comment) + comments.rest
+        return unplaced.map { $0.comment.map(SourceLine.comment) ?? .empty } + comments.rest
     }
 
     /**
@@ -942,8 +942,8 @@ final class Decompiler {
             handler.comments.opening = opening
             self.keep(opening, in: function.offset)
         }
-        for placed in found.placed {
-            self.keep(placed.comment, in: function.offset)
+        for comment in found.placed.compactMap(\.comment) {
+            self.keep(comment, in: function.offset)
         }
         self.placeComments(found.placed, in: handler, places)
     }
@@ -955,7 +955,7 @@ final class Decompiler {
     func leaveComments(of function: Function) {
         let source = function.source.isNull ? self.storedBodies.removeValue(forKey: ObjectIdentifier(function.raw)) ?? .null : function.source
         let found = source.handlerComments
-        let count = found.placed.count + (found.opening == nil ? 0 : 1)
+        let count = found.placed.count { $0.comment != nil } + (found.opening == nil ? 0 : 1)
         if count > 0 {
             self.report(function.offset, "the file keeps comments for this handler (\(count)): they are not printed, because its code is not what a compiler writes")
         }

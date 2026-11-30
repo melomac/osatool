@@ -179,9 +179,33 @@ extension SourceFormatter {
         comment.map { " " + $0.printed } ?? ""
     }
 
-    /** Comments on lines of their own, each one with its margin. */
-    func commentLines(_ comments: [SourceComment], _ indent: Int) -> [String] {
+    /**
+     The lines of the source around a declaration, as they are printed:
+     each comment with its margin, and an empty text for an empty line.
+
+     The printer puts one empty line between two blocks by itself. So
+     the empty lines that come first are left out, and several that
+     follow each other are one.
+     */
+    func sourceLines(_ lines: [SourceLine], _ indent: Int) -> [String] {
         let prefix = self.margin(indent)
-        return comments.map { prefix + $0.printed }
+        var out: [String] = []
+        for line in lines {
+            if let comment = line.comment {
+                out.append(prefix + comment.printed)
+            } else if let last = out.last, !last.isEmpty {
+                out.append("")
+            }
+        }
+        return out
+    }
+
+    /** The same, without the empty lines that come last: for the lines that end a script or a script object. */
+    func lastSourceLines(_ lines: [SourceLine], _ indent: Int) -> [String] {
+        var out = self.sourceLines(lines, indent)
+        while out.last?.isEmpty == true {
+            out.removeLast()
+        }
+        return out
     }
 }
