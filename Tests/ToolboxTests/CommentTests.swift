@@ -30,6 +30,7 @@ private let commentFixtures: [String] = ((try? TestData.names(in: "comments", su
 /** How many comments each script has in its source, and how many of them its compiled form keeps. */
 private let commentCounts = [
     "declarations": 21, "empty_lines": 4, "kinds": 12, "positions": 33, "run_only_script_object": 9, "script_object_statements": 8,
+    "using_terms": 4,
 ]
 
 /**
@@ -85,6 +86,40 @@ func `a script is printed without its comments when asked`(name: String) throws 
     #expect(!result.source.contains("--") && !result.source.contains("(*") && !result.source.contains("#"))
     // Nor its empty lines: two of them never follow each other in what the tool prints by itself.
     #expect(!result.source.contains("\n\n\n"))
+}
+
+/**
+ The code says where a `using terms from` block starts in a handler,
+ and not where it ends. With the stored source, each block ends where
+ the source ends it. Without it, the block lasts to the end of the
+ block around it.
+ */
+@Test func `a using terms block ends where the source ends it`() throws {
+    let script = try TestData.bytes("comments/using_terms.scpt")
+    let kept = try decompile(script, options: DecompileOptions(strict: true)).source
+    #expect(kept.contains("""
+            log 1
+        end using terms from -- on the last line
+        log 2
+
+    """))
+    #expect(kept.contains("""
+        using terms from scripting additions
+        end using terms from
+        log 6
+
+    """))
+    let alone = try decompile(script, options: DecompileOptions(strict: true, comments: false)).source
+    #expect(alone.hasPrefix("""
+    on blocks(a)
+        using terms from scripting additions
+            log 1
+            log 2
+            using terms from scripting additions
+
+    """))
+    // Every block is still closed, at the end of the handler.
+    #expect(alone.components(separatedBy: "end using terms from").count == kept.components(separatedBy: "end using terms from").count)
 }
 
 /** The files of `testdata/comments` go by three: `Scripts/update-comments.sh` was run. */

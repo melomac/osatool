@@ -30,7 +30,7 @@ package struct Decompile: StreamCommand {
     )
     var passNames: [String] = []
 
-    @Flag(name: .customLong("no-comments"), help: "Do not print the comments and the empty lines that the file keeps.")
+    @Flag(name: .customLong("no-comments"), help: "Print the script from its code alone: without the comments and the empty lines that the file keeps.")
     var noComments = false
 
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")

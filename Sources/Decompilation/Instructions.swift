@@ -144,7 +144,8 @@ extension State {
      `takePatternPart`), or the store is a statement that ends here.
 
      Inside a handler, `using terms from` leaves its application, pushed
-     and removed at once. Nothing says where the block ends:
+     and removed at once. Nothing in the code says where the block ends
+     (see `endUsingTerms`):
 
      ```
      using terms from application "Finder"       PushLiteral, Pop
@@ -157,9 +158,9 @@ extension State {
         }
         if self.pending == nil, let top = self.stack.last, let block = self.usingTerms(top) {
             _ = self.pop()
-            if let application = top.applicationName {
-                self.usingTermsScopes.append((self.blocks[self.blocks.count - 1], application))
-            }
+            let end = self.usingTermsEnd(at: self.offset)
+            self.openUsingTerms.append(OpenUsingTerms(node: block, block: self.blocks[self.blocks.count - 1], application: top.applicationName, end: end))
+            self.places.ends[ObjectIdentifier(block)] = end
             self.emit(block)
             return
         }

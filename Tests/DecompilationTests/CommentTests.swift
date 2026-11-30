@@ -98,7 +98,7 @@ private func described(_ lines: [PlacedLine]) -> [String] {
         line(type: 1, at: (0, 5), holds: statement(at: (0, 5)), " B"),
         line(type: 1, at: (6, 23), holds: statement(at: (6, 23), statement(at: (6, 9)), then), " E"),
     ), " F")
-    let found = source.handlerComments
+    let found = source.handlerSource
     #expect(found.opening?.printed == "-- F")
     #expect(described(found.placed) == [
         "ownLine 0-0 -- A",
@@ -111,11 +111,11 @@ private func described(_ lines: [PlacedLine]) -> [String] {
 
 /** What a handler holds for its statements is a block, one item alone, or nothing. */
 @Test func `a handler of one statement, of one comment, of nothing`() {
-    #expect(described(line(type: 1, at: (0, 2), holds: statement(at: (0, 2)), " after").handlerComments.placed) == ["endOfLine 0-2 -- after"])
-    #expect(described(line(type: 1, at: (0, 0), " alone").handlerComments.placed) == ["ownLine 0-0 -- alone"])
-    #expect(Value.null.handlerComments.placed.isEmpty)
+    #expect(described(line(type: 1, at: (0, 2), holds: statement(at: (0, 2)), " after").handlerSource.placed) == ["endOfLine 0-2 -- after"])
+    #expect(described(line(type: 1, at: (0, 0), " alone").handlerSource.placed) == ["ownLine 0-0 -- alone"])
+    #expect(Value.null.handlerSource.placed.isEmpty)
     // The comment of the first line, of a handler with no statement.
-    let empty = line(type: 3, " first line").handlerComments
+    let empty = line(type: 3, " first line").handlerSource
     #expect(empty.opening?.printed == "-- first line" && empty.placed.isEmpty)
 }
 
@@ -127,7 +127,7 @@ private func described(_ lines: [PlacedLine]) -> [String] {
 @Test func `the comments of a script object are not those of its handler`() {
     let object = record(SourceTag.scriptObject, at: (0, 7), .bytes(Array("s".utf8)), block(line(type: 1, " inside")))
     let source = block(line(type: 1, at: (0, 7), holds: object, " after end script"))
-    #expect(described(source.handlerComments.placed) == ["endOfLine 0-7 -- after end script"])
+    #expect(described(source.handlerSource.placed) == ["endOfLine 0-7 -- after end script"])
 }
 
 /** A file made by hand can have a record that holds itself: each record is read once. */
@@ -136,7 +136,7 @@ private func described(_ lines: [PlacedLine]) -> [String] {
     let cell = Pair(head: line(type: 1, at: (4, 4), " once"), tail: .null)
     cell.tail = .pair(Pair(head: .statement(inner), tail: .pair(cell)))
     inner.children[3] = .pair(cell)
-    #expect(described(Value.statement(inner).handlerComments.placed) == ["ownLine 4-4 -- once"])
+    #expect(described(Value.statement(inner).handlerSource.placed) == ["ownLine 4-4 -- once"])
     #expect(Value.statement(inner).sourceItems.count == 2)
 }
 
@@ -153,6 +153,9 @@ private func described(_ lines: [PlacedLine]) -> [String] {
  end if
  log 2               made at 27
  ```
+
+ The first statement starts at 0, and each other one at the offset
+ after the one where the statement before it was made.
  */
 private func placedHandler() -> (handler: Handler, places: CodePlaces, block: If) {
     let first = SetStmt(target: Variable(name: "a"), value: NumberLiteral(integer: 1))
@@ -161,11 +164,11 @@ private func placedHandler() -> (handler: Handler, places: CodePlaces, block: If
     let block = If(condition: Variable(name: "a"), then: [inner, blank])
     let last = Expression(value: NumberLiteral(integer: 2))
     var places = CodePlaces()
-    places.note(first, at: 5)
-    places.note(block, at: 9)
-    places.note(inner, at: 17)
-    places.note(blank, at: 18)
-    places.note(last, at: 27)
+    places.note(first, at: 5, from: 0)
+    places.note(block, at: 9, from: 6)
+    places.note(inner, at: 17, from: 10)
+    places.note(blank, at: 18, from: 18)
+    places.note(last, at: 27, from: 23)
     places.parts[ObjectIdentifier(block)] = [CodePlaces.Part(after: 9, last: 21), CodePlaces.Part(after: 21, last: 22)]
     return (Handler(name: "f", body: [first, block, last]), places, block)
 }
@@ -187,7 +190,7 @@ private func printed(_ handler: Handler) throws -> String {
 
 /** Each comment goes where its offsets say. */
 @Test func `comments are placed by their offsets`() throws {
-    let (handler, places, _) = placedHandler()
+    var (handler, places, _) = placedHandler()
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
     decompiler.placeComments([
         placed("before the first statement", .ownLine, 0),
@@ -200,7 +203,7 @@ private func printed(_ handler: Handler) throws -> String {
         placed("on the last line of the block", .endOfLine, 6, 23),
         placed("before the last statement", .ownLine, 24),
         placed("after everything", .ownLine, 28),
-    ], in: handler, places)
+    ], in: handler, &places)
     // The comments that end the block take the place of its empty last line.
     #expect(try printed(handler) == """
     -- before the first statement
@@ -221,9 +224,9 @@ private func printed(_ handler: Handler) throws -> String {
 
 /** An empty line of the source goes where a comment on a line of its own would, and as many as there are. */
 @Test func `empty lines are placed by their offsets`() throws {
-    let (handler, places, _) = placedHandler()
+    var (handler, places, _) = placedHandler()
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
-    decompiler.placeComments([emptyLine(0), emptyLine(6), emptyLine(6), emptyLine(12), emptyLine(24), emptyLine(28)], in: handler, places)
+    decompiler.placeComments([emptyLine(0), emptyLine(6), emptyLine(6), emptyLine(12), emptyLine(24), emptyLine(28)], in: handler, &places)
     #expect(try printed(handler) == """
 
     set a to 1
@@ -247,8 +250,8 @@ private func printed(_ handler: Handler) throws -> String {
  */
 @Test func `the lines of the source that end a block`() throws {
     func then(_ lines: [PlacedLine]) throws -> String {
-        let (handler, places, block) = placedHandler()
-        Decompiler(script: CompiledScript(), options: RebuildOptions()).placeComments(lines, in: handler, places)
+        var (handler, places, block) = placedHandler()
+        Decompiler(script: CompiledScript(), options: RebuildOptions()).placeComments(lines, in: handler, &places)
         // The empty line of the code is kept when the source ends with one.
         #expect(block.then.count { ($0 as? Blank)?.hasCode == true } == (lines.last?.comment == nil ? 1 : 0))
         return try SourceFormatter(terms: .default()).statements(block.then, 0)
@@ -263,8 +266,8 @@ private func printed(_ handler: Handler) throws -> String {
 
 /** Without a comment there, the empty last line of a block stays. */
 @Test func `an empty last line with no comment stays`() {
-    let (handler, places, block) = placedHandler()
-    Decompiler(script: CompiledScript(), options: RebuildOptions()).placeComments([placed("first", .ownLine, 12)], in: handler, places)
+    var (handler, places, block) = placedHandler()
+    Decompiler(script: CompiledScript(), options: RebuildOptions()).placeComments([placed("first", .ownLine, 12)], in: handler, &places)
     #expect(block.then.count == 3 && block.then[2] is Blank)
 }
 
@@ -274,7 +277,7 @@ private func printed(_ handler: Handler) throws -> String {
  comment on a line of its own, and no statement is lost or moved.
  */
 @Test func `offsets that match no code only move the comments`() throws {
-    let (handler, places, _) = placedHandler()
+    var (handler, places, _) = placedHandler()
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
     decompiler.placeComments([
         placed("far after the code", .endOfLine, 60000, 60001),
@@ -283,7 +286,7 @@ private func printed(_ handler: Handler) throws -> String {
         placed("the first line of a block, after its statements", .header, 18, 20),
         placed("back at the start", .ownLine, 0),
         placed("a range that ends before it starts", .endOfLine, 17, 3),
-    ], in: handler, places)
+    ], in: handler, &places)
     #expect(try printed(handler) == """
     -- back at the start
     set a to 1
@@ -305,16 +308,16 @@ private func printed(_ handler: Handler) throws -> String {
     let block = UsingTerms()
     let inner = Expression(value: NumberLiteral(integer: 1))
     var places = CodePlaces()
-    places.note(block, at: 3)
-    places.note(inner, at: 9)
+    places.note(block, at: 3, from: 0)
+    places.note(inner, at: 9, from: 4)
     let handler = Handler(name: "f", body: [block, inner])
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
     decompiler.placeComments([
         placed("on its first line", .header, 4, 10),
         placed("first inside", .ownLine, 4),
         placed("on its last line", .endOfLine, 0, 10),
-    ], in: handler, places)
-    handler.body = decompiler.nestUsingTerms(handler.body)
+    ], in: handler, &places)
+    handler.body = decompiler.nestUsingTerms(handler.body, places)
     #expect(try printed(handler) == """
     using terms from scripting additions -- on its first line
         -- first inside
@@ -322,6 +325,154 @@ private func printed(_ handler: Handler) throws -> String {
     end using terms from -- on its last line
 
     """)
+}
+
+/**
+ A handler made by hand with two `using terms from` blocks, one inside
+ the other, and where its statements are in its code:
+
+ ```
+ using terms from scripting additions          made at 3
+     1                                         starts at 4, made at 9
+     using terms from scripting additions      starts at 10, made at 13
+         2                                     starts at 14, made at 19
+     end using terms from                      the stored source ends it at 19
+     3                                         starts at 20, made at 25
+                                               starts at 26, made at 26
+ end using terms from                          the stored source ends it at 27
+ 4                                             starts at 27, made at 33
+ ```
+ */
+private func usingTermsHandler() -> (handler: Handler, places: CodePlaces, outer: UsingTerms, inner: UsingTerms) {
+    let outer = UsingTerms()
+    let inner = UsingTerms()
+    var statements: [any Stmt] = [outer]
+    var places = CodePlaces()
+    places.note(outer, at: 3, from: 0)
+    for (number, offsets) in [(1, (4, 9)), (2, (14, 19)), (3, (20, 25)), (4, (27, 33))] {
+        let statement = Expression(value: NumberLiteral(integer: Int64(number)))
+        places.note(statement, at: offsets.1, from: offsets.0)
+        statements.append(statement)
+    }
+    statements.insert(inner, at: 2)
+    places.note(inner, at: 13, from: 10)
+    let blank = Blank()
+    statements.insert(blank, at: 5)
+    places.note(blank, at: 26, from: 26)
+    return (Handler(name: "f", body: statements), places, outer, inner)
+}
+
+/** A `using terms from` block gets the statements that start before the offset where the stored source ends it. */
+@Test func `a using terms block ends where the stored source ends it`() throws {
+    var (handler, places, outer, inner) = usingTermsHandler()
+    places.ends[ObjectIdentifier(outer)] = 27
+    places.ends[ObjectIdentifier(inner)] = 19
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    decompiler.placeComments([
+        placed("on the last line of the inner block", .endOfLine, 10, 19),
+        placed("after the inner block", .ownLine, 20),
+        placed("ends the outer block", .ownLine, 26),
+        placed("on the last line of the outer block", .endOfLine, 0, 27),
+        placed("after the outer block", .ownLine, 28),
+    ], in: handler, &places)
+    handler.body = decompiler.nestUsingTerms(handler.body, places)
+    #expect(try printed(handler) == """
+    using terms from scripting additions
+        1
+        using terms from scripting additions
+            2
+        end using terms from -- on the last line of the inner block
+        -- after the inner block
+        3
+        -- ends the outer block
+    end using terms from -- on the last line of the outer block
+    -- after the outer block
+    4
+
+    """)
+}
+
+/** Without a stored source, a `using terms from` block lasts to the end of the block around it. */
+@Test func `a using terms block with no end lasts to the end`() throws {
+    let (handler, places, outer, _) = usingTermsHandler()
+    handler.body = Decompiler(script: CompiledScript(), options: RebuildOptions()).nestUsingTerms(handler.body, places)
+    #expect(handler.body.count == 1 && outer.body.count == 2)
+    #expect(try printed(handler) == """
+    using terms from scripting additions
+        1
+        using terms from scripting additions
+            2
+            3
+
+            4
+        end using terms from
+    end using terms from
+
+    """)
+}
+
+/**
+ The stored source ends a block at the first instruction at its offset,
+ or after it, where no statement is being read. An end in the middle of
+ a statement, or of a block inside, is not used.
+ */
+@Test func `the end of a using terms block is the end of a statement`() throws {
+    func opened(end: Int) throws -> (state: State, node: UsingTerms) {
+        let s = try contractState()
+        let node = UsingTerms()
+        s.openUsingTerms = [OpenUsingTerms(node: node, block: s.blocks[0], application: nil, end: end)]
+        s.places.ends[ObjectIdentifier(node)] = end
+        return (s, node)
+    }
+    // The last statement of the block ends with `StoreResult` at 9: its value is still to store there.
+    var (s, node) = try opened(end: 9)
+    s.endUsingTerms(at: 8)
+    s.stack = [NumberLiteral(integer: 1)]
+    s.endUsingTerms(at: 9)
+    #expect(s.openUsingTerms.count == 1 && s.openUsingTerms[0].end == 9)
+    s.stack = []
+    s.endUsingTerms(at: 10)
+    #expect(s.openUsingTerms.isEmpty && s.places.ends[ObjectIdentifier(node)] == 9)
+    // A block of no statement, or one that ends with an empty line: nothing is being read at its end.
+    (s, node) = try opened(end: 9)
+    s.endUsingTerms(at: 9)
+    #expect(s.openUsingTerms.isEmpty && s.places.ends[ObjectIdentifier(node)] == 9)
+    // An end in the middle of a statement.
+    (s, node) = try opened(end: 9)
+    s.stack = [NumberLiteral(integer: 1)]
+    s.endUsingTerms(at: 10)
+    #expect(s.openUsingTerms.count == 1 && s.openUsingTerms[0].end == nil && s.places.ends[ObjectIdentifier(node)] == nil)
+    // An end in a block inside this one.
+    (s, node) = try opened(end: 9)
+    s.blocks.append(Block(.repeat(Repeat(kind: .forever))))
+    s.endUsingTerms(at: 10)
+    #expect(s.openUsingTerms.count == 1 && s.openUsingTerms[0].end == nil && s.places.ends[ObjectIdentifier(node)] == nil)
+    // The block around this one is closed: this one is closed with it.
+    (s, node) = try opened(end: 9)
+    s.openUsingTerms[0] = OpenUsingTerms(node: node, block: Block(.repeat(Repeat(kind: .forever))), application: nil, end: 9)
+    s.endUsingTerms(at: 10)
+    #expect(s.openUsingTerms.isEmpty && s.places.ends[ObjectIdentifier(node)] == 9)
+}
+
+/** Of two blocks of the stored source, one inside the other, the inner one has the instruction. */
+@Test func `the stored block of a using terms line`() throws {
+    let s = try contractState()
+    s.usingTermsEnds = [(0, 30), (10, 19), (40, 44)]
+    #expect(s.usingTermsEnd(at: 3) == 30)
+    #expect(s.usingTermsEnd(at: 13) == 19)
+    #expect(s.usingTermsEnd(at: 19) == 30)
+    #expect(s.usingTermsEnd(at: 30) == nil)
+    #expect(s.usingTermsEnd(at: 43) == 44)
+}
+
+/** The stored source of a handler says where each `using terms from` block is, when the block has code. */
+@Test func `the using terms blocks of a handler`() {
+    let inner = record(SourceTag.usingTerms, at: (10, 19), statement(at: (14, 19)), .null)
+    let outer = record(SourceTag.usingTerms, at: (0, 27), block(statement(at: (4, 9)), inner, statement(at: (20, 25))), .null)
+    // Outside the handlers such a block has no code: its offsets are both 0.
+    let noCode = record(SourceTag.usingTerms, statement(at: (0, 5)), .null)
+    let found = block(outer, noCode).handlerSource.usingTerms
+    #expect(found.map(\.start) == [0, 10] && found.map(\.end) == [27, 19])
 }
 
 // MARK: - Declarations

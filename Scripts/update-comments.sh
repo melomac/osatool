@@ -4,8 +4,9 @@
 # comments and empty lines again: Tests/testdata/comments/<name>.scpt
 # and <name>.expected.applescript, from <name>.applescript.
 #
-# An editable script keeps its comments and its empty lines, so each
-# one is compiled as an editable script. A script whose name starts with `run_only_` is
+# An editable script keeps its comments, its empty lines and where its
+# `using terms from` blocks end, so each one is compiled as an editable
+# script. A script whose name starts with `run_only_` is
 # compiled run-only: it shows the comments that such a script keeps.
 #
 # Run it after a change to one of these sources, or when a change to

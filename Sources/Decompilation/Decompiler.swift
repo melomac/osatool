@@ -12,7 +12,11 @@ package struct RebuildOptions {
     package var strict: Bool
     /** The words of the language and of the applications. Without them, codes are printed raw. */
     package var terms: Registry?
-    /** When true, the comments and the empty lines that the file keeps are put in the syntax tree: see `SourceTag`. */
+    /**
+     When true, the comments and the empty lines that the file keeps are
+     put in the syntax tree, and a `using terms from` block ends where
+     the file says: see `SourceTag`.
+     */
     package var comments: Bool
 
     package init(strict: Bool = false, terms: Registry? = nil, comments: Bool = true) {
@@ -885,6 +889,13 @@ final class Decompiler {
         state.isInitializer = isInitializer
         state.errorNames = errorNames
         state.plan = plan
+        // What the file keeps of the source of the handler: its comments, its empty lines, and
+        // where its `using terms from` blocks end. Not for code that no compiler wrote: its
+        // stored source is not the source of that code.
+        let kept = self.options.comments && !isInitializer ? self.storedSource(of: function) : HandlerSource()
+        if plan == nil, !usesOtherValues {
+            state.usingTermsEnds = kept.usingTerms.count <= maximumUsingTermsBlocks ? kept.usingTerms : []
+        }
         if try self.read(decoded.instructions, state, usesOtherValues ? [] : stack.depths) {
             usesOtherValues = true
         }
@@ -899,18 +910,14 @@ final class Decompiler {
         if isInitializer, isWhole {
             self.initializerDefinitions[ObjectIdentifier(function.raw)] = state.definedLiterals
         }
-        // The comments of the file are put among the statements that the code gave. Not for code
-        // that no compiler wrote: its stored source is not the source of that code, and the lines
-        // that the tool adds there must not be taken for those of the file.
-        let isAsCompiled = plan == nil && !usesOtherValues && !state.usesOtherValues
-        if self.options.comments, !isInitializer {
-            if isAsCompiled {
-                self.addComments(to: handler, of: function, state.places)
-            } else {
-                self.leaveComments(of: function)
-            }
+        // The comments of the file are put among the statements that the code gave. In code that
+        // no compiler wrote, the lines that the tool adds must not be taken for those of the file.
+        if plan == nil, !usesOtherValues, !state.usesOtherValues {
+            self.addComments(kept, to: handler, of: function, &state.places)
+        } else if kept.commentCount > 0 {
+            self.report(function.offset, "the file keeps comments for this handler (\(kept.commentCount)): they are not printed, because its code is not what a compiler writes")
         }
-        handler.body = self.nestUsingTerms(handler.body)
+        handler.body = self.nestUsingTerms(handler.body, state.places)
         if plan != nil {
             handler.body = self.withUnreached(handler.body, state.unreached).statements
         }
@@ -925,8 +932,8 @@ final class Decompiler {
     }
 
     /**
-     Reads the comments of a handler from its stored source, and puts
-     them among its statements (see `placeComments`).
+     Reads what the file keeps of the source of a handler: see
+     `HandlerSource`.
 
      The function holds the stored source of its statements. For a
      handler of a script object defined in a handler, in a run-only
@@ -934,31 +941,26 @@ final class Decompiler {
      handler also gets the comments before the statements of its
      script (`statementComments`).
      */
-    func addComments(to handler: Handler, of function: Function, _ places: CodePlaces) {
+    func storedSource(of function: Function) -> HandlerSource {
         let source = function.source.isNull ? self.storedBodies.removeValue(forKey: ObjectIdentifier(function.raw)) ?? .null : function.source
-        var found = source.handlerComments
+        var found = source.handlerSource
         found.placed += self.statementComments.removeValue(forKey: ObjectIdentifier(function.raw)) ?? []
-        if let opening = found.opening {
-            handler.comments.opening = opening
-            self.keep(opening, in: function.offset)
-        }
-        for comment in found.placed.compactMap(\.comment) {
-            self.keep(comment, in: function.offset)
-        }
-        self.placeComments(found.placed, in: handler, places)
+        return found
     }
 
     /**
-     Tells that the comments of a handler are not printed, when its
-     stored source has some: see `function`.
+     Puts the comments and the empty lines of the stored source of a
+     handler among its statements (see `placeComments`).
      */
-    func leaveComments(of function: Function) {
-        let source = function.source.isNull ? self.storedBodies.removeValue(forKey: ObjectIdentifier(function.raw)) ?? .null : function.source
-        let found = source.handlerComments
-        let count = found.placed.count { $0.comment != nil } + (found.opening == nil ? 0 : 1)
-        if count > 0 {
-            self.report(function.offset, "the file keeps comments for this handler (\(count)): they are not printed, because its code is not what a compiler writes")
+    func addComments(_ stored: HandlerSource, to handler: Handler, of function: Function, _ places: inout CodePlaces) {
+        if let opening = stored.opening {
+            handler.comments.opening = opening
+            self.keep(opening, in: function.offset)
         }
+        for comment in stored.placed.compactMap(\.comment) {
+            self.keep(comment, in: function.offset)
+        }
+        self.placeComments(stored.placed, in: handler, &places)
     }
 
     /**
@@ -977,9 +979,14 @@ final class Decompiler {
         for (index, inst) in instructions.enumerated() {
             state.closeAt(inst.offset)
             state.closeLogic(inst.offset)
+            state.endUsingTerms(at: inst.offset)
             if let plan = state.plan {
                 state.mark(inst.offset)
                 state.noteReach(plan.reaches(inst.offset))
+            }
+            if state.startsStatement {
+                state.statementStart = inst.offset
+                state.startsStatement = false
             }
             state.offset = inst.offset
             do {
@@ -1466,8 +1473,12 @@ final class Decompiler {
      Puts in each `using terms from` block the statements that follow
      it. The compiled script says where a block starts, not where it
      ends (see `State.discard`), and the block only tells the compiler
-     which words to read: so it is given all that is left of the block
-     around it.
+     which words to read.
+
+     An editable script keeps where the block ends
+     (`State.endUsingTerms`): the block is given the statements that
+     start before that offset. Without it, the block is given all that
+     is left of the block around it:
 
      ```
      using terms from application "Finder"      using terms from application "Finder"
@@ -1478,39 +1489,50 @@ final class Decompiler {
 
      A comment of the source that ends the last line of the block
      follows the block as `placeComments` left it: it stays after it.
+
+     - `places`: where the statements start in the code, and where the
+       blocks end.
      */
-    func nestUsingTerms(_ statements: [any Stmt]) -> [any Stmt] {
+    func nestUsingTerms(_ statements: [any Stmt], _ places: CodePlaces = CodePlaces()) -> [any Stmt] {
         // From the last statement to the first: `after` is what follows, last first.
         var after: [any Stmt] = []
         for statement in statements.reversed() {
             switch statement {
             case let node as If:
-                node.then = self.nestUsingTerms(node.then)
-                node.else = self.nestUsingTerms(node.else)
+                node.then = self.nestUsingTerms(node.then, places)
+                node.else = self.nestUsingTerms(node.else, places)
             case let node as Repeat:
-                node.body = self.nestUsingTerms(node.body)
+                node.body = self.nestUsingTerms(node.body, places)
             case let node as Try:
-                node.body = self.nestUsingTerms(node.body)
-                node.errorBody = self.nestUsingTerms(node.errorBody)
+                node.body = self.nestUsingTerms(node.body, places)
+                node.errorBody = self.nestUsingTerms(node.errorBody, places)
             case let node as Tell:
-                node.body = self.nestUsingTerms(node.body)
+                node.body = self.nestUsingTerms(node.body, places)
             case let node as Considering:
-                node.body = self.nestUsingTerms(node.body)
+                node.body = self.nestUsingTerms(node.body, places)
             case let node as Timeout:
-                node.body = self.nestUsingTerms(node.body)
+                node.body = self.nestUsingTerms(node.body, places)
             case let node as Transaction:
-                node.body = self.nestUsingTerms(node.body)
+                node.body = self.nestUsingTerms(node.body, places)
             default:
                 break
             }
             if let block = statement as? UsingTerms {
                 var body = Array(after.reversed())
-                after = [block]
+                // What follows the block, in order.
+                var following: [any Stmt] = []
                 if let comment = body.first as? SourceComment, comment.place == .endOfLine {
                     body.removeFirst()
-                    after = [comment, block]
+                    following = [comment]
+                }
+                if let end = places.ends[ObjectIdentifier(block)] {
+                    // A line with no place in the code goes with the statement before it.
+                    let inside = body.prefix { places.started[ObjectIdentifier($0)].map { $0 < end } ?? true }.count
+                    following += body[inside...]
+                    body.removeSubrange(inside...)
                 }
                 block.body = body
+                after = following.reversed() + [block]
             } else {
                 after.append(statement)
             }
@@ -1890,6 +1912,14 @@ final class Decompiler {
  few of them.
  */
 let maximumScriptObjectsInHandlers = 4096
+
+/**
+ How many `using terms from` blocks the stored source of one handler
+ can have for the tool to use where they end. Each block that the code
+ starts is looked up among them, so a file made with very many of them
+ would be read slowly. A real handler has a few.
+ */
+let maximumUsingTermsBlocks = 1024
 
 /**
  How many instructions are read in one script, all its handlers

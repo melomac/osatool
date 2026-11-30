@@ -180,6 +180,17 @@ final class Block {
  last one of its code or the one after. A block is noted with the
  instruction that opened it: what comes before in the code is its
  first line, and what comes after is its statements.
+
+ A statement is also noted with the first instruction that was read
+ for it: the one after the instruction that made the statement before.
+ It is where the code of the statement starts, or a little before:
+
+ ```
+ 0011  StoreResult                 log y            made at 0x11
+ 0012  GetResult                   (an empty line)  starts at 0x12
+ 0013  StoreResult
+ 0014  PushVariable z          log z                starts at 0x13
+ ```
  */
 struct CodePlaces {
     /** The instructions of one list of statements: those after `after`, up to `last`. */
@@ -190,16 +201,49 @@ struct CodePlaces {
 
     /** For each statement, the offset of the instruction that made it. */
     private(set) var made: [ObjectIdentifier: Int] = [:]
+    /** For each statement, the offset of the first instruction that was read for it. */
+    private(set) var started: [ObjectIdentifier: Int] = [:]
     /** For each block, its lists of statements, in the order of `Stmt.bodies`. */
     var parts: [ObjectIdentifier: [Part]] = [:]
+    /**
+     For a `using terms from` block, the offset where the stored
+     source ends it: the statements that start before it are those of
+     the block (see `State.endUsingTerms`).
+     */
+    var ends: [ObjectIdentifier: Int] = [:]
 
-    /** Notes the instruction that made a statement. The first one noted is kept. */
-    mutating func note(_ statement: any Stmt, at offset: Int) {
+    /** Notes the instruction that made a statement, and the first one read for it. What is noted first is kept. */
+    mutating func note(_ statement: any Stmt, at offset: Int, from start: Int) {
         let key = ObjectIdentifier(statement)
         if self.made[key] == nil {
             self.made[key] = offset
         }
+        self.noteStart(statement, at: start)
     }
+
+    /** Notes where a line starts that is no code: a comment or an empty line of the source, put where its offset says. */
+    mutating func noteStart(_ statement: any Stmt, at start: Int) {
+        let key = ObjectIdentifier(statement)
+        if self.started[key] == nil {
+            self.started[key] = start
+        }
+    }
+}
+
+/**
+ A `using terms from` block whose statements are being read.
+
+ - `block`: the open block that the line is in.
+ - `application`: the application whose words are known inside, or
+   `nil` for `using terms from scripting additions`.
+ - `end`: the offset where the stored source ends the block, or `nil`
+   when it does not say: the block then lasts to the end of `block`.
+ */
+struct OpenUsingTerms {
+    let node: UsingTerms
+    let block: Block
+    let application: ApplicationName?
+    var end: Int?
 }
 
 /** The left side of an `and` / `or` waiting for its right side. */
@@ -227,7 +271,10 @@ final class State {
     var stack: [any Expr] = []
     var blocks: [Block] = [Block(.root)]
     /** The `using terms from` blocks met so far, each with the block it is in: see `terms`. */
-    var usingTermsScopes: [(block: Block, application: ApplicationName)] = []
+    /** The `using terms from` blocks that are open: see `endUsingTerms`. */
+    var openUsingTerms: [OpenUsingTerms] = []
+    /** Where the stored source of the handler has its `using terms from` blocks: see `HandlerSource.usingTerms`. */
+    var usingTermsEnds: [(start: Int, end: Int)] = []
     var pending: any Expr?
     /** The parts of an assignment to a pattern, found so far: see `PatternPart`. */
     var patternParts: [PatternPart] = []
@@ -308,6 +355,10 @@ final class State {
     var offset = 0
     /** Where the statements made so far are in the code. */
     var places = CodePlaces()
+    /** The offset of the first instruction read since the last statement was made: see `CodePlaces.started`. */
+    var statementStart = 0
+    /** True when the next instruction is the first one read since a statement was made. */
+    var startsStatement = true
 
     init(decompiler: Decompiler, function: Function, handler: Handler, variables: [String] = [], parentScopes: [NameScope] = []) {
         self.decompiler = decompiler
@@ -417,7 +468,8 @@ final class State {
 
     /** Adds a statement to the innermost open block, as it is. */
     func append(_ statement: any Stmt) {
-        self.places.note(statement, at: self.offset)
+        self.places.note(statement, at: self.offset, from: self.statementStart)
+        self.startsStatement = true
         let current = self.blocks[self.blocks.count - 1]
         switch current.scope {
         case .root:
@@ -599,8 +651,9 @@ final class State {
         block.stackBase = self.stack.count
         block.openedAt = self.offset
         if let node = block.scope.statement {
-            self.places.note(node, at: self.offset)
+            self.places.note(node, at: self.offset, from: self.statementStart)
         }
+        self.startsStatement = true
         self.blocks.append(block)
         if self.plan != nil {
             if !self.isReached, let node = block.scope.statement {
@@ -686,9 +739,9 @@ final class State {
             return scoped
         }
         for block in self.blocks.reversed() {
-            // `using terms from` lasts to the end of the block it is in.
-            if let inner = self.usingTermsScopes.last(where: { $0.block === block }) {
-                return scoped(inner.application)
+            // `using terms from` lasts to the end of the block it is in, or to where the stored source ends it.
+            if let application = self.openUsingTerms.last(where: { $0.block === block && $0.application != nil })?.application {
+                return scoped(application)
             }
             guard
                 let node = block.scope.tellNode,
@@ -704,6 +757,75 @@ final class State {
             }
         }
         return all
+    }
+
+    /**
+     Returns where the stored source ends the `using terms from` block
+     whose first line has the instruction at `offset`, or `nil` when it
+     has no such block. Of two blocks, one inside the other, the inner
+     one is taken.
+     */
+    func usingTermsEnd(at offset: Int) -> Int? {
+        var found: (start: Int, end: Int)?
+        for block in self.usingTermsEnds where block.start <= offset && offset < block.end {
+            if let other = found, other.start > block.start || (other.start == block.start && other.end <= block.end) {
+                continue
+            }
+            found = block
+        }
+        return found?.end
+    }
+
+    /**
+     Ends the `using terms from` blocks that the stored source ends
+     before the instruction at `pc`.
+
+     The code says where such a block starts, and nothing says where
+     it ends. An editable script keeps it: the record of the block has
+     the offset of its end.
+
+     ```
+     0010  PushIt, PushLiteral 'osax', MakeObjectAlias, Pop    using terms from scripting additions
+     0014  Push3, Push0, MessageSend log                           log 3
+     0019  StoreResult                                         end using terms from: the block ends at 0x19
+     001a  …                                                   the statement after the block
+     ```
+
+     The end is the offset of the last instruction of the block, or
+     the one after: the next statement starts there, or one further.
+     So the block is ended at the first instruction at that offset or
+     after it where no statement is being read.
+
+     The stored source is data of the file. An end that is in the
+     middle of a statement, or of a block inside this one, is not the
+     end of a block of this code: it is not used, and the block lasts
+     to the end of the block around it, as it does with no stored
+     source.
+     */
+    func endUsingTerms(at pc: Int) {
+        guard self.openUsingTerms.contains(where: { $0.end.map { pc >= $0 } ?? false }) else {
+            return
+        }
+        let current = self.blocks[self.blocks.count - 1]
+        let isBetweenStatements = self.stack.count <= current.stackBase && self.pending == nil && self.patternParts.isEmpty && self.logic.isEmpty
+        for index in self.openUsingTerms.indices.reversed() {
+            let open = self.openUsingTerms[index]
+            guard
+                let end = open.end,
+                pc >= end
+            else {
+                continue
+            }
+            if open.block === current, isBetweenStatements {
+                self.openUsingTerms.remove(at: index)
+            } else if !self.blocks.contains(where: { $0 === open.block }) {
+                // The block around it is closed, and this one with it.
+                self.openUsingTerms.remove(at: index)
+            } else if pc > end {
+                self.openUsingTerms[index].end = nil
+                self.places.ends[ObjectIdentifier(open.node)] = nil
+            }
+        }
     }
 
     /**

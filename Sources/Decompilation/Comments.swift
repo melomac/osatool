@@ -13,8 +13,9 @@ import Model
  its tree is a value that the code of the handler uses, and it stays.
 
  The tool prints a script from its code, never from this tree. It only
- takes the comments and the empty lines from it, because the code has
- none. Three kinds of record are read, and the name of a declaration:
+ takes from it what the code does not have: the comments, the empty
+ lines, and where a `using terms from` block ends. A few kinds of
+ record are read, and the name of a declaration:
 
  ```
  block (107)     [3] a list of items: lines, statements, declarations
@@ -23,6 +24,7 @@ import Model
  handler (105)   [3] its first line, with its name in [3]     [4] its statements
  script (104)    [3] its name                                 [4] its declarations
  property (106)  [3] its name
+ using terms from (119)      only its two offsets are read
  ```
 
  The type of a line record says what it adds to what it holds:
@@ -60,6 +62,7 @@ enum SourceTag {
     static let property: UInt8 = 106
     static let block: UInt8 = 107
     static let line: UInt8 = 108
+    static let usingTerms: UInt8 = 119
 }
 
 extension Statement {
@@ -176,31 +179,45 @@ struct PlacedLine {
     var end: Int
 }
 
-/** The comments and the empty lines of the stored source of one handler. */
-struct HandlerComments {
+/**
+ What the tool takes from the stored source of one handler: its
+ comments, its empty lines, and its `using terms from` blocks.
+ */
+struct HandlerSource {
     /** The comment at the end of the first line of the handler. */
     var opening: SourceComment?
     /** The lines among its statements, in the order of the source. */
     var placed: [PlacedLine] = []
+    /**
+     The two offsets of each `using terms from` block that has code:
+     where the code of its first line starts, and where the block
+     ends (see `State.endUsingTerms`). The code says only the first.
+     */
+    var usingTerms: [(start: Int, end: Int)] = []
+
+    /** How many comments there are, without the empty lines. */
+    var commentCount: Int {
+        self.placed.count { $0.comment != nil } + (self.opening == nil ? 0 : 1)
+    }
 }
 
 extension Value {
     /**
-     Reads the comments and the empty lines of a handler from what its
-     record holds for its statements.
+     Reads the comments, the empty lines and the `using terms from`
+     blocks of a handler from what its record holds for its statements.
 
      Every record under it is visited once, in the order of the source.
      A script object defined in the handler is not entered: its
      comments are those of its own declarations (see
-     `declarationComments`). The values still to visit wait in a list,
+     `DeclarationComments`). The values still to visit wait in a list,
      so that a deep tree does not use the stack.
      */
-    var handlerComments: HandlerComments {
+    var handlerSource: HandlerSource {
         enum Work {
             case visit(Value)
             case add(PlacedLine)
         }
-        var result = HandlerComments()
+        var result = HandlerSource()
         let (opening, body) = self.takingOpening
         result.opening = opening
         var seen = Visited()
@@ -222,6 +239,10 @@ extension Value {
                     continue
                 }
                 guard record.isLine else {
+                    // Outside the handlers such a block has no code, and its offsets are both 0.
+                    if record.tag == SourceTag.usingTerms, record.start < record.end {
+                        result.usingTerms.append((Int(record.start), Int(record.end)))
+                    }
                     for child in record.children.reversed() where child.hasChildren {
                         waiting.append(.visit(child))
                     }
@@ -629,9 +650,10 @@ extension Decompiler {
      after it.
 
      - `handler`: the handler, with its statements as the code gave them.
-     - `places`: where these statements are in the code.
+     - `places`: where these statements are in the code. Each line that
+       is added is noted there too, at its first offset.
      */
-    func placeComments(_ comments: [PlacedLine], in handler: Handler, _ places: CodePlaces) {
+    func placeComments(_ comments: [PlacedLine], in handler: Handler, _ places: inout CodePlaces) {
         guard !comments.isEmpty else {
             return
         }
@@ -659,9 +681,13 @@ extension Decompiler {
             let position = target.position(rank)
             guard let comment = placed.comment else {
                 // An empty line goes where a comment on a line of its own would.
-                target.added.append((position, 2, order, Blank(hasCode: false)))
+                let empty = Blank(hasCode: false)
+                places.noteStart(empty, at: placed.start)
+                target.added.append((position, 2, order, empty))
                 continue
             }
+            // Where the line is in the code: `nestUsingTerms` asks whether it is inside a block.
+            places.noteStart(comment, at: placed.start)
             switch comment.place {
             case .ownLine:
                 target.added.append((position, 2, order, comment))

@@ -43,8 +43,11 @@ public struct DecompileOptions: Sendable {
      says what its author wanted to say. It is printed so that it stays
      a comment, and `commentCount` tells how many there are.
 
-     Without them, the source is made from the code alone, as the one
-     of a run-only script is.
+     The file also keeps where a `using terms from` block ends in a
+     handler, which the code does not say: the block ends there.
+
+     Without all this, the source is made from the code alone, as the
+     one of a run-only script is.
      */
     public var comments: Bool
 
