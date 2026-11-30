@@ -30,9 +30,9 @@
 #                             finding with `bytecode-`
 #
 # Seeds are copied into the corpus at every start, so a new test file is
-# fuzzed too: the sample scripts and the compiled probes of Tests/testdata,
-# for bytecode the code of each of their functions, and for terminology
-# some small files made here.
+# fuzzed too: the sample scripts, the compiled probes and the scripts with
+# comments of Tests/testdata, for bytecode the code of each function of
+# the first two, and for terminology some small files made here.
 #
 # libFuzzer is not part of Xcode's Swift. A swift.org toolchain is needed
 # (for example one installed with swiftly).
@@ -117,6 +117,11 @@ if [ "$TARGET" = scripts ]; then
     done
     for file in Tests/testdata/jxa/*.scpt; do
         seed "$file" "jxa-$(basename "$file")"
+    done
+    # Scripts that keep their source: its comments, its empty lines and
+    # the forms of its statements are read from records of their own.
+    for file in Tests/testdata/comments/*.scpt; do
+        seed "$file" "comments-$(basename "$file")"
     done
     WORK=$(mktemp -d)
     probes "$WORK"
