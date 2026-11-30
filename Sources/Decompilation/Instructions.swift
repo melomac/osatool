@@ -88,7 +88,7 @@ extension State {
         case let .of(end): self.beginOf(end: end)
         case .endOf: self.endOf()
         // An empty line that ends a block: see `Blank`.
-        case .getResult: self.emit(Blank())
+        case .getResult: self.emptyLastLine()
         // Opcodes that leave no trace in the source. `PushNext` gives a
         // value used at run time by the `Continue` that follows it.
         case .pushNext, .endDefineActor, .matchLiteral:
@@ -144,8 +144,8 @@ extension State {
      `takePatternPart`), or the store is a statement that ends here.
 
      Inside a handler, `using terms from` leaves its application, pushed
-     and removed at once. Nothing in the code says where the block ends
-     (see `endUsingTerms`):
+     and removed at once. Most often nothing in the code says where the
+     block ends (see `endUsingTerms`, `endUsingTermsAfterEmptyLine`):
 
      ```
      using terms from application "Finder"       PushLiteral, Pop
@@ -444,10 +444,69 @@ extension State {
     }
 
     /**
+     `GetResult`: the empty line, or the comment, that ends a block (see
+     `Blank`). The block that is open is noted, with the `using terms
+     from` block that is the innermost one in it: the next instruction
+     says whether the line ends that one (`endUsingTermsAfterEmptyLine`).
+     */
+    func emptyLastLine() {
+        let current = self.blocks[self.blocks.count - 1]
+        self.emptyLine = (current, self.openUsingTerms.last { $0.block === current }?.node)
+        self.emit(Blank())
+    }
+
+    /**
+     Ends a `using terms from` block at the empty line that ends it.
+
+     Nothing in the code closes such a block. But when its last line is
+     an empty line or a comment, the compiler writes `GetResult` for
+     that line, as for any block, and then `StoreResult` for the block,
+     because a statement follows it:
+
+     ```
+     using terms from scripting additions      PushIt, PushLiteral 'osax', MakeObjectAlias, Pop
+         log 1                                 Push1, Push0, MessageSend log, StoreResult
+                                               GetResult
+     end using terms from                      StoreResult
+     log 2                                     Push2, Push0, MessageSend log
+     ```
+
+     `GetResult` then `StoreResult`, in one list of statements, is in no
+     other place: an empty line among statements has no code, and every
+     other block is closed between the two, by an instruction or by the
+     end of its code. The compiler was asked. So the innermost `using
+     terms from` block of that list ends there, at the offset of the
+     `StoreResult`, as the stored source of the script would say
+     (`endUsingTerms`).
+
+     When the block is the last statement of the list, no `StoreResult`
+     follows, and the empty line can as well be the one of the block
+     around it: the two sources compile to the same code.
+     */
+    func endUsingTermsAfterEmptyLine() {
+        let current = self.blocks[self.blocks.count - 1]
+        guard
+            let line = self.emptyLine,
+            line.block === current,
+            let node = line.usingTerms,
+            self.stack.count <= current.stackBase,
+            self.pending == nil,
+            let index = self.openUsingTerms.lastIndex(where: { $0.node === node })
+        else {
+            return
+        }
+        self.openUsingTerms.remove(at: index)
+        self.places.ends[ObjectIdentifier(node)] = self.offset
+    }
+
+    /**
      Ends a statement: the value on the stack is assigned to the pending
      target, or becomes a statement of its own.
      */
     func storeResult() {
+        if self.previous == .getResult {
+            self.endUsingTermsAfterEmptyLine()
+        }
         if self.stack.isEmpty {
             return
         }

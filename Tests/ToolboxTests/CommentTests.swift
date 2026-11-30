@@ -20,7 +20,9 @@ import TestSupport
  An editable script keeps every comment. `run_only_script_object` is
  compiled run-only: such a script keeps the comments of a script
  object that is defined in a handler, and no other. In its source, a
- comment that is lost starts with `lost:`.
+ comment that is lost starts with `lost:`. `run_only_using_terms` is
+ compiled run-only too: it has what the code alone says of the end of
+ a `using terms from` block.
 
  `Scripts/update-comments.sh` writes the last two files again. None of
  these scripts tells an application.
@@ -30,7 +32,7 @@ private let commentFixtures: [String] = ((try? TestData.names(in: "comments", su
 /** How many comments each script has in its source, and how many of them its compiled form keeps. */
 private let commentCounts = [
     "declarations": 21, "empty_lines": 4, "kinds": 12, "positions": 33, "run_only_script_object": 9, "script_object_statements": 8,
-    "using_terms": 4,
+    "run_only_using_terms": 0, "using_terms": 4,
 ]
 
 /**
@@ -90,9 +92,11 @@ func `a script is printed without its comments when asked`(name: String) throws 
 
 /**
  The code says where a `using terms from` block starts in a handler,
- and not where it ends. With the stored source, each block ends where
- the source ends it. Without it, the block lasts to the end of the
- block around it.
+ and most often not where it ends. With the stored source, each block
+ ends where the source ends it. Without it, a block ends at its last
+ line when that line is empty, or a comment, and a statement follows:
+ the code has that line. Any other block lasts to the end of the block
+ around it.
  */
 @Test func `a using terms block ends where the source ends it`() throws {
     let script = try TestData.bytes("comments/using_terms.scpt")
@@ -115,6 +119,19 @@ func `a script is printed without its comments when asked`(name: String) throws 
         using terms from scripting additions
             log 1
             log 2
+            using terms from scripting additions
+
+    """))
+    // The block that a comment ends, and the one that an empty line ends: the code has an empty line there.
+    #expect(alone.contains("""
+                log 3
+
+            end using terms from
+            log 4
+            using terms from scripting additions
+                log 5
+
+            end using terms from
             using terms from scripting additions
 
     """))

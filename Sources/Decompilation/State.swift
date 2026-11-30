@@ -273,6 +273,12 @@ final class State {
     /** The `using terms from` blocks met so far, each with the block it is in: see `terms`. */
     /** The `using terms from` blocks that are open: see `endUsingTerms`. */
     var openUsingTerms: [OpenUsingTerms] = []
+    /**
+     Where the empty line of the last `GetResult` is: the block that
+     was open, and the `using terms from` block that was the innermost
+     one there. See `endUsingTermsAfterEmptyLine`.
+     */
+    var emptyLine: (block: Block, usingTerms: UsingTerms?)?
     /** Where the stored source of the handler has its `using terms from` blocks: see `HandlerSource.usingTerms`. */
     var usingTermsEnds: [(start: Int, end: Int)] = []
     var pending: any Expr?
@@ -787,8 +793,9 @@ final class State {
      Ends the `using terms from` blocks that the stored source ends
      before the instruction at `pc`.
 
-     The code says where such a block starts, and nothing says where
-     it ends. An editable script keeps it: the record of the block has
+     The code says where such a block starts, and most often nothing
+     says where it ends (see `endUsingTermsAfterEmptyLine` for the one
+     case). An editable script keeps it: the record of the block has
      the offset of its end.
 
      ```

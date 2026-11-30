@@ -7,7 +7,8 @@
 # An editable script keeps its comments, its empty lines and where its
 # `using terms from` blocks end, so each one is compiled as an editable
 # script. A script whose name starts with `run_only_` is
-# compiled run-only: it shows the comments that such a script keeps.
+# compiled run-only: it shows what such a script keeps, or what its
+# code alone says.
 #
 # Run it after a change to one of these sources, or when a change to
 # the output is wanted. Review the difference with

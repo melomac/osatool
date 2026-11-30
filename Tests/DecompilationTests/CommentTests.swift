@@ -478,6 +478,87 @@ private func usingTermsHandler() -> (handler: Handler, places: CodePlaces, outer
     #expect(s.terms?.command(reveal) == nil)
 }
 
+/**
+ Reads `GetResult` then `StoreResult`, as `Decompiler.read` does: the
+ second one knows the instruction before it.
+ */
+private func readEmptyLine(_ s: State, at offset: Int) throws {
+    s.offset = offset
+    try s.instruction(instruction(80, "GetResult", offset))
+    s.previous = .getResult
+}
+
+private func readStoreResult(_ s: State, at offset: Int) throws {
+    s.offset = offset
+    try s.instruction(instruction(79, "StoreResult", offset))
+    s.previous = .storeResult
+}
+
+/** Two `using terms from` blocks that are open in the statements of the handler, with no end known. */
+private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: UsingTerms) {
+    let s = try contractState()
+    let (outer, inner) = (UsingTerms(), UsingTerms())
+    s.openUsingTerms = [outer, inner].map { OpenUsingTerms(node: $0, block: s.blocks[0], application: nil, end: nil) }
+    return (s, outer, inner)
+}
+
+/**
+ The code has one trace of the end of a `using terms from` block: when
+ its last line is empty, or a comment, and a statement follows the
+ block, the compiler writes `GetResult` then `StoreResult`. The
+ innermost block of the list ends there.
+ */
+@Test func `an empty last line ends a using terms block`() throws {
+    let (s, outer, inner) = try twoOpenBlocks()
+    try readEmptyLine(s, at: 10)
+    try readStoreResult(s, at: 11)
+    #expect(s.openUsingTerms.count == 1 && s.openUsingTerms[0].node === outer)
+    #expect(s.places.ends[ObjectIdentifier(inner)] == 11 && s.places.ends[ObjectIdentifier(outer)] == nil)
+    // The empty line is a statement of the block: it starts before the end.
+    let blank = try #require(s.handler.body.first as? Blank)
+    #expect(s.handler.body.count == 1 && blank.hasCode)
+    // The next one ends the block around it.
+    try readEmptyLine(s, at: 20)
+    try readStoreResult(s, at: 21)
+    #expect(s.openUsingTerms.isEmpty && s.places.ends[ObjectIdentifier(outer)] == 21)
+}
+
+/** Any other `StoreResult` ends no block. */
+@Test func `what does not end a using terms block`() throws {
+    // Another instruction is between the two.
+    var (s, _, _) = try twoOpenBlocks()
+    try readEmptyLine(s, at: 10)
+    s.previous = .pushMe
+    try readStoreResult(s, at: 12)
+    #expect(s.openUsingTerms.count == 2 && s.places.ends.isEmpty)
+    // The empty line ends another block, which is closed between the two: `else … end if`.
+    (s, _, _) = try twoOpenBlocks()
+    s.blocks.append(Block(.if(If(condition: BooleanLiteral(value: true)))))
+    try readEmptyLine(s, at: 10)
+    s.blocks.removeLast()
+    try readStoreResult(s, at: 11)
+    #expect(s.openUsingTerms.count == 2 && s.places.ends.isEmpty)
+    // A value is there to store: the instruction ends a statement.
+    (s, _, _) = try twoOpenBlocks()
+    try readEmptyLine(s, at: 10)
+    s.stack = [NumberLiteral(integer: 1)]
+    try readStoreResult(s, at: 11)
+    #expect(s.openUsingTerms.count == 2 && s.places.ends.isEmpty)
+    // The stored source ended the inner block at this place already: the block around it stays.
+    let (state, outer, inner) = try twoOpenBlocks()
+    state.openUsingTerms[1].end = 11
+    state.places.ends[ObjectIdentifier(inner)] = 11
+    try readEmptyLine(state, at: 10)
+    state.endUsingTerms(at: 11)
+    try readStoreResult(state, at: 11)
+    #expect(state.openUsingTerms.count == 1 && state.openUsingTerms[0].node === outer && state.places.ends[ObjectIdentifier(outer)] == nil)
+    // No block is open.
+    let none = try contractState()
+    try readEmptyLine(none, at: 10)
+    try readStoreResult(none, at: 11)
+    #expect(none.places.ends.isEmpty)
+}
+
 /** Of two blocks of the stored source, one inside the other, the inner one has the instruction. */
 @Test func `the stored block of a using terms line`() throws {
     let s = try contractState()
