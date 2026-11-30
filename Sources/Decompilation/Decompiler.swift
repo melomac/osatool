@@ -12,10 +12,13 @@ package struct RebuildOptions {
     package var strict: Bool
     /** The words of the language and of the applications. Without them, codes are printed raw. */
     package var terms: Registry?
+    /** When true, the comments that the file keeps are put in the syntax tree: see `SourceTag`. */
+    package var comments: Bool
 
-    package init(strict: Bool = false, terms: Registry? = nil) {
+    package init(strict: Bool = false, terms: Registry? = nil, comments: Bool = true) {
         self.strict = strict
         self.terms = terms
+        self.comments = comments
     }
 }
 
@@ -23,6 +26,8 @@ package struct RebuildOptions {
 package struct RebuiltScript {
     package var script: Script
     package var diagnostics: [Diagnostic]
+    /** How many comments of the file are in the syntax tree. */
+    package var commentCount = 0
 }
 
 /**
@@ -56,19 +61,24 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
     for object in table.parentObjects {
         output.members.append(.object(decompiler.scriptObject(object, [rootScope])))
     }
+    let comments = decompiler.declarationComments(of: table)
     for entry in table.entries {
         switch entry.kind {
         case .value:
-            decompiler.rootValue(entry)
+            decompiler.rootValue(entry, comments)
             // A handler that the value of a property holds: see `printHeldHandlers`.
             output.members.append(contentsOf: decompiler.takeHandlersDefinedAtRunTime())
         case let .scriptObjects(tables):
             for object in tables {
-                output.members.append(.object(decompiler.scriptObject(object, [rootScope])))
+                let node = decompiler.scriptObject(object, [rootScope])
+                decompiler.give(comments.take(SourceTag.scriptObject, DeclarationName(object.name)), to: node, in: object.entryOffset)
+                output.members.append(.object(node))
             }
         case let .function(function):
             do {
+                let note = decompiler.takeNote(of: function, from: comments)
                 let handler = try decompiler.function(function, [rootScope], isTopLevel: true)
+                decompiler.give(note, to: handler, in: function.offset)
                 decompiler.nameAfterEntry(handler, entry, function)
                 // The statements at the top level of a script are its run
                 // handler, and the compiler puts it after everything else.
@@ -93,7 +103,9 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
     if let line = decompiler.globalsLine(for: output.members, of: table, names: rootScope.names) {
         output.members.insert(line, at: output.members.firstIndex { $0.use == nil } ?? output.members.count)
     }
-    return RebuiltScript(script: output, diagnostics: decompiler.allDiagnostics)
+    output.comments.inside = decompiler.rest(of: comments)
+    decompiler.keep(output.comments, in: 0)
+    return RebuiltScript(script: output, diagnostics: decompiler.allDiagnostics, commentCount: decompiler.commentCount)
 }
 
 /**
@@ -180,6 +192,21 @@ final class Decompiler {
     let script: CompiledScript
     let options: RebuildOptions
     let output = Script()
+    /** How many comments of the file are in the syntax tree: see `keep`. */
+    var commentCount = 0
+    /**
+     The comments before the statements of a script, or of a script
+     object, for the function of its run handler: the statements are
+     those of that handler (see `declarationComments`).
+     */
+    var statementComments: [ObjectIdentifier: [PlacedComment]] = [:]
+    /**
+     The stored source of the statements of a function that does not
+     hold it itself: a handler of a script object defined in a handler,
+     in a run-only script. The source of the script object has it (see
+     `takeNote`).
+     */
+    var storedBodies: [ObjectIdentifier: Value] = [:]
     var diagnostics: [Diagnostic] = []
     /** The number of diagnostics that were not kept: see `add`. */
     var diagnosticsLeftOut = 0
@@ -384,11 +411,11 @@ final class Decompiler {
      - any other code: a property named with a word of the language or
        of an application, such as `property size : 3`.
      */
-    func rootValue(_ entry: Entry) {
+    func rootValue(_ entry: Entry, _ comments: DeclarationComments) {
         guard
             let nameValue = entry.name,
             !nameValue.isConstant("pimr"),
-            let property = self.property(entry, of: self.script.table)
+            var property = self.property(entry, of: self.script.table)
         else {
             return
         }
@@ -396,7 +423,83 @@ final class Decompiler {
             self.output.members.append(.use(Use(name: library.name, alias: property.name)))
             return
         }
+        self.give(comments.take(SourceTag.property, DeclarationName(nameValue)), to: &property, in: entry.offset)
         self.output.members.append(.property(property))
+    }
+
+    /**
+     Reads the comments around the declarations of a script, or of a
+     script object, from its stored source.
+
+     The statements of a script are those of its run handler, and the
+     compiler puts that handler last. A comment before one of these
+     statements is kept for the function of that handler, which places
+     it among its statements (`addComments`).
+     */
+    func declarationComments(of table: ScriptTable) -> DeclarationComments {
+        guard self.options.comments else {
+            return DeclarationComments()
+        }
+        let run = table.functions.last { $0.name.eventCode == "aevtoapp" }
+        let comments = DeclarationComments(table.source, runItems: run?.sourceItems ?? [])
+        if let run, !comments.beforeStatements.isEmpty {
+            comments.run = ObjectIdentifier(run.raw)
+            self.statementComments[ObjectIdentifier(run.raw)] = comments.beforeStatements
+        }
+        return comments
+    }
+
+    /**
+     The comments that no declaration has taken, once they all have
+     taken theirs: those that the run handler did not place, then
+     `DeclarationComments.rest`.
+     */
+    func rest(of comments: DeclarationComments) -> [SourceComment] {
+        let unplaced = comments.run.flatMap { self.statementComments.removeValue(forKey: $0) } ?? []
+        return unplaced.map(\.comment) + comments.rest
+    }
+
+    /**
+     Takes the comments of a handler from those of the declarations
+     around it. When the function does not hold the stored source of
+     its statements, the one of the declaration is kept for it.
+     */
+    func takeNote(of function: Function, from comments: DeclarationComments) -> DeclarationComments.Note? {
+        let note = comments.take(SourceTag.handler, DeclarationName(function.name))
+        if let note, function.source.isNull, !note.body.isNull {
+            self.storedBodies[ObjectIdentifier(function.raw)] = note.body
+        }
+        return note
+    }
+
+    /** Gives a handler the comments before it and at the end of its last line. */
+    func give(_ note: DeclarationComments.Note?, to handler: Handler, in slot: Int) {
+        guard let note else {
+            return
+        }
+        handler.comments.before = note.comments.before
+        handler.comments.closing = note.comments.closing
+        self.keep(note.comments, in: slot)
+    }
+
+    /** Gives a script object the comments before it and at the end of its last line. */
+    func give(_ note: DeclarationComments.Note?, to object: ScriptObject, in slot: Int) {
+        guard let note else {
+            return
+        }
+        object.comments.before = note.comments.before
+        object.comments.closing = note.comments.closing
+        self.keep(note.comments, in: slot)
+    }
+
+    /** Gives a property the comments before it and at the end of its line. */
+    func give(_ note: DeclarationComments.Note?, to property: inout Property, in slot: Int) {
+        guard let note else {
+            return
+        }
+        property.comments.before = note.comments.before
+        property.comments.opening = note.comments.closing
+        self.keep(note.comments, in: slot)
     }
 
     /**
@@ -423,10 +526,14 @@ final class Decompiler {
         let object = ScriptObject(name: table.name.identifier(or: unnamedScriptObject))
         let scope = NameScope(table.names.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") })
         let scopes = [scope] + parentScopes
+        let comments = self.declarationComments(of: table)
+        object.comments.opening = comments.opening
         defer {
             if let line = self.globalsLine(for: object.members, of: table, names: scope.names) {
                 object.members.insert(line, at: 0)
             }
+            object.comments.inside = self.rest(of: comments)
+            self.keep(object.comments, in: table.entryOffset)
         }
         for child in table.parentObjects {
             object.members.append(.object(self.scriptObject(child, scopes)))
@@ -434,17 +541,22 @@ final class Decompiler {
         for entry in table.entries {
             switch entry.kind {
             case .value:
-                if let property = self.property(entry, of: table) {
+                if var property = self.property(entry, of: table) {
+                    self.give(comments.take(SourceTag.property, DeclarationName(entry.name)), to: &property, in: entry.offset)
                     object.members.append(.property(property))
                 }
                 object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
             case let .scriptObjects(tables):
                 for child in tables {
-                    object.members.append(.object(self.scriptObject(child, scopes)))
+                    let node = self.scriptObject(child, scopes)
+                    self.give(comments.take(SourceTag.scriptObject, DeclarationName(child.name)), to: node, in: child.entryOffset)
+                    object.members.append(.object(node))
                 }
             case let .function(function):
                 do {
+                    let note = self.takeNote(of: function, from: comments)
                     let handler = try self.function(function, scopes)
+                    self.give(note, to: handler, in: function.offset)
                     self.nameAfterEntry(handler, entry, function)
                     object.members.append(.handler(handler))
                     object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
@@ -787,6 +899,17 @@ final class Decompiler {
         if isInitializer, isWhole {
             self.initializerDefinitions[ObjectIdentifier(function.raw)] = state.definedLiterals
         }
+        // The comments of the file are put among the statements that the code gave. Not for code
+        // that no compiler wrote: its stored source is not the source of that code, and the lines
+        // that the tool adds there must not be taken for those of the file.
+        let isAsCompiled = plan == nil && !usesOtherValues && !state.usesOtherValues
+        if self.options.comments, !isInitializer {
+            if isAsCompiled {
+                self.addComments(to: handler, of: function, state.places)
+            } else {
+                self.leaveComments(of: function)
+            }
+        }
         handler.body = self.nestUsingTerms(handler.body)
         if plan != nil {
             handler.body = self.withUnreached(handler.body, state.unreached).statements
@@ -799,6 +922,43 @@ final class Decompiler {
             handler.body.insert(Comment(text: isUnstructured ? unstructuredMark : otherValuesMark), at: 0)
         }
         return handler
+    }
+
+    /**
+     Reads the comments of a handler from its stored source, and puts
+     them among its statements (see `placeComments`).
+
+     The function holds the stored source of its statements. For a
+     handler of a script object defined in a handler, in a run-only
+     script, the source of the object has it (`storedBodies`). A run
+     handler also gets the comments before the statements of its
+     script (`statementComments`).
+     */
+    func addComments(to handler: Handler, of function: Function, _ places: CodePlaces) {
+        let source = function.source.isNull ? self.storedBodies.removeValue(forKey: ObjectIdentifier(function.raw)) ?? .null : function.source
+        var found = source.handlerComments
+        found.placed += self.statementComments.removeValue(forKey: ObjectIdentifier(function.raw)) ?? []
+        if let opening = found.opening {
+            handler.comments.opening = opening
+            self.keep(opening, in: function.offset)
+        }
+        for placed in found.placed {
+            self.keep(placed.comment, in: function.offset)
+        }
+        self.placeComments(found.placed, in: handler, places)
+    }
+
+    /**
+     Tells that the comments of a handler are not printed, when its
+     stored source has some: see `function`.
+     */
+    func leaveComments(of function: Function) {
+        let source = function.source.isNull ? self.storedBodies.removeValue(forKey: ObjectIdentifier(function.raw)) ?? .null : function.source
+        let found = source.handlerComments
+        let count = found.placed.count + (found.opening == nil ? 0 : 1)
+        if count > 0 {
+            self.report(function.offset, "the file keeps comments for this handler (\(count)): they are not printed, because its code is not what a compiler writes")
+        }
     }
 
     /**
@@ -821,6 +981,7 @@ final class Decompiler {
                 state.mark(inst.offset)
                 state.noteReach(plan.reaches(inst.offset))
             }
+            state.offset = inst.offset
             do {
                 try state.instruction(inst)
             } catch {
@@ -1314,6 +1475,9 @@ final class Decompiler {
      set b to 2                                     set b to 2
                                                 end using terms from
      ```
+
+     A comment of the source that ends the last line of the block
+     follows the block as `placeComments` left it: it stays after it.
      */
     func nestUsingTerms(_ statements: [any Stmt]) -> [any Stmt] {
         // From the last statement to the first: `after` is what follows, last first.
@@ -1340,8 +1504,13 @@ final class Decompiler {
                 break
             }
             if let block = statement as? UsingTerms {
-                block.body = after.reversed()
+                var body = Array(after.reversed())
                 after = [block]
+                if let comment = body.first as? SourceComment, comment.place == .endOfLine {
+                    body.removeFirst()
+                    after = [comment, block]
+                }
+                block.body = body
             } else {
                 after.append(statement)
             }
@@ -1510,7 +1679,7 @@ final class Decompiler {
      more than `maximumScriptObjectsInHandlers` are rebuilt for one
      script. The object is then printed empty, with a diagnostic.
      */
-    func actor(_ raw: Vector, _ name: String?, _ parentScopes: [NameScope], in enclosing: State? = nil) -> ScriptObject {
+    func actor(_ raw: Vector, _ name: String?, _ parentScopes: [NameScope], in enclosing: State? = nil, source: Value = .null) -> ScriptObject {
         // Without a name from the handler, the name of the initializer is used.
         // A script object can have no name at all: `script … end script`.
         guard let initializer = Function(offset: 2, vector: raw) else {
@@ -1537,6 +1706,12 @@ final class Decompiler {
             return object
         }
         self.actorBudget -= 1
+        let comments = self.options.comments ? DeclarationComments(source) : DeclarationComments()
+        object.comments.opening = comments.opening
+        defer {
+            object.comments.inside = comments.rest
+            self.keep(object.comments, in: initializer.offset)
+        }
         var names = initializer.variables.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") }
         // The literals that the initializer defines as handlers, or `nil` when it could not be read to its end.
         var defined: [Int]?
@@ -1547,6 +1722,19 @@ final class Decompiler {
             // The names that the statements were made with: two variables of one name are printed as two (see `distinctNames`).
             names = self.handlerUse[ObjectIdentifier(handler)]?.locals ?? names
             globals = self.addMembers(handler, to: object, of: initializer, names: names)
+            // The properties and the script objects of the object take their comments, by their names.
+            object.members = object.members.map { member in
+                switch member {
+                case var .property(property) where property.keyword == nil:
+                    self.give(comments.take(SourceTag.property, DeclarationName(word: property.name)), to: &property, in: initializer.offset)
+                    return .property(property)
+                case let .object(inner):
+                    self.give(comments.take(SourceTag.scriptObject, DeclarationName(word: inner.name)), to: inner, in: initializer.offset)
+                    return member
+                default:
+                    return member
+                }
+            }
             defined = self.initializerDefinitions.removeValue(forKey: ObjectIdentifier(raw))
         } catch {
             self.report(initializer.offset, error.message)
@@ -1566,7 +1754,9 @@ final class Decompiler {
                 continue
             }
             do {
+                let note = self.takeNote(of: procedure, from: comments)
                 let handler = try self.function(procedure, scopes)
+                self.give(note, to: handler, in: index)
                 // The system keeps one handler for a name: the one defined last.
                 let key = handler.name.lowercased()
                 if let earlier = printed[key] {

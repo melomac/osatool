@@ -130,11 +130,75 @@ final class Block {
     var stackBase = 0
     /** For a `tell`: true when it is one that the compiler added by itself, which is not printed. See `State.hidesTell`. */
     var isHidden = false
+    /** The offset of the instruction that opened the block. */
+    var openedAt = 0
+    /** The offset of the last instruction of the first part, once statements go to the second part. */
+    var secondAt: Int?
 
     init(_ scope: Scope, elseAt: Int = 0, endAt: Int = 0) {
         self.scope = scope
         self.elseAt = elseAt
         self.endAt = endAt
+    }
+
+    /**
+     Where the lists of statements of the block are in the code, in the
+     order of `Stmt.bodies`, when the block closes after the instruction
+     at `last`: see `CodePlaces`.
+     */
+    func parts(last: Int) -> [CodePlaces.Part] {
+        let second = self.secondAt ?? last
+        switch self.scope {
+        case .if, .try:
+            return [CodePlaces.Part(after: self.openedAt, last: second), CodePlaces.Part(after: second, last: last)]
+        default:
+            return [CodePlaces.Part(after: self.openedAt, last: last)]
+        }
+    }
+}
+
+/**
+ Where the statements of a handler are in its code. The stored source
+ of a script says where each of its comments is by an offset in the
+ code, and this is what the offset is compared with (see
+ `Decompiler.placeComments`).
+
+ ```
+ 0006  PushVariable y
+ 0007  Push2
+ 0008  GreaterThan
+ 0009  TestIf → 0x16           if y > 2 then        made at 9
+ 000c  PushVariable y
+ 000d  Push0
+ 000e  MessageSend log
+ 0011  StoreResult                 log y            made at 0x11
+ 0012  GetResult                                    made at 0x12
+ 0013  Jump → 0x17             end if               its statements: after 9, up to 0x16
+ ```
+
+ A statement is noted with the instruction that made it, which is the
+ last one of its code or the one after. A block is noted with the
+ instruction that opened it: what comes before in the code is its
+ first line, and what comes after is its statements.
+ */
+struct CodePlaces {
+    /** The instructions of one list of statements: those after `after`, up to `last`. */
+    struct Part {
+        var after: Int
+        var last: Int
+    }
+
+    /** For each statement, the offset of the instruction that made it. */
+    private(set) var made: [ObjectIdentifier: Int] = [:]
+    /** For each block, its lists of statements, in the order of `Stmt.bodies`. */
+    var parts: [ObjectIdentifier: [Part]] = [:]
+
+    /** Notes the instruction that made a statement. The first one noted is kept. */
+    mutating func note(_ statement: any Stmt, at offset: Int) {
+        let key = ObjectIdentifier(statement)
+        if self.made[key] == nil {
+            self.made[key] = offset
+        }
     }
 }
 
@@ -236,6 +300,14 @@ final class State {
      comments.
      */
     var unreached: Set<ObjectIdentifier> = []
+    /**
+     The offset of the instruction that is read. While the blocks that
+     end before it are closed (`closeAt`), it is still the offset of
+     the one before.
+     */
+    var offset = 0
+    /** Where the statements made so far are in the code. */
+    var places = CodePlaces()
 
     init(decompiler: Decompiler, function: Function, handler: Handler, variables: [String] = [], parentScopes: [NameScope] = []) {
         self.decompiler = decompiler
@@ -345,6 +417,7 @@ final class State {
 
     /** Adds a statement to the innermost open block, as it is. */
     func append(_ statement: any Stmt) {
+        self.places.note(statement, at: self.offset)
         let current = self.blocks[self.blocks.count - 1]
         switch current.scope {
         case .root:
@@ -402,6 +475,7 @@ final class State {
             break
         }
         if let statement = block.scope.statement {
+            self.places.parts[ObjectIdentifier(statement)] = block.parts(last: self.offset)
             self.emit(statement)
         }
     }
@@ -425,6 +499,9 @@ final class State {
                         continue
                     }
                     if pc >= block.elseAt {
+                        if !block.inElse {
+                            block.secondAt = self.offset
+                        }
                         block.inElse = true
                     }
                 } else if pc >= block.elseAt {
@@ -520,6 +597,10 @@ final class State {
             return
         }
         block.stackBase = self.stack.count
+        block.openedAt = self.offset
+        if let node = block.scope.statement {
+            self.places.note(node, at: self.offset)
+        }
         self.blocks.append(block)
         if self.plan != nil {
             if !self.isReached, let node = block.scope.statement {

@@ -14,6 +14,7 @@ import Foundation
  ├─ snapshots/                 expected listings and sources, see its README
  ├─ backrefs/                  scripts whose script objects point back to their parent
  ├─ probes/                    small scripts, one for each form of the language
+ ├─ comments/                  scripts that keep comments: source, compiled form, expected source
  ├─ jxa/                       <name>.scpt + <name>.js, JavaScript for Automation
  └─ fuzz/                      inputs found by the fuzzer, kept as regression tests
  ```

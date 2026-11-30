@@ -1,0 +1,659 @@
+import AST
+import Extensions
+import FAS
+import Model
+
+/**
+ The comments of a script, read from its stored source.
+
+ An editable script keeps a tree of records to print its text: the
+ script, each script object and each handler have theirs. A run-only
+ script has none, but for a script object that is defined in a handler:
+ its tree is a value that the code of the handler uses, and it stays.
+
+ The tool prints a script from its code, never from this tree. It only
+ takes the comments from it, because the code has none. Three kinds of
+ record are read, and the name of a declaration:
+
+ ```
+ block (107)     [3] a list of items: lines, statements, declarations
+ line (108)      [3] what the line holds, or nothing
+                 [4] the text of its comment      [5] the same text in UTF-16
+ handler (105)   [3] its first line, with its name in [3]     [4] its statements
+ script (104)    [3] its name                                 [4] its declarations
+ property (106)  [3] its name
+ ```
+
+ The type of a line record says what it adds to what it holds:
+
+ ```
+ 0  (* … *)        3  -- …  after the first line of a block      5  parentheses
+ 1  -- …           4  (* … *)  after the first line of a block   9  a line that goes on (¬)
+ 2  nothing        7  # …  after the first line of a block
+ 6  # …
+ ```
+
+ A list of one item is that item, with no block around it. So what a
+ block statement holds for its statements is a block, one statement,
+ one line record, or nothing.
+
+ Each record has two offsets in the code of its handler: where its
+ code starts, and where it ends. A comment on a line of its own has
+ the offset of the code that follows it. `Decompiler.placeComments`
+ puts it there. Among the declarations of a script, a comment has no
+ offset: it goes with the declaration that follows it.
+
+ The tree is data of the file like any other, and a file can be made by
+ hand: it can hold any text, at any offset. So a comment is only ever
+ printed as a comment (see `SourceComment.printed`), and a tree that
+ does not have this shape gives no comment, or a comment at another
+ place, and nothing else.
+ */
+enum SourceTag {
+    static let scriptObject: UInt8 = 104
+    static let handler: UInt8 = 105
+    static let property: UInt8 = 106
+    static let block: UInt8 = 107
+    static let line: UInt8 = 108
+}
+
+extension Statement {
+    /** True for a line record: see `SourceTag`. */
+    var isLine: Bool {
+        self.tag == SourceTag.line && self.children.count == 6
+    }
+
+    /**
+     The comment of a line record, and whether it ends the first line
+     of the block that the record holds. `nil` for another record, and
+     for a line with no comment.
+     */
+    var comment: (comment: SourceComment, isHeader: Bool)? {
+        guard self.isLine else {
+            return nil
+        }
+        let kind: CommentKind
+        var isHeader = false
+        switch self.typeInfo & 0xff {
+        case 0: kind = .block
+        case 1: kind = .dashes
+        case 6: kind = .hash
+        case 3: (kind, isHeader) = (.dashes, true)
+        case 4: (kind, isHeader) = (.block, true)
+        case 7: (kind, isHeader) = (.hash, true)
+        default: return nil
+        }
+        return (SourceComment(kind: kind, text: self.commentText), isHeader)
+    }
+
+    /**
+     The text of the comment of a line record. It is stored twice: the
+     UTF-16 form has every character, so it is the one that is read.
+     An empty comment has neither.
+     */
+    private var commentText: String {
+        if let wide = self.children[5].vector, wide.hasType, wide.type == 177, wide.children.count == 2, let bytes = wide.children[1].bytes {
+            return String(utf16BigEndian: bytes)
+        }
+        switch self.children[4] {
+        case let .unicodeText(text), let .object(.unicodeText(text)):
+            return text.string
+        default:
+            return ""
+        }
+    }
+}
+
+extension Value {
+    /**
+     Takes the comment of the first line from what a block holds for
+     its statements: `on f() -- …`, `script s -- …`.
+
+     - Returns: the comment, or nothing, and what is left.
+     */
+    var takingOpening: (comment: SourceComment?, body: Value) {
+        guard
+            case let .statement(record) = self,
+            let found = record.comment,
+            found.isHeader
+        else {
+            return (nil, self)
+        }
+        return (found.comment, record.children[3])
+    }
+
+    /**
+     The items of what a block holds for its statements, in order: the
+     items of a block record, or the one item that is there with no
+     block around it.
+     */
+    var sourceItems: [Value] {
+        guard
+            case let .statement(record) = self,
+            record.tag == SourceTag.block,
+            record.children.count == 4
+        else {
+            return self.isNull ? [] : [self]
+        }
+        var items: [Value] = []
+        var seen = Visited()
+        var next = record.children[3].pair
+        while let cell = next, !cell.empty, seen.enter(cell) {
+            items.append(cell.head)
+            next = cell.tail.pair
+        }
+        return items
+    }
+}
+
+/**
+ A comment of the stored source of a handler, with the offsets of its
+ line record in the code of the handler. The place of the comment says
+ what the offsets are those of:
+
+ ```
+ ownLine      the code that follows the comment: `start`
+ endOfLine    the statement that the comment ends: from `start` to `end`
+ header       the statements of the block whose first line the comment ends
+ ```
+ */
+struct PlacedComment {
+    var comment: SourceComment
+    var start: Int
+    var end: Int
+}
+
+/** The comments of the stored source of one handler. */
+struct HandlerComments {
+    /** The comment at the end of the first line of the handler. */
+    var opening: SourceComment?
+    /** The comments among its statements, in the order of the source. */
+    var placed: [PlacedComment] = []
+}
+
+extension Value {
+    /**
+     Reads the comments of a handler from what its record holds for
+     its statements.
+
+     Every record under it is visited once, in the order of the source.
+     A script object defined in the handler is not entered: its
+     comments are those of its own declarations (see
+     `declarationComments`). The values still to visit wait in a list,
+     so that a deep tree does not use the stack.
+     */
+    var handlerComments: HandlerComments {
+        enum Work {
+            case visit(Value)
+            case add(PlacedComment)
+        }
+        var result = HandlerComments()
+        let (opening, body) = self.takingOpening
+        result.opening = opening
+        var seen = Visited()
+        var waiting: [Work] = [.visit(body)]
+        // The last one added is the first one taken: the children are added from the last to the first.
+        while let work = waiting.popLast() {
+            guard case let .visit(value) = work else {
+                if case let .add(placed) = work {
+                    result.placed.append(placed)
+                }
+                continue
+            }
+            guard seen.enter(value) else {
+                continue
+            }
+            switch value {
+            case let .statement(record):
+                if record.tag == SourceTag.handler || record.tag == SourceTag.scriptObject {
+                    continue
+                }
+                guard record.isLine else {
+                    for child in record.children.reversed() where child.hasChildren {
+                        waiting.append(.visit(child))
+                    }
+                    continue
+                }
+                let held = record.children[3]
+                guard let found = record.comment else {
+                    waiting.append(.visit(held))
+                    continue
+                }
+                let placed = PlacedComment(comment: found.comment, start: Int(record.start), end: Int(record.end))
+                if found.isHeader {
+                    placed.comment.place = .header
+                    result.placed.append(placed)
+                    waiting.append(.visit(held))
+                } else if held.isNull {
+                    result.placed.append(placed)
+                } else {
+                    // The comment ends the last line of what the record holds: it comes after the comments inside.
+                    placed.comment.place = .endOfLine
+                    waiting.append(.add(placed))
+                    waiting.append(.visit(held))
+                }
+            case let .pair(pair):
+                waiting.append(.visit(pair.tail))
+                waiting.append(.visit(pair.head))
+            case let .binding(binding):
+                waiting.append(.visit(binding.next))
+                waiting.append(.visit(binding.extra))
+                waiting.append(.visit(binding.value))
+                waiting.append(.visit(binding.key))
+            case let .vector(vector):
+                for child in vector.children.reversed() where child.hasChildren {
+                    waiting.append(.visit(child))
+                }
+            case let .object(inner):
+                waiting.append(.visit(inner))
+            default:
+                break
+            }
+        }
+        return result
+    }
+}
+
+/**
+ The name of a declaration, as the stored source and the tables of the
+ script both have it: a word of the user, a word of the language given
+ by its code, or the event that a handler answers.
+ */
+enum DeclarationName: Hashable {
+    case word([UInt8])
+    case code(UInt64)
+    case event(UInt32, UInt32)
+
+    init?(_ value: Value?) {
+        guard let value else {
+            return nil
+        }
+        switch value {
+        case let .bytes(bytes):
+            self = .word(bytes)
+        case let .constant(code), let .object(.constant(code)):
+            self = .code(code)
+        case let .eventIdentifier(event), let .object(.eventIdentifier(event)):
+            self = .event(event.fields[0].rawValue, event.fields[1].rawValue)
+        default:
+            return nil
+        }
+    }
+
+    /** The name of a declaration whose name is a word of the user. */
+    init(word: String) {
+        self = .word(Array(word.utf8))
+    }
+}
+
+/**
+ The comments around the declarations of a script, or of a script
+ object, read from its stored source.
+
+ Among declarations a comment has no offset, so it goes by its place
+ in the list:
+
+ ```
+ -- about p               before the property `p`
+ property p : 1 -- one    at the end of the line of `p`
+ -- about f               before the handler `f`
+ on f() … end f -- f      at the end of the last line of `f`
+ -- about the start       before the statement that follows, in the run handler
+ f()
+ -- the end               after everything
+ ```
+
+ A declaration is found again by its kind and its name (`take`). The
+ comments of a line that is no such declaration, like a `use` line, go
+ with what follows.
+ */
+final class DeclarationComments {
+    /** The comments of one handler, script object or property. */
+    struct Note {
+        var comments = Comments()
+        /** What the record of a handler or of a script object holds for its content. */
+        var body = Value.null
+    }
+
+    /** The comment at the end of the first line of the script object. */
+    var opening: SourceComment?
+    /** The comments before a statement of the run handler, with the offset of that statement. */
+    var beforeStatements: [PlacedComment] = []
+    /** The function of that run handler, when it was given these comments: see `Decompiler.declarationComments`. */
+    var run: ObjectIdentifier?
+    private var notes: [Note?] = []
+    /** For each kind and name, the notes that no declaration has taken yet, in order. */
+    private var waiting: [Key: [Int]] = [:]
+    /** The comments after the last declaration and the last statement. */
+    private var after: [SourceComment] = []
+
+    private struct Key: Hashable {
+        var tag: UInt8
+        var name: DeclarationName
+    }
+
+    /** No comment at all. */
+    init() {}
+
+    /**
+     Reads the comments of the declarations of a script, or of a script
+     object.
+
+     - `source`: what the record of the script holds for its content
+       (`ScriptTable.source`).
+     - `runItems`: the items of the stored source of the run handler.
+       An item of the script that is one of them is a statement.
+     */
+    init(_ source: Value, runItems: Set<ObjectIdentifier> = []) {
+        let (opening, body) = source.takingOpening
+        self.opening = opening
+        var pending: [SourceComment] = []
+        for item in body.sourceItems {
+            guard case let .statement(record) = item else {
+                continue
+            }
+            var held = item
+            var ending: SourceComment?
+            if record.isLine {
+                held = record.children[3]
+                ending = record.comment?.comment
+                if held.isNull {
+                    // A comment on a line of its own, or an empty line.
+                    if let ending {
+                        pending.append(ending)
+                    }
+                    continue
+                }
+            }
+            guard case let .statement(declaration) = held else {
+                continue
+            }
+            switch declaration.tag {
+            case SourceTag.handler, SourceTag.scriptObject, SourceTag.property:
+                guard declaration.children.count == 5 else {
+                    continue
+                }
+                var name = declaration.children[3]
+                if declaration.tag == SourceTag.handler, case let .statement(header) = name, header.children.count > 3 {
+                    name = header.children[3]
+                }
+                var note = Note(body: declaration.children[4])
+                note.comments.before = pending
+                note.comments.closing = ending
+                pending = []
+                if let name = DeclarationName(name) {
+                    self.waiting[Key(tag: declaration.tag, name: name), default: []].append(self.notes.count)
+                }
+                self.notes.append(note)
+            default:
+                if runItems.contains(ObjectIdentifier(record)) || runItems.contains(ObjectIdentifier(declaration)) {
+                    // The comment that ends its line is read with the run handler.
+                    let start = Int(declaration.start)
+                    self.beforeStatements += pending.map { PlacedComment(comment: $0, start: start, end: start) }
+                    pending = []
+                } else if let ending {
+                    pending.append(ending)
+                }
+            }
+        }
+        self.after = pending
+    }
+
+    /**
+     Gives the comments of a declaration, once: the first one of this
+     kind and name that was not given yet.
+     */
+    func take(_ tag: UInt8, _ name: DeclarationName?) -> Note? {
+        guard
+            let name,
+            let index = self.waiting[Key(tag: tag, name: name)]?.first
+        else {
+            return nil
+        }
+        self.waiting[Key(tag: tag, name: name)]?.removeFirst()
+        let note = self.notes[index]
+        self.notes[index] = nil
+        return note
+    }
+
+    /**
+     The comments that are left when every declaration has taken its
+     own: those of the declarations that were not found, in order, then
+     those after the last line of code. No comment of the file is
+     dropped.
+     */
+    var rest: [SourceComment] {
+        var rest: [SourceComment] = []
+        for note in self.notes.compactMap(\.self) {
+            rest += note.comments.before
+            if let ending = note.comments.closing {
+                rest.append(ending)
+            }
+        }
+        return rest + self.after
+    }
+}
+
+extension Function {
+    /** The stored source of the statements of the function: slot 2 of its vector. A run-only script has nothing there. */
+    var source: Value {
+        self.raw.children.count > 2 ? self.raw.children[2] : .null
+    }
+
+    /** The items of the stored source of the function: see `DeclarationComments.init`. */
+    var sourceItems: Set<ObjectIdentifier> {
+        var items: Set<ObjectIdentifier> = []
+        for item in self.source.takingOpening.body.sourceItems {
+            if case let .statement(record) = item {
+                items.insert(ObjectIdentifier(record))
+            }
+        }
+        return items
+    }
+}
+
+/**
+ One list of statements of a handler while its comments are placed:
+ the statements of the handler, or one part of a block.
+ */
+private final class StatementList {
+    /** The block that holds the list, and which of its parts the list is. `nil` for the statements of the handler. */
+    let owner: (statement: any Stmt, part: Int)?
+    /** The instructions of the list: those after `after`, up to `last` (see `CodePlaces.Part`). */
+    let after: Int
+    let last: Int
+    var statements: [any Stmt]
+    /** The statements that have a place in the code, in order: the offset noted for each one, and its index. */
+    var made: [(offset: Int, index: Int)] = []
+    /** The lists of the blocks among the statements, in order. */
+    var inner: [StatementList] = []
+    /** What is added: before the statement `position`, in the order of `rank` then of `order`. */
+    var added: [(position: Int, rank: Int, order: Int, comment: SourceComment)] = []
+
+    init(_ statements: [any Stmt], owner: (statement: any Stmt, part: Int)? = nil, after: Int = -1, last: Int = .max) {
+        self.statements = statements
+        self.owner = owner
+        self.after = after
+        self.last = last
+    }
+
+    /** The list, inside this one or this one itself, that holds the instruction at `offset`: the innermost one. */
+    func holding(_ offset: Int) -> StatementList {
+        var list = self
+        while true {
+            // The last inner list that starts before the offset.
+            var low = 0
+            var high = list.inner.count
+            while low < high {
+                let middle = (low + high) / 2
+                if list.inner[middle].after < offset {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            guard
+                low > 0,
+                offset <= list.inner[low - 1].last
+            else {
+                return list
+            }
+            list = list.inner[low - 1]
+        }
+    }
+
+    /**
+     The first statement made at `offset` or after it, as an index
+     into `made`. The count of `made` when there is none.
+     */
+    func firstMade(from offset: Int) -> Int {
+        var low = 0
+        var high = self.made.count
+        while low < high {
+            let middle = (low + high) / 2
+            if self.made[middle].offset < offset {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return low
+    }
+
+    /** The index of the statement `rank` of `made`, or the end of the list. */
+    func position(_ rank: Int) -> Int {
+        rank < self.made.count ? self.made[rank].index : self.statements.count
+    }
+
+    /**
+     Gives the statements with what was added, the lists inside first.
+
+     A comment on a line of its own that comes right before the empty
+     line that ends a block takes its place: the compiler writes the
+     same code for a comment there (see `Blank`).
+     */
+    func finished() -> [any Stmt] {
+        var parts: [ObjectIdentifier: [[any Stmt]]] = [:]
+        for list in self.inner {
+            if let owner = list.owner {
+                parts[ObjectIdentifier(owner.statement), default: []].append(list.finished())
+            }
+        }
+        let added = self.added.sorted { ($0.position, $0.rank, $0.order) < ($1.position, $1.rank, $1.order) }
+        var out: [any Stmt] = []
+        var next = 0
+        for (index, statement) in self.statements.enumerated() {
+            var commentBefore = false
+            while next < added.count, added[next].position <= index {
+                out.append(added[next].comment)
+                commentBefore = added[next].comment.place == .ownLine
+                next += 1
+            }
+            if let bodies = parts[ObjectIdentifier(statement)] {
+                statement.setBodies(bodies)
+            }
+            if !(statement is Blank && commentBefore) {
+                out.append(statement)
+            }
+        }
+        out += added[next...].map(\.comment)
+        return out
+    }
+}
+
+extension Decompiler {
+    /**
+     Puts the comments of the stored source of a handler among its
+     statements, each one where its offset says (see `CodePlaces`).
+
+     ```
+     on a line of its own        in the innermost list of statements that holds its
+                                 offset, before the first statement made at that
+                                 offset or after it; at the end without one
+     at the end of a line        after the statement made between its two offsets
+     at the end of the first     the first statement of the list that holds its
+     line of a block             offset, when no statement of the list is before it
+     ```
+
+     A comment whose statement is not found is put on a line of its
+     own, where its first offset says. So every comment is printed, and
+     a tree that does not go with the code only moves them.
+
+     It is done before `nestUsingTerms`: a `using terms from` block has
+     no statements yet, and the comment of its first line is put right
+     after it.
+
+     - `handler`: the handler, with its statements as the code gave them.
+     - `places`: where these statements are in the code.
+     */
+    func placeComments(_ comments: [PlacedComment], in handler: Handler, _ places: CodePlaces) {
+        guard !comments.isEmpty else {
+            return
+        }
+        /** Builds the list of some statements, with the lists of the blocks among them. */
+        func list(_ statements: [any Stmt], _ owner: (statement: any Stmt, part: Int)?, _ after: Int, _ last: Int) -> StatementList {
+            let made = StatementList(statements, owner: owner, after: after, last: last)
+            for (index, statement) in statements.enumerated() {
+                let key = ObjectIdentifier(statement)
+                if let offset = places.made[key] {
+                    made.made.append((offset, index))
+                }
+                let bodies = statement.bodies
+                if let parts = places.parts[key], parts.count == bodies.count {
+                    for (part, body) in bodies.enumerated() {
+                        made.inner.append(list(body, (statement, part), parts[part].after, parts[part].last))
+                    }
+                }
+            }
+            return made
+        }
+        let root = list(handler.body, nil, -1, .max)
+        for (order, placed) in comments.enumerated() {
+            let comment = placed.comment
+            let target = root.holding(placed.start)
+            let rank = target.firstMade(from: placed.start)
+            let position = target.position(rank)
+            switch comment.place {
+            case .ownLine:
+                target.added.append((position, 2, order, comment))
+            case .endOfLine:
+                if rank < target.made.count, target.made[rank].offset <= placed.end {
+                    target.added.append((position + 1, 0, order, comment))
+                } else {
+                    comment.place = .ownLine
+                    target.added.append((position, 2, order, comment))
+                }
+            case .header:
+                if target.owner != nil, rank == 0 {
+                    target.added.append((0, 1, order, comment))
+                } else if position > 0, target.statements[position - 1] is UsingTerms {
+                    target.added.append((position, 1, order, comment))
+                } else {
+                    comment.place = .ownLine
+                    target.added.append((position, 2, order, comment))
+                }
+            }
+        }
+        handler.body = root.finished()
+    }
+
+    /**
+     Notes a comment of the file that is printed, and reports one that
+     no compiler stores: see `SourceComment.isAsCompiled`.
+
+     - `slot`: the function whose stored source has the comment.
+     */
+    func keep(_ comment: SourceComment, in slot: Int) {
+        self.commentCount += 1
+        if !comment.isAsCompiled {
+            self.report(slot, "a comment of the stored source is not one that a compiler stores, and its text could be read as code: it is printed on one line")
+        }
+    }
+
+    /** Notes each comment of the comments around a declaration: see `keep`. */
+    func keep(_ comments: Comments, in slot: Int) {
+        for comment in comments.before + comments.inside + [comments.opening, comments.closing].compactMap(\.self) {
+            self.keep(comment, in: slot)
+        }
+    }
+}

@@ -226,7 +226,8 @@ private func difference(_ probe: Probe) throws -> String? {
     if let error = try compile(file("probe.applescript"), to: file("e.scpt"), runOnly: false) {
         return "PROBE the probe does not compile as an editable script: \(error)"
     }
-    let editable = try decompile(bytes(file("e.scpt")), options: DecompileOptions(strict: true)).source
+    // An editable script keeps the comments of the probe, which the run-only one does not have: see `CommentTests`.
+    let editable = try decompile(bytes(file("e.scpt")), options: DecompileOptions(strict: true, comments: false)).source
     if editable != text {
         return "EDITABLE the script saved editable is printed another way"
     }

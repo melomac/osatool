@@ -122,6 +122,12 @@ package final class ScriptTable {
     /** The name table: one name for each entry, in order. */
     package var names: [Value]
     package var entries: [Entry]
+    /**
+     The stored source of the script, or of the script object: slot 2
+     of its wrapper. An editable script keeps it to print its text, with
+     its comments; a run-only script has nothing there.
+     */
+    package var source: Value = .null
 
     package init(
         raw: Vector = Vector(), path: String = "root", entryOffset: Int = 0, name: Value? = nil,
@@ -254,6 +260,9 @@ package func normalize(_ document: Document) throws -> CompiledScript {
         throw ScriptError("compiled script table is \(last.typeName), want vector")
     }
     let table = ScriptTable(raw: raw)
+    if top.hasType, top.type == 15, top.children.count == 5 {
+        table.source = top.children[2]
+    }
     var finder = ScriptObjectFinder(top: top, own: OwnNames(in: document.root))
     // Without the property, the slot holds a marker for the default parent.
     if top.hasType, top.type == 15, top.children.count == 5, !top.children[3].isNull, top.children[3] != .secondActor {
@@ -482,6 +491,7 @@ struct ScriptObjectFinder {
         {
             self.seen.enter(raw)
             table.path = place.text + ".vector[4]"
+            table.source = vector.children[2]
             // The root wrapper is the default: the source has no property then.
             if !vector.children[3].isNull, vector.children[3].vector !== self.top {
                 table.parent = vector.children[3]

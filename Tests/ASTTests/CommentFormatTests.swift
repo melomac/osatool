@@ -229,6 +229,20 @@ import Testing
     """)
 }
 
+/**
+ The comments after the last line of code follow the statements of the
+ script with no empty line, when these statements are printed last.
+ */
+@Test func `comments after the statements of a script`() throws {
+    let run = Handler(name: "run", body: [ExitRepeat()], isRunHandler: true, isImplicit: true)
+    let script = Script(handlers: [Handler(name: "f"), run])
+    script.comments.inside = [SourceComment(text: " the end")]
+    #expect(try contractFormatter().script(script) == "on f()\nend f\n\nexit repeat\n-- the end\n")
+    // With no statement, they are a block of their own, after the last declaration.
+    run.body = []
+    #expect(try contractFormatter().script(script) == "on f()\nend f\n\n-- the end\n")
+}
+
 /** A script of comments alone is printed: its comments are all it has. */
 @Test func `a script of comments alone`() throws {
     let script = Script()

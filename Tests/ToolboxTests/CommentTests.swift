@@ -1,0 +1,232 @@
+import FAS
+import Foundation
+import OSAToolbox
+import Testing
+import TestSupport
+
+/**
+ The comments that a compiled script keeps, printed back.
+
+ The scripts are in `testdata/comments`. Each one has its source, its
+ compiled form and the source the tool prints for it:
+
+ ```
+ positions.applescript             the source, with its comments
+ positions.scpt                    compiled as an editable script
+ positions.expected.applescript    what the tool prints
+ ```
+
+ An editable script keeps every comment. `run_only_script_object` is
+ compiled run-only: such a script keeps the comments of a script
+ object that is defined in a handler, and no other. In its source, a
+ comment that is lost starts with `lost:`.
+
+ `Scripts/update-comments.sh` writes the last two files again. None of
+ these scripts tells an application.
+ */
+private let commentFixtures: [String] = ((try? TestData.names(in: "comments", suffix: ".scpt")) ?? [])
+
+/** How many comments each script has in its source, and how many of them its compiled form keeps. */
+private let commentCounts = ["declarations": 21, "kinds": 12, "positions": 33, "run_only_script_object": 9, "script_object_statements": 8]
+
+/**
+ The scripts whose source has statements in a script object, outside
+ any handler. The tool prints them in `on run` … `end run`, one level
+ deeper: it is the same code.
+ */
+private let printedInRunHandler: Set<String> = ["script_object_statements"]
+
+/** The source of a fixture as its compiled form keeps it: without the comments marked as lost. */
+private func keptSource(_ name: String) throws -> String {
+    try TestData.text("comments/\(name).applescript")
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("-- lost:") }
+        .map { $0.components(separatedBy: " -- lost:")[0] }
+        .joined(separator: "\n")
+}
+
+/** Every run of the tests reads these scripts back: no tool of Apple is needed. */
+@Test(arguments: commentFixtures)
+func `a script with comments decompiles to its expected source`(name: String) throws {
+    let result = try decompile(TestData.bytes("comments/\(name).scpt"), options: DecompileOptions(strict: true))
+    #expect(try result.source == TestData.text("comments/\(name).expected.applescript"))
+    #expect(result.commentCount == commentCounts[name])
+}
+
+/**
+ The tool prints the code of a script, and takes only the comments
+ from its stored source. These sources are written the way the tool
+ prints, so each comment must come back on the line it was on: none is
+ lost, and none is moved.
+ */
+@Test(arguments: commentFixtures)
+func `every comment comes back on its line`(name: String) throws {
+    let printed = try TestData.text("comments/\(name).expected.applescript")
+    guard printedInRunHandler.contains(name) else {
+        #expect(try lines(printed) == lines(keptSource(name)))
+        return
+    }
+    // The same lines, but for the two lines of the run handler and the margin of what is inside it.
+    func words(_ text: String) -> [String] {
+        lines(text).map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0 != "on run" && $0 != "end run" }
+    }
+    #expect(try words(printed) == words(keptSource(name)))
+}
+
+/** Without the comments, the script is printed as its run-only form is: from its code alone. */
+@Test(arguments: commentFixtures)
+func `a script is printed without its comments when asked`(name: String) throws {
+    let result = try decompile(TestData.bytes("comments/\(name).scpt"), options: DecompileOptions(strict: true, comments: false))
+    #expect(result.commentCount == 0)
+    #expect(!result.source.contains("--") && !result.source.contains("(*") && !result.source.contains("#"))
+}
+
+/** The files of `testdata/comments` go by three: `Scripts/update-comments.sh` was run. */
+@Test func `every script with comments has its three files`() throws {
+    let sources = try TestData.names(in: "comments", suffix: ".applescript").filter { !$0.hasSuffix(".expected") }
+    #expect(!commentFixtures.isEmpty)
+    #expect(sources == commentFixtures)
+    #expect(try TestData.names(in: "comments", suffix: ".expected.applescript") == commentFixtures)
+    #expect(Set(commentCounts.keys) == Set(commentFixtures))
+}
+
+/**
+ Puts another text in place of a text of a compiled script, where the
+ file stores it in UTF-16: the form of a comment that the tool reads.
+ The two texts have the same number of characters, so nothing else in
+ the file moves. It is what a file changed by hand looks like.
+ */
+private func changing(_ script: [UInt8], _ old: String, to new: String) throws -> [UInt8] {
+    func wide(_ text: String) -> [UInt8] {
+        text.utf16.flatMap { [UInt8($0 >> 8), UInt8($0 & 0xff)] }
+    }
+    let (before, after) = (wide(old), wide(new))
+    try #require(before.count == after.count, "the two texts have another length")
+    var script = script
+    let start = try #require(script.indices.first { script[$0...].starts(with: before) }, "\(old) is not in the file")
+    script.replaceSubrange(start ..< start + before.count, with: after)
+    return script
+}
+
+/**
+ A line comment made by hand with a line end in it. Printed as it is,
+ what follows the line end would be a line of code that the script
+ does not have. It stays one line, and it is reported.
+ */
+@Test func `a line comment made by hand stays one line`() throws {
+    let script = try changing(TestData.bytes("comments/kinds.scpt"), " two dashes", to: "\nlog \"evil\"")
+    let result = try decompile(script)
+    #expect(result.source.contains("    --«U+000A»log \"evil\"\n"))
+    #expect(!lines(result.source).contains("log \"evil\""))
+    #expect(result.diagnostics.contains { $0.message.contains("is not one that a compiler stores") })
+    #expect(throws: StrictDecompilationError.self) {
+        try decompile(script, options: DecompileOptions(strict: true))
+    }
+}
+
+/**
+ A block comment made by hand that ends before its last mark: the
+ compiler would read the rest of its text as code. It is printed as a
+ line comment, and it is reported.
+ */
+@Test func `a block comment made by hand stays a comment`() throws {
+    let script = try changing(TestData.bytes("comments/kinds.scpt"), " a block ", to: "*) x() (*")
+    let result = try decompile(script)
+    #expect(result.source.contains("    --*) x() (*\n"))
+    #expect(!result.source.contains("(**) x() (**)"))
+    #expect(result.diagnostics.contains { $0.message.contains("is not one that a compiler stores") })
+}
+
+/** A comment made by hand with an escape sequence: a terminal must not read it. */
+@Test func `a comment made by hand cannot change what a terminal shows`() throws {
+    let script = try changing(TestData.bytes("comments/kinds.scpt"), " a hash", to: " \u{1b}[2K\u{202e}a")
+    let result = try decompile(script, options: DecompileOptions(strict: true))
+    #expect(result.source.contains("    # «U+001B»[2K«U+202E»a\n"))
+}
+
+/**
+ A handler whose code was changed by hand gets no comment of the file:
+ its stored source is the source of another code, and the lines that
+ the tool adds there must not be taken for those of the file. It is
+ reported.
+
+ ```
+ 00000  6b 6a 0c0000   Push1, Push0, MessageSend log      log 1
+ 00006  6c …                                              log 2
+ 0000c  6d …                                              log 3
+ ```
+
+ The first three bytes become a jump to `log 3`.
+ */
+@Test func `code changed by hand gets no comment of the file`() throws {
+    var script = try TestData.bytes("comments/kinds.scpt")
+    let start: [UInt8] = [0x6b, 0x6a, 0x0c, 0x00, 0x00, 0x4f, 0x6c, 0x6a]
+    let places = script.indices.filter { script[$0...].starts(with: start) }
+    let code = try #require(places.count == 1 ? places.first : nil, "the code of the handler")
+    script.replaceSubrange(code ..< code + 3, with: [0x59, 0x00, 0x0b])
+    let result = try decompile(script)
+    #expect(result.source.contains("    -- the jumps of this code are not those a compiler writes"))
+    #expect(!result.source.contains("two dashes") && !result.source.contains("(*"))
+    #expect(result.commentCount == 0)
+    #expect(result.diagnostics.contains { $0.message == "the file keeps comments for this handler (12): they are not printed, because its code is not what a compiler writes" })
+}
+
+/** The command prints the comments, tells how many on standard error, and leaves them out when asked. */
+@Test func `the command tells how many comments it prints`() throws {
+    let path = TestData.url("comments/kinds.scpt").path
+    let printed = runTool(["decompile", "--strict", path])
+    #expect(printed.code == 0)
+    #expect(try printed.output == TestData.text("comments/kinds.expected.applescript"))
+    #expect(printed.error == "note: 12 comments are printed as the file keeps them: they are text of its author, not checked against the code (--no-comments leaves them out)\n")
+    let without = runTool(["decompile", "--no-comments", path])
+    #expect(without.code == 0)
+    #expect(without.error.isEmpty)
+    #expect(without.output == "on kinds()\n    log 1\n    log 2\n    log 3\nend kinds\n")
+}
+
+// MARK: - With Apple's tools
+
+/**
+ The comments change nothing of the code: the source that the tool
+ prints compiles to the same data as the source of the script.
+ */
+@Test(.enabled(if: appleToolsEnabled), arguments: commentFixtures)
+func `the source with comments compiles to the same code`(name: String) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("osatool-comments-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func outline(_ text: String, _ file: String) throws -> String {
+        let source = folder.appendingPathComponent(file + ".applescript")
+        let output = folder.appendingPathComponent(file + ".scpt")
+        try Data(text.utf8).write(to: source)
+        let done = try osacompile(source, to: output, runOnly: true)
+        try #require(done.status == 0, "osacompile: \(done.error)")
+        return try FAS.parse([UInt8](Data(contentsOf: output)), options: ParseOptions()).outline(comparable: true)
+    }
+    let want = try outline(TestData.text("comments/\(name).applescript"), "source")
+    let got = try outline(TestData.text("comments/\(name).expected.applescript"), "printed")
+    #expect(want == got)
+}
+
+/**
+ The comments are where the compiler keeps them: compiled as an
+ editable script, the source that the tool prints comes back from
+ `osadecompile` with every comment on its line.
+ */
+@Test(.enabled(if: appleToolsEnabled), arguments: commentFixtures)
+func `Apple prints the source with comments unchanged`(name: String) throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("osatool-comments-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let text = try TestData.text("comments/\(name).expected.applescript")
+    let source = folder.appendingPathComponent("printed.applescript")
+    let editable = folder.appendingPathComponent("printed.scpt")
+    try Data(text.utf8).write(to: source)
+    let done = try osacompile(source, to: editable, runOnly: false)
+    try #require(done.status == 0, "osacompile: \(done.error)")
+    let printed = try osadecompile(editable)
+    #expect(lines(String(decoding: printed.output, as: UTF8.self)) == lines(text))
+    // And the tool reads its own text back the same.
+    let again = try decompile([UInt8](Data(contentsOf: editable)), options: DecompileOptions(strict: true))
+    #expect(again.source == text)
+}

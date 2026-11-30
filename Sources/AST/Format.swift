@@ -70,16 +70,35 @@ package struct SourceFormatter {
         whole.terms = self.terms?.using(script.uses.compactMap(\.applicationName), scriptingAdditions: script.uses.loadScriptingAdditions)
         let notes = NameNotes()
         whole.notes = notes
-        // The comments after the last line of code are a block of their own.
-        let last = self.commentLines(script.comments.inside, 0)
-        let end = last.isEmpty ? [] : [last.joined(separator: "\n")]
-        let text = (whole.members(script.members, 0) + end).joined(separator: "\n\n") + "\n"
+        let text = whole.blocks(of: script).joined(separator: "\n\n") + "\n"
         if notes.names.isEmpty {
             return text
         }
         whole.notes = nil
         whole.barredNames = notes.names
-        return (whole.members(script.members, 0) + end).joined(separator: "\n\n") + "\n"
+        return whole.blocks(of: script).joined(separator: "\n\n") + "\n"
+    }
+
+    /**
+     The blocks of a whole script: those of its members, then the
+     comments of the source that come after its last line of code.
+
+     These comments follow the statements of the script with no empty
+     line, when the statements are what is printed last. After a
+     handler or a property they are a block of their own.
+     */
+    func blocks(of script: Script) -> [String] {
+        var blocks = self.members(script.members, 0)
+        let comments = self.commentLines(script.comments.inside, 0).joined(separator: "\n")
+        if comments.isEmpty {
+            return blocks
+        }
+        if let last = script.members.last?.handler, last.isImplicit, !last.body.isEmpty, !blocks.isEmpty {
+            blocks[blocks.count - 1] += "\n" + comments
+        } else {
+            blocks.append(comments)
+        }
+        return blocks
     }
 
     /**

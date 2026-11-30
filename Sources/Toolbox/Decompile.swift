@@ -34,10 +34,21 @@ public struct DecompileOptions: Sendable {
     public var terminology: ScriptingTerminology?
     /** Passes applied to the syntax tree, in order, before printing. */
     public var passes: [DecompilePass]
+    /**
+     When true, the comments that the file keeps are printed. An
+     editable script keeps all of them, and a run-only script those of
+     a script object defined in a handler.
+
+     A comment is text of the file, not code that the tool read: it
+     says what its author wanted to say. It is printed so that it stays
+     a comment, and `commentCount` tells how many there are.
+     */
+    public var comments: Bool
 
     public init(
         strict: Bool = false, disableEmbeddedUnwrap: Bool = false, forceEmbeddedUnwrap: Bool = false,
         limits: Limits = Limits(), terminology: ScriptingTerminology? = nil, passes: [DecompilePass] = [],
+        comments: Bool = true,
     ) {
         self.strict = strict
         self.disableEmbeddedUnwrap = disableEmbeddedUnwrap
@@ -45,6 +56,7 @@ public struct DecompileOptions: Sendable {
         self.limits = limits
         self.terminology = terminology
         self.passes = passes
+        self.comments = comments
     }
 }
 
@@ -106,10 +118,17 @@ public struct DecompileResult: Sendable {
     public var inputIsDataAlone: Bool
     /** The language of the source text. */
     public var language: ScriptLanguage
+    /**
+     How many comments of the file are in the source text (see
+     `DecompileOptions.comments`). Every other line that starts with
+     `--` is one that the tool wrote.
+     */
+    public var commentCount: Int
 
     public init(
         source: String = "", diagnostics: [Diagnostic] = [], embedded: Bool = false, holdsUnopenedScript: Bool = false,
         omitsOuterCode: Bool = false, inputIsDataAlone: Bool = false, language: ScriptLanguage = .appleScript,
+        commentCount: Int = 0,
     ) {
         self.source = source
         self.diagnostics = diagnostics
@@ -118,6 +137,7 @@ public struct DecompileResult: Sendable {
         self.omitsOuterCode = omitsOuterCode
         self.inputIsDataAlone = inputIsDataAlone
         self.language = language
+        self.commentCount = commentCount
     }
 
     /**
@@ -241,7 +261,7 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         return try open(payload, options, isAlone: true)
     }
     let script = try normalize(document)
-    let rebuilt = try Decompilation.run(script, options: RebuildOptions(strict: options.strict, terms: terms))
+    let rebuilt = try Decompilation.run(script, options: RebuildOptions(strict: options.strict, terms: terms, comments: options.comments))
     var tree = rebuilt.script
     if !options.disableEmbeddedUnwrap, let payload = tree.loaderPayload {
         return try open(payload, options)
@@ -258,6 +278,7 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
     }
     var result = DecompileResult(diagnostics: (document.diagnostics + rebuilt.diagnostics).map(Diagnostic.init))
     result.holdsUnopenedScript = !carried.isEmpty
+    result.commentCount = rebuilt.commentCount
     for pass in passes {
         let (rewritten, diagnostics) = pass.rewrite(tree)
         tree = rewritten
@@ -339,7 +360,8 @@ extension Script {
         else {
             return nil
         }
-        var statements = handler.body.filter { !($0 is Blank) }
+        // A comment of the source is no code: a loader with comments is a loader.
+        var statements = handler.body.filter { !($0 is Blank || $0 is SourceComment) }
         guard let first = statements.first else {
             return nil
         }

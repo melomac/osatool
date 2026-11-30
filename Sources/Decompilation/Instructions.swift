@@ -303,6 +303,11 @@ extension State {
      */
     func defineScriptObject(_ literal: Int) {
         let raw = function.literal(literal)?.vector
+        // The place of the script in the source is its stored source, which has its comments.
+        var source = Value.null
+        if case let .pushLiteral(index) = self.previous, case let .statement(record)? = self.function.literal(index) {
+            source = .statement(record)
+        }
         var name: String?
         if let variable = pending as? Variable {
             name = variable.name
@@ -325,7 +330,7 @@ extension State {
             }
         }
         if let raw {
-            self.push(self.decompiler.actor(raw, name, [NameScope(self.variables)] + self.parentScopes, in: self))
+            self.push(self.decompiler.actor(raw, name, [NameScope(self.variables)] + self.parentScopes, in: self, source: source))
         } else {
             self.push(ScriptObject(name: name ?? ""))
         }
@@ -660,6 +665,9 @@ extension State {
     func endErrorHandler(end: Int) {
         if let (block, _) = self.current(\.tryNode) {
             self.flushExpression()
+            if !block.inElse {
+                block.secondAt = self.offset
+            }
             block.inElse = true
             block.endAt = end
         }

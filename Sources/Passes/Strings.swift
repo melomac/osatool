@@ -282,7 +282,7 @@ final class StringEnvironment {
                 // The body runs once, in order: it works on the same facts.
                 statement.rewriteExpressions(self.rewrite)
                 statement.bodies.forEach { self.rewrite($0, scope) }
-            case is ExitRepeat, is Comment, is Blank:
+            case is ExitRepeat, is Comment, is SourceComment, is Blank:
                 // These statements contain no expressions and cannot change facts.
                 break
             default:
