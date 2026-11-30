@@ -226,9 +226,11 @@ private func difference(_ probe: Probe) throws -> String? {
     if let error = try compile(file("probe.applescript"), to: file("e.scpt"), runOnly: false) {
         return "PROBE the probe does not compile as an editable script: \(error)"
     }
-    // An editable script keeps the comments of the probe, which the run-only one does not have: see `CommentTests`.
-    let editable = try decompile(bytes(file("e.scpt")), options: DecompileOptions(strict: true, comments: false)).source
-    if editable != text {
+    // An editable script keeps its source, and a run-only one keeps the source of a script object
+    // defined in a handler. So the two are compared as they are printed from the code alone: see
+    // `CommentTests` for what the stored source adds.
+    let alone = DecompileOptions(strict: true, comments: false)
+    if try decompile(bytes(file("e.scpt")), options: alone).source != decompile(original, options: alone).source {
         return "EDITABLE the script saved editable is printed another way"
     }
     return nil

@@ -70,13 +70,87 @@ package struct SourceFormatter {
         whole.terms = self.terms?.using(script.uses.compactMap(\.applicationName), scriptingAdditions: script.uses.loadScriptingAdditions)
         let notes = NameNotes()
         whole.notes = notes
-        let text = whole.blocks(script.members, then: script.comments.inside, 0).joined(separator: "\n\n") + "\n"
+        func text() -> String {
+            whole.declarations(script.members, then: script.comments.inside, 0, keepsLayout: script.keepsLayout, isScript: true).joined(separator: "\n") + "\n"
+        }
+        let first = text()
         if notes.names.isEmpty {
-            return text
+            return first
         }
         whole.notes = nil
         whole.barredNames = notes.names
-        return whole.blocks(script.members, then: script.comments.inside, 0).joined(separator: "\n\n") + "\n"
+        return text()
+    }
+
+    /**
+     The lines of the declarations of a script, or of a script object,
+     then those of the source that come after its last line of code.
+
+     With the layout of the source (`Script.keepsLayout`), the lines
+     before each declaration are printed as the source has them, every
+     empty line and no other:
+
+     ```
+     property p : 1
+     property q : 2
+                         an empty line of the source
+     on f()
+     end f
+     on g()              none in the source, and none here
+     end g
+     ```
+
+     If not, the declarations are blocks, with one empty line between
+     two of them (`blocks`).
+
+     - `isScript`: for a whole script, whose last lines are the end of
+       the file: the empty lines after them are not printed.
+     */
+    func declarations(_ members: [Member], then last: [SourceLine], _ indent: Int, keepsLayout: Bool, isScript: Bool) -> [String] {
+        guard keepsLayout else {
+            let blocks = self.blocks(members, then: last, indent)
+            return blocks.isEmpty ? [] : [blocks.joined(separator: "\n\n")]
+        }
+        /** Lines of the source as they are: each comment with its margin, and an empty text for each empty line. */
+        func asTheyAre(_ lines: [SourceLine]) -> [String] {
+            lines.map { $0.comment.map { self.margin(indent) + $0.printed } ?? "" }
+        }
+        var lines: [String] = []
+        for member in members {
+            lines += asTheyAre(member.comments.before)
+            if let text = self.member(member, indent) {
+                lines.append(text)
+            }
+        }
+        lines += asTheyAre(last)
+        while isScript, lines.last?.isEmpty == true {
+            lines.removeLast()
+        }
+        return lines
+    }
+
+    /**
+     Prints one declaration, without the lines of the source before it:
+     a line, or a block. `nil` for a run handler that is written as
+     statements and has none.
+     */
+    func member(_ member: Member, _ indent: Int) -> String? {
+        let prefix = self.margin(indent)
+        switch member {
+        case let .use(use):
+            return prefix + self.use(use) + self.endComment(use.comments.opening)
+        case let .globals(declaration):
+            return prefix + self.line(declaration)
+        case let .property(property):
+            return prefix + "property " + self.propertyName(property) + " : " + self.expr(property.value) + self.endComment(property.comments.opening)
+        case let .object(object):
+            return self.scriptObject(object, indent)
+        case let .handler(handler):
+            if !handler.isImplicit {
+                return self.handlerBlock(handler, indent)
+            }
+            return handler.body.isEmpty ? nil : String(self.statements(handler.body, indent).dropLast())
+        }
     }
 
     /**
@@ -245,29 +319,31 @@ package struct SourceFormatter {
             blocks.append((self.sourceLines(before, indent) + [block]).joined(separator: "\n"))
         }
         for member in members {
+            guard let text = self.member(member, indent) else {
+                // A run handler with no statement prints nothing, and still ends the block of lines before it.
+                endLines()
+                continue
+            }
             switch member {
-            case let .use(use):
-                lines.append(prefix + self.use(use))
-            case let .globals(declaration):
-                lines.append(prefix + self.line(declaration))
-            case let .property(property):
-                for line in property.comments.before {
+            case .use, .globals, .property:
+                // One line, with the comments of the source above it. An empty line there ends the block.
+                for line in member.comments.before {
                     if let comment = line.comment {
                         lines.append(prefix + comment.printed)
                     } else {
                         endLines()
                     }
                 }
-                lines.append(prefix + "property " + self.propertyName(property) + " : " + self.expr(property.value) + self.endComment(property.comments.opening))
-            case let .object(object):
+                lines.append(text)
+            case .object:
                 endLines()
-                add(self.scriptObject(object, indent), after: object.comments.before)
+                add(text, after: member.comments.before)
             case let .handler(handler):
                 endLines()
-                if !handler.isImplicit {
-                    add(self.handlerBlock(handler, indent), after: handler.comments.before)
-                } else if !handler.body.isEmpty {
-                    blocks.append(String(self.statements(handler.body, indent).dropLast()))
+                if handler.isImplicit {
+                    blocks.append(text)
+                } else {
+                    add(text, after: member.comments.before)
                 }
             }
         }
@@ -319,8 +395,8 @@ package struct SourceFormatter {
      */
     func scriptObject(_ node: ScriptObject, _ indent: Int) -> String {
         let prefix = self.margin(indent)
-        let blocks = self.blocks(node.members, then: node.comments.inside, indent + 1)
-        let body = blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
+        let lines = self.declarations(node.members, then: node.comments.inside, indent + 1, keepsLayout: node.keepsLayout, isScript: false)
+        let body = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
         // A script object made in a handler can have no name.
         let header = node.name.isEmpty ? "script" : "script " + self.name(node.name)
         return prefix + header + self.endComment(node.comments.opening) + "\n" + body + prefix + "end script" + self.endComment(node.comments.closing)

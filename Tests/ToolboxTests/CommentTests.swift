@@ -17,7 +17,9 @@ import TestSupport
  positions.expected.applescript    what the tool prints
  ```
 
- `forms` has each statement that can be written in two ways.
+ `forms` has each statement that can be written in two ways. `layout`
+ has its own spacing between its declarations, and comments on its
+ `use` lines.
 
  An editable script keeps every comment. `run_only_script_object` is
  compiled run-only: such a script keeps the comments of a script
@@ -33,7 +35,7 @@ private let commentFixtures: [String] = ((try? TestData.names(in: "comments", su
 
 /** How many comments each script has in its source, and how many of them its compiled form keeps. */
 private let commentCounts = [
-    "declarations": 21, "empty_lines": 4, "forms": 2, "kinds": 12, "positions": 33, "run_only_script_object": 9,
+    "declarations": 21, "empty_lines": 4, "forms": 2, "kinds": 12, "layout": 8, "positions": 33, "run_only_script_object": 9,
     "run_only_using_terms": 0, "script_object_statements": 8, "using_terms": 4,
 ]
 
@@ -170,6 +172,22 @@ func `a script is printed without its comments when asked`(name: String) throws 
     #expect(!kept.contains("on run"))
     let alone = try decompile(script, options: DecompileOptions(strict: true, comments: false)).source
     #expect(alone.contains("\n    property total : 0\n\n    on run\n        set total to total + 1\n"))
+}
+
+/**
+ The declarations of a script are printed with the empty lines of the
+ source, and no other, when the stored source is there. Without it,
+ the tool puts one empty line between two blocks of declarations.
+ */
+@Test func `declarations are printed with the spacing of the source`() throws {
+    let script = try TestData.bytes("comments/layout.scpt")
+    let kept = try decompile(script, options: DecompileOptions(strict: true)).source
+    #expect(kept.contains("use AppleScript version \"2.4\" (* or later *)\nproperty p : 1\n\n\nproperty q : 2\non f()\n"))
+    #expect(kept.contains("end g\n\n\n\nscript s\n\n    property n : 0\n    on h()\n"))
+    #expect(kept.contains("    end h\n\nend script\n-- right after the object\nset v to f()\n\nlog v\n-- the end\n"))
+    let alone = try decompile(script, options: DecompileOptions(strict: true, comments: false)).source
+    #expect(alone.hasPrefix("use framework \"Foundation\"\nuse scripting additions\nuse AppleScript version \"2.4\"\nproperty p : 1\nproperty q : 2\n\non f()\n"))
+    #expect(alone.hasSuffix("script s\n    property n : 0\n\n    on h()\n        return n\n    end h\nend script\n\nset v to f()\nlog v\n"))
 }
 
 /** The files of `testdata/comments` go by three: `Scripts/update-comments.sh` was run. */

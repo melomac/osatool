@@ -332,7 +332,6 @@ end t
 on makeCounter(start)
     script c
         property n : start
-
         on bump()
             set n to n + 1
         end bump
@@ -493,7 +492,6 @@ return total
 on t(v)
     script s
         property v : v
-
         on show()
             return v
         end show
@@ -548,7 +546,6 @@ on t(v)
     script s
         property v : v
         property c : g
-
         on show()
             return {h, v}
         end show

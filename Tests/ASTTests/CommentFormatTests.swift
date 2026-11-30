@@ -346,3 +346,93 @@ import Testing
     end script
     """)
 }
+
+/**
+ With the layout of the source, the lines before each declaration are
+ printed as they are: every empty line, and no other. The empty lines
+ that end the file are not printed.
+ */
+@Test func `declarations with the layout of the source`() throws {
+    func comment(_ text: String) -> SourceLine {
+        .comment(SourceComment(text: " " + text))
+    }
+    func property(_ name: String, _ before: [SourceLine]) -> Property {
+        var property = Property(name: name, value: NumberLiteral(integer: 1))
+        property.comments.before = before
+        return property
+    }
+    var use = Use(scriptingAdditions: true)
+    use.comments.before = [comment("the top"), .empty]
+    use.comments.opening = SourceComment(text: " as usual")
+    let f = Handler(name: "f")
+    let g = Handler(name: "g")
+    g.comments.before = [.empty, .empty, comment("about g")]
+    let inner = Handler(name: "h")
+    inner.comments.before = [.empty]
+    let object = ScriptObject(name: "s", properties: [property("n", [.empty])], handlers: [inner])
+    object.comments.inside = [.empty]
+    object.keepsLayout = true
+    let run = Handler(name: "run", body: [ExitRepeat()], isRunHandler: true, isImplicit: true)
+    run.comments.before = [.empty]
+    let script = Script(uses: [use], properties: [property("a", []), property("b", [.empty, .empty])], objects: [object], handlers: [f, g, run])
+    script.comments.inside = [comment("the end"), .empty, .empty]
+    script.keepsLayout = true
+    let formatter = try contractFormatter()
+    #expect(formatter.script(script) == """
+    -- the top
+
+    use scripting additions -- as usual
+    property a : 1
+
+
+    property b : 1
+    script s
+
+        property n : 1
+
+        on h()
+        end h
+
+    end script
+    on f()
+    end f
+
+
+    -- about g
+    on g()
+    end g
+
+    exit repeat
+    -- the end
+
+    """)
+    // Without it, the same script has one empty line between two blocks, and where the source sets lines apart.
+    script.keepsLayout = false
+    object.keepsLayout = false
+    #expect(formatter.script(script) == """
+    -- the top
+
+    use scripting additions -- as usual
+    property a : 1
+
+    property b : 1
+
+    script s
+        property n : 1
+
+        on h()
+        end h
+    end script
+
+    on f()
+    end f
+
+    -- about g
+    on g()
+    end g
+
+    exit repeat
+    -- the end
+
+    """)
+}

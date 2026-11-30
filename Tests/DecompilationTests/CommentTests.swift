@@ -698,6 +698,128 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     #expect(!comments.hasStatements)
 }
 
+/**
+ Each declaration has its place among the lines of the source, and the
+ empty lines before the first statement are counted apart: they are
+ not lines of the statements.
+ */
+@Test func `the places of the declarations of a script`() throws {
+    func name(_ text: String) -> Value {
+        .bytes(Array(text.utf8))
+    }
+    let first = line(type: 2, at: (0, 6), holds: statement(at: (0, 6)))
+    let second = line(type: 2, at: (7, 9), holds: statement(at: (7, 9)))
+    var runItems: Set<ObjectIdentifier> = []
+    for item in [first, second] {
+        if case let .statement(record) = item {
+            runItems.insert(ObjectIdentifier(record))
+        }
+    }
+    let source = block(
+        line(type: 1, holds: record(SourceTag.use, .null, .null, .null), " on a use line"),
+        record(SourceTag.use, name("tools"), .null, .null),
+        line(type: 2),
+        record(SourceTag.property, name("p"), .integer(1)),
+        record(SourceTag.handler, record(73, name("f")), .null),
+        line(type: 2),
+        line(type: 2),
+        line(type: 1, " before the statements"),
+        first,
+        line(type: 2),
+        second,
+    )
+    let comments = DeclarationComments(source, runItems: runItems)
+    #expect(comments.count(SourceTag.use, .use(hasName: false)) == 1 && comments.count(SourceTag.use, .use(hasName: true)) == 1)
+    let use = try #require(comments.take(SourceTag.use, .use(hasName: false)))
+    #expect(use.comments.order == 0 && use.comments.closing?.printed == "-- on a use line")
+    #expect(comments.take(SourceTag.use, .use(hasName: true))?.comments.order == 1)
+    let property = try #require(comments.take(SourceTag.property, DeclarationName(word: "p")))
+    #expect(property.comments.order == 2 && property.comments.before.count == 1)
+    #expect(comments.take(SourceTag.handler, DeclarationName(word: "f"))?.comments.order == 3)
+    #expect(comments.firstStatementOrder == 4 && comments.emptyLinesBeforeStatements == 2)
+    // The comment before the first statement, then the empty line between the two statements.
+    #expect(described(comments.beforeStatements) == ["ownLine 0-0 -- before the statements", "empty 7-7"])
+}
+
+/**
+ Among declarations a `using terms from` block has no code, and the
+ tool does not print it. What it holds is read as if the block were not
+ there: the handler in it is found, and no comment is lost.
+ */
+@Test func `declarations inside a using terms block`() throws {
+    let handler = line(type: 1, holds: record(SourceTag.handler, record(73, .bytes(Array("f".utf8))), .null), " after f")
+    let inside = line(type: 3, holds: block(line(type: 1, " before f"), handler, line(type: 1, " last in the block")), " on its first line")
+    let source = block(line(type: 1, " before the block"), record(SourceTag.usingTerms, inside, .null), line(type: 1, " after the block"))
+    let comments = DeclarationComments(source)
+    let found = try #require(comments.take(SourceTag.handler, DeclarationName(word: "f")))
+    #expect(found.comments.before.map { $0.comment?.printed } == ["-- before the block", "-- on its first line", "-- before f"])
+    #expect(found.comments.closing?.printed == "-- after f")
+    #expect(comments.rest.map { $0.comment?.printed } == ["-- last in the block", "-- after the block"])
+    // A block that holds itself is read once.
+    let again = Statement(tag: SourceTag.usingTerms, children: [.null, .null, .null, .null, .null])
+    again.children[3] = .statement(again)
+    #expect(DeclarationComments(.statement(again)).rest.isEmpty)
+}
+
+/** The declarations are printed with the layout of the source when each one has its place, in the order of the source. */
+@Test func `when the layout of the source is kept`() {
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    func handler(_ order: Int?) -> Member {
+        let handler = Handler(name: "f")
+        handler.comments.order = order
+        return .handler(handler)
+    }
+    func property(_ order: Int?) -> Member {
+        var property = Property(name: "p")
+        property.comments.order = order
+        return .property(property)
+    }
+    #expect(decompiler.keepsLayout([property(0), handler(1), handler(4)]))
+    // The tool prints a declaration before one that the source has first.
+    #expect(!decompiler.keepsLayout([handler(2), handler(1)]))
+    // The source does not have one of them, or there is no source.
+    #expect(!decompiler.keepsLayout([property(0), handler(nil)]))
+    #expect(!decompiler.keepsLayout([property(0), .globals(Declaration(names: ["g"], global: true)), handler(2)]))
+    #expect(!decompiler.keepsLayout([]))
+    // A run handler with no statement prints nothing: its place does not count.
+    let run = Handler(name: "run", isRunHandler: true, isImplicit: true)
+    #expect(decompiler.keepsLayout([handler(0), .handler(run)]))
+    #expect(!decompiler.keepsLayout([.handler(run)]))
+    run.body = [ExitRepeat()]
+    #expect(!decompiler.keepsLayout([handler(0), .handler(run)]))
+    run.comments.order = 3
+    #expect(decompiler.keepsLayout([handler(0), .handler(run)]))
+}
+
+/** The `use` lines get their comments in order, when the source has as many of them as the script. */
+@Test func `comments of the use lines`() {
+    func source(_ count: Int) -> Value {
+        var items: [Value] = []
+        for number in 0 ..< count {
+            items.append(line(type: 1, holds: record(SourceTag.use, .null, .null, .null), " line \(number)"))
+        }
+        // The pairs of `block` are made by hand: it takes its items one by one.
+        var list = Value.pair(Pair(empty: true))
+        for item in items.reversed() {
+            list = .pair(Pair(head: item, tail: list))
+        }
+        return record(SourceTag.block, list)
+    }
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    var members: [Member] = [.use(Use(framework: true)), .property(Property(name: "p")), .use(Use(scriptingAdditions: true))]
+    var comments = DeclarationComments(source(2))
+    decompiler.giveUseComments(comments, to: &members)
+    #expect(members[0].use?.comments.opening?.printed == "-- line 0" && members[0].use?.comments.order == 0)
+    #expect(members[2].use?.comments.opening?.printed == "-- line 1" && members[2].use?.comments.order == 1)
+    #expect(comments.rest.isEmpty && decompiler.commentCount == 2)
+    // One line more in the source than in the script: no line takes a comment, and none is lost.
+    members = [.use(Use(framework: true)), .use(Use(scriptingAdditions: true))]
+    comments = DeclarationComments(source(3))
+    decompiler.giveUseComments(comments, to: &members)
+    #expect(members[0].use?.comments.isEmpty == true && members[1].use?.comments.isEmpty == true)
+    #expect(comments.rest.map { $0.comment?.printed } == ["-- line 0", "-- line 1", "-- line 2"])
+}
+
 /** A handler is found by its event too, and a property by the code of its name. */
 @Test func `the name of a declaration`() {
     #expect(DeclarationName(bytes("f")) == DeclarationName(word: "f"))

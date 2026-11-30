@@ -104,6 +104,17 @@ package enum Member {
         }
     }
 
+    /** The comments and the empty lines of the source around the declaration. A `global` line that the tool adds has none. */
+    package var comments: Comments {
+        switch self {
+        case let .use(value): value.comments
+        case .globals: Comments()
+        case let .property(value): value.comments
+        case let .object(value): value.comments
+        case let .handler(value): value.comments
+        }
+    }
+
     package var handler: Handler? {
         if case let .handler(value) = self {
             value
@@ -170,10 +181,15 @@ package enum SourceLine {
  whole script, `inside` holds the lines that come after its last line
  of code.
 
- Between two declarations the printer puts one empty line by itself
- (see `SourceFormatter.members`). So an empty line of the source says
- one thing there: that two lines which the printer would put together
- are apart, like two properties, or a comment and the handler after it.
+ When the declarations are printed in the order of the source, the
+ lines before each one are printed as they are: the script has the
+ empty lines of its author (see `Script.keepsLayout`).
+
+ If not, the printer puts one empty line between two declarations by
+ itself (see `SourceFormatter.members`). An empty line of the source
+ then says one thing: that two lines which the printer would put
+ together are apart, like two properties, or a comment and the handler
+ after it.
  */
 package struct Comments {
     /** The lines before the declaration. */
@@ -184,6 +200,12 @@ package struct Comments {
     package var inside: [SourceLine] = []
     /** The comment at the end of the last line of the declaration. */
     package var closing: SourceComment?
+    /**
+     The place of the declaration among the lines of the source: a
+     number that grows from one declaration to the next. `nil` when the
+     source is not kept, or does not have the declaration.
+     */
+    package var order: Int?
 
     package init() {}
 
@@ -202,6 +224,14 @@ package final class Script: Node {
     package var members: [Member]
     /** The comments after the last line of code of the script: see `Comments.inside`. */
     package var comments = Comments()
+    /**
+     True when the declarations are printed with the empty lines that
+     the source has between them, and no other. It needs the source of
+     each declaration, and the declarations in the order of the source:
+     the tool prints the statements of a script after its handlers, and
+     its `use` lines first, wherever the author wrote them.
+     */
+    package var keepsLayout = false
 
     package var uses: [Use] {
         get { self.members.compactMap(\.use) }
@@ -249,6 +279,8 @@ package struct Use {
     /** True when `name` is the identifier of the application, not its name. */
     package var isIdentifier: Bool
     package var version: Bool
+    /** The comments of the source before the line and at its end. */
+    package var comments = Comments()
 
     package init(
         name: String = "", alias: String = "", framework: Bool = false, scriptingAdditions: Bool = false,

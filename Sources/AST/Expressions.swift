@@ -548,6 +548,8 @@ package final class ScriptObject: Expr {
     package var members: [Member]
     /** The comments of the source around the script object, and after its last declaration. */
     package var comments = Comments()
+    /** True when its declarations are printed with the empty lines of the source: see `Script.keepsLayout`. */
+    package var keepsLayout = false
 
     package var properties: [Property] {
         get { self.members.compactMap(\.property) }

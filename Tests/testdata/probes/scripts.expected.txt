@@ -54,7 +54,6 @@ end script
 on makeAdder(k)
     script adder
         property amount : k
-
         on add(x)
             return x + amount
         end add
@@ -242,13 +241,11 @@ end script
 on build()
     script top
         property items_ : {}
-
         script helper
             on double(n)
                 return n * 2
             end double
         end script
-
         on add(n)
             set end of items_ to helper's double(n)
             return count items_
@@ -521,7 +518,6 @@ on t(a, b, c)
     script s
         property var_1 : 5
         property var_7 : 6
-
         on g()
             return var_1 + var_7
         end g

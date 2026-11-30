@@ -88,7 +88,7 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
                 // The statements at the top level of a script are its run handler: it is printed
                 // that way, but when the source of the script is kept and writes `on run`.
                 if decompiler.canBeStatements(handler, at: entry, of: table), note == nil {
-                    handler.isImplicit = true
+                    decompiler.makeStatements(handler, comments)
                 }
                 output.members.append(.handler(handler))
                 output.members.append(contentsOf: decompiler.takeHandlersDefinedAtRunTime())
@@ -103,8 +103,10 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
     if let line = decompiler.globalsLine(for: output.members, of: table, names: rootScope.names) {
         output.members.insert(line, at: output.members.firstIndex { $0.use == nil } ?? output.members.count)
     }
+    decompiler.giveUseComments(comments, to: &output.members)
     output.comments.inside = decompiler.rest(of: comments)
     decompiler.keep(output.comments, in: 0)
+    output.keepsLayout = decompiler.keepsLayout(output.members)
     return RebuiltScript(script: output, diagnostics: decompiler.allDiagnostics, commentCount: decompiler.commentCount)
 }
 
@@ -443,6 +445,12 @@ final class Decompiler {
      of the script itself are printed as statements, and those of a
      script object in `on run` … `end run`. The stored source of an
      editable script says what was written (`DeclarationComments`).
+
+     The statements are printed last, like the handler. So a `global`
+     line that the tool adds for them stays their own: among the
+     declarations of a script object, such a line counts for what
+     follows it, and nothing follows these statements. The compiler was
+     asked for that too.
      */
     func canBeStatements(_ handler: Handler, at entry: Entry, of table: ScriptTable) -> Bool {
         let definesObject = handler.body.contains { ($0 as? Expression)?.value is ScriptObject }
@@ -501,6 +509,7 @@ final class Decompiler {
         }
         handler.comments.before = note.comments.before
         handler.comments.closing = note.comments.closing
+        handler.comments.order = note.comments.order
         handler.startsWithTo = note.startsWithTo
         self.keep(note.comments, in: slot)
     }
@@ -512,6 +521,7 @@ final class Decompiler {
         }
         object.comments.before = note.comments.before
         object.comments.closing = note.comments.closing
+        object.comments.order = note.comments.order
         self.keep(note.comments, in: slot)
     }
 
@@ -522,7 +532,95 @@ final class Decompiler {
         }
         property.comments.before = note.comments.before
         property.comments.opening = note.comments.closing
+        property.comments.order = note.comments.order
         self.keep(note.comments, in: slot)
+    }
+
+    /**
+     Gives the `use` lines of a script their comments.
+
+     A `use` line has no name to find it by, so the lines are taken in
+     order, in two groups: those that the script keeps as a property
+     (`use tools : script "Tools"`), and the others. A group is given
+     its comments only when the source has as many lines as the script:
+     if not, each comment could go to another line than its own, and
+     they are left for the end of the script (`DeclarationComments.rest`).
+     */
+    func giveUseComments(_ comments: DeclarationComments, to members: inout [Member]) {
+        for hasName in [false, true] {
+            let name = DeclarationName.use(hasName: hasName)
+            let lines = members.indices.filter { members[$0].use.map { !$0.alias.isEmpty == hasName } ?? false }
+            guard
+                !lines.isEmpty,
+                comments.count(SourceTag.use, name) == lines.count
+            else {
+                continue
+            }
+            for index in lines {
+                guard
+                    var use = members[index].use,
+                    let note = comments.take(SourceTag.use, name)
+                else {
+                    continue
+                }
+                use.comments.before = note.comments.before
+                use.comments.opening = note.comments.closing
+                use.comments.order = note.comments.order
+                self.keep(note.comments, in: 0)
+                members[index] = .use(use)
+            }
+        }
+    }
+
+    /**
+     Makes a run handler the statements of its script, with no `on run`
+     line. It gets the place of the first of these statements in the
+     source, and the empty lines before it.
+     */
+    func makeStatements(_ handler: Handler, _ comments: DeclarationComments) {
+        handler.isImplicit = true
+        handler.comments.order = comments.firstStatementOrder
+        handler.comments.before = Array(repeating: .empty, count: comments.emptyLinesBeforeStatements)
+    }
+
+    /**
+     True when the declarations of a script, or of a script object, are
+     printed with the layout of the source: the empty lines that the
+     source has between them, and no other.
+
+     It needs each declaration to have its place in the source, and the
+     places to grow from one declaration to the next. So it is false
+     without a stored source. It is false too when the tool prints the
+     declarations in another order than the source has them:
+
+     ```
+     set x to f()            the tool prints the handler first: the statements
+                             of a script are its run handler, which comes last
+     on f() … end f
+     ```
+
+     and when it prints a declaration that the source does not have,
+     like the `global` line that it adds. The tool then puts one empty
+     line between two declarations, as it does for a run-only script.
+     */
+    func keepsLayout(_ members: [Member]) -> Bool {
+        var last = -1
+        var count = 0
+        for member in members {
+            // A run handler with no statement prints nothing.
+            if let handler = member.handler, handler.isImplicit, handler.body.isEmpty {
+                continue
+            }
+            guard
+                let order = member.comments.order,
+                order > last
+            else {
+                return false
+            }
+            last = order
+            count += 1
+        }
+        return count > 0
     }
 
     /**
@@ -557,6 +655,7 @@ final class Decompiler {
             }
             object.comments.inside = self.rest(of: comments)
             self.keep(object.comments, in: table.entryOffset)
+            object.keepsLayout = self.keepsLayout(object.members)
         }
         for child in table.parentObjects {
             object.members.append(.object(self.scriptObject(child, scopes)))
@@ -584,7 +683,7 @@ final class Decompiler {
                     // In a script object the run handler is printed as `on run` … `end run`, but when
                     // the source of the object is kept and writes it as statements.
                     if self.canBeStatements(handler, at: entry, of: table), note == nil, comments.hasStatements {
-                        handler.isImplicit = true
+                        self.makeStatements(handler, comments)
                     }
                     object.members.append(.handler(handler))
                     object.members.append(contentsOf: self.takeHandlersDefinedAtRunTime())
@@ -1757,6 +1856,7 @@ final class Decompiler {
         defer {
             object.comments.inside = comments.rest
             self.keep(object.comments, in: initializer.offset)
+            object.keepsLayout = self.keepsLayout(object.members)
         }
         var names = initializer.variables.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") }
         // The literals that the initializer defines as handlers, or `nil` when it could not be read to its end.

@@ -24,6 +24,7 @@ import Model
  handler (105)   [3] its first line, with its name in [3]     [4] its statements
  script (104)    [3] its name                                 [4] its declarations
  property (106)  [3] its name
+ use (120)       [3] the name that it gives to what it uses, or nothing
  using terms from (119)      only its two offsets are read
  if (90), tell (79), get (101)     its type and its two offsets: see `SourceForm`
  ```
@@ -64,6 +65,7 @@ enum SourceTag {
     static let block: UInt8 = 107
     static let line: UInt8 = 108
     static let usingTerms: UInt8 = 119
+    static let use: UInt8 = 120
     static let ifStatement: UInt8 = 90
     static let tell: UInt8 = 79
     static let get: UInt8 = 101
@@ -343,6 +345,13 @@ enum DeclarationName: Hashable {
     case word([UInt8])
     case code(UInt64)
     case event(UInt32, UInt32)
+    /**
+     A `use` line. It has no name of its own, so the lines are told
+     apart by their place alone, in two groups: those that give a name
+     to what they use (`use tools : script "Tools"`), which the script
+     keeps as properties, and the others.
+     */
+    case use(hasName: Bool)
 
     init?(_ value: Value?) {
         guard let value else {
@@ -383,6 +392,11 @@ enum DeclarationName: Hashable {
  -- the end               after everything
  ```
 
+ Each declaration also gets its place among the others
+ (`Comments.order`), and the empty lines before it: when the tool
+ prints the declarations in that order, it prints them with the layout
+ of the source (`Decompiler.keepsLayout`).
+
  A declaration is found again by its kind and its name (`take`). The
  comments of a line that is no such declaration, like a `use` line, go
  with what follows.
@@ -408,6 +422,10 @@ final class DeclarationComments {
      run handler is written as these statements, with no `on run` line.
      */
     var hasStatements = false
+    /** The place of the first of these statements among the declarations: see `Comments.order`. */
+    var firstStatementOrder: Int?
+    /** How many empty lines the source has between the declaration before the first statement and that statement. */
+    var emptyLinesBeforeStatements = 0
     private var notes: [Note?] = []
     /** For each kind and name, the notes that no declaration has taken yet, in order. */
     private var waiting: [Key: [Int]] = [:]
@@ -432,13 +450,29 @@ final class DeclarationComments {
        An item of the script that is one of them is a statement.
      */
     init(_ source: Value, runItems: Set<ObjectIdentifier> = []) {
+        /** What is still to read: an item of the source, or a comment that comes after the items of a block. */
+        enum Work {
+            case item(Value)
+            case comment(SourceComment)
+        }
         let (opening, body) = source.takingOpening
         self.opening = opening
         var pending: [SourceLine] = []
         // True when the item before the lines of `pending` is a statement of the run handler.
         var afterStatement = false
-        for item in body.sourceItems {
-            guard case let .statement(record) = item else {
+        // The place of the next declaration or statement: see `Comments.order`.
+        var order = 0
+        var seen = Visited()
+        // The last one added is the first one read.
+        var waiting: [Work] = body.sourceItems.reversed().map(Work.item)
+        while let work = waiting.popLast() {
+            guard
+                case let .item(item) = work,
+                case let .statement(record) = item
+            else {
+                if case let .comment(comment) = work {
+                    pending.append(.comment(comment))
+                }
                 continue
             }
             var held = item
@@ -460,32 +494,58 @@ final class DeclarationComments {
                 continue
             }
             switch declaration.tag {
-            case SourceTag.handler, SourceTag.scriptObject, SourceTag.property:
-                guard declaration.children.count == 5 else {
+            case SourceTag.handler, SourceTag.scriptObject, SourceTag.property, SourceTag.use:
+                guard declaration.children.count >= 5 else {
                     continue
                 }
-                var name = declaration.children[3]
-                if declaration.tag == SourceTag.handler, case let .statement(header) = name, header.children.count > 3 {
-                    name = header.children[3]
+                var name = DeclarationName(declaration.children[3])
+                if declaration.tag == SourceTag.handler, case let .statement(header) = declaration.children[3], header.children.count > 3 {
+                    name = DeclarationName(header.children[3])
+                } else if declaration.tag == SourceTag.use {
+                    name = .use(hasName: !declaration.children[3].isNull)
                 }
                 var note = Note(body: declaration.children[4])
                 note.startsWithTo = declaration.tag == SourceTag.handler && declaration.typeInfo & 0x100 != 0
                 note.comments.before = pending
                 note.comments.closing = ending
+                note.comments.order = order
+                order += 1
                 pending = []
                 afterStatement = false
-                if let name = DeclarationName(name) {
+                if let name {
                     self.waiting[Key(tag: declaration.tag, name: name), default: []].append(self.notes.count)
                 }
                 self.notes.append(note)
+            case SourceTag.usingTerms where !runItems.contains(ObjectIdentifier(record)) && !runItems.contains(ObjectIdentifier(declaration)):
+                // Among declarations such a block has no code, and the tool does not print it: what
+                // it holds is read as if the block were not there, so that no comment in it is lost.
+                guard
+                    seen.enter(declaration),
+                    declaration.children.count > 3
+                else {
+                    continue
+                }
+                let (first, inside) = declaration.children[3].takingOpening
+                if let first {
+                    pending.append(.comment(first))
+                }
+                if let ending {
+                    waiting.append(.comment(ending))
+                }
+                waiting += inside.sourceItems.reversed().map(Work.item)
             default:
                 if runItems.contains(ObjectIdentifier(record)) || runItems.contains(ObjectIdentifier(declaration)) {
                     // The comment that ends its line is read with the run handler. The empty lines between
-                    // a declaration and the first statement after it are left out: the statements of the
-                    // script are printed as a block of their own.
+                    // a declaration and the first statement after it are not lines of the statements: they
+                    // are counted, for a script that is printed with the layout of its source.
                     let start = Int(declaration.start)
-                    let lines = afterStatement ? pending[...] : pending.drop { $0.comment == nil }
-                    self.beforeStatements += lines.map { PlacedLine(comment: $0.comment, start: start, end: start) }
+                    let empty = afterStatement ? 0 : pending.prefix { $0.comment == nil }.count
+                    if self.firstStatementOrder == nil {
+                        self.firstStatementOrder = order
+                        self.emptyLinesBeforeStatements = empty
+                    }
+                    order += 1
+                    self.beforeStatements += pending.dropFirst(empty).map { PlacedLine(comment: $0.comment, start: start, end: start) }
                     pending = []
                     afterStatement = true
                     self.hasStatements = true
@@ -495,6 +555,11 @@ final class DeclarationComments {
             }
         }
         self.after = pending
+    }
+
+    /** How many declarations of this kind and name have their comments still to give. */
+    func count(_ tag: UInt8, _ name: DeclarationName) -> Int {
+        self.waiting[Key(tag: tag, name: name)]?.count ?? 0
     }
 
     /**
