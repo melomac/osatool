@@ -16,7 +16,8 @@ import Foundation
  ├─ probes/                    small scripts, one for each form of the language
  ├─ comments/                  scripts that keep comments and empty lines: source, compiled form, expected source
  ├─ jxa/                       <name>.scpt + <name>.js, JavaScript for Automation
- └─ fuzz/                      inputs found by the fuzzer, kept as regression tests
+ ├─ fuzz/                      inputs found by the fuzzer, kept as regression tests
+ └─ hexfiend/                  the commands of Hex Fiend for tclsh, to test the template
  ```
  */
 package enum TestData {
