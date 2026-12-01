@@ -223,7 +223,7 @@ extension SourceFormatter {
         case let node as Copy:
             "copy " + self.expr(node.source, .or) + " to " + self.expr(node.target)
         case let node as Expression:
-            (node.hasGet ? "get " : "") + self.expr(node.value, .statement)
+            self.expressionStatement(node)
         case let node as ErrorStmt:
             self.parts(
                 ["error"] + self.commandArguments(node.arguments, rawOnly: false, words: errorLabels),
@@ -337,7 +337,7 @@ extension SourceFormatter {
         case .until:
             "repeat until " + self.expr(node.condition)
         case .in:
-            "repeat with " + self.name(node.variable) + " in " + self.expr(node.collection, .or)
+            "repeat with " + self.variable(node.variable, code: node.variableCode) + " in " + self.expr(node.collection, .or)
         case .range:
             self.parts(self.repeatRangeParts(node), barred: self.barring.repeatRangeParts(node))
         case .forever:
@@ -347,7 +347,7 @@ extension SourceFormatter {
 
     /** The parts of the first line of `repeat with i from 1 to 9 by 2`, each one with its word. */
     func repeatRangeParts(_ node: Repeat) -> [String] {
-        var header = ["repeat with " + self.name(node.variable), "from " + self.expr(node.from), "to " + self.expr(node.to)]
+        var header = ["repeat with " + self.variable(node.variable, code: node.variableCode), "from " + self.expr(node.from), "to " + self.expr(node.to)]
         // The compiler always stores a step: 1 when the source has none.
         if let step = node.by, (step as? NumberLiteral).map({ $0.isReal || $0.integer != 1 }) ?? true {
             header.append("by " + self.expr(step))
@@ -355,10 +355,37 @@ extension SourceFormatter {
         return header
     }
 
+    /**
+     Prints an expression that is a statement. One that starts with the
+     word `return` is put in parentheses, or it would be a `return`
+     statement. `return` is a text constant, and it can also be the
+     name of a variable (see `variable`):
+
+     ```
+     (return & "a")
+     ```
+     */
+    func expressionStatement(_ node: Expression) -> String {
+        let text = self.expr(node.value, .statement)
+        if node.hasGet {
+            return "get " + text
+        }
+        let word = "return"
+        guard
+            text.hasPrefix(word),
+            text.unicodeScalars.dropFirst(word.count).first.map({ !($0.isLetter || $0.isDecimalDigit || $0 == "_") }) ?? true
+        else {
+            return text
+        }
+        return "(" + text + ")"
+    }
+
     /** The parts of the line `on error message number n from f`, each one with its word. */
     func errorHeaderParts(_ node: Try) -> [String] {
         var header = ["on error"]
-        if !node.errorName.isEmpty {
+        if let pattern = node.errorPattern {
+            header.append(self.expr(pattern, .term))
+        } else if !node.errorName.isEmpty {
             header.append(self.name(node.errorName))
         }
         for parameter in node.parameters {
@@ -383,7 +410,7 @@ extension SourceFormatter {
         let prefix = self.margin(indent)
         let (comment, body) = self.headerComment(node.body)
         var out = prefix + "try" + comment + "\n" + self.statements(body, indent + 1)
-        if !node.errorBody.isEmpty || !node.errorName.isEmpty || !node.parameters.isEmpty {
+        if !node.errorBody.isEmpty || !node.errorName.isEmpty || node.errorPattern != nil || !node.parameters.isEmpty {
             let (errorComment, errorBody) = self.headerComment(node.errorBody)
             out += prefix + self.parts(self.errorHeaderParts(node), barred: self.barring.errorHeaderParts(node)) + errorComment + "\n"
             out += self.statements(errorBody, indent + 1)

@@ -64,6 +64,12 @@ package struct ScriptingDictionary: Sendable {
      */
     package var reservedWords: Set<String> = []
     /**
+     The words that the compiler reads as the name of a variable, each
+     with its code: `quote`, `name`, `path`. Only the language has such
+     a list: it was asked to the compiler (see `Registry.variableWord`).
+     */
+    package var variableWords: [Code4: String] = [:]
+    /**
      The bundle identifier of the application, when it has one:
      `com.apple.finder`. A script can name its target that way:
      `tell application id "com.apple.finder"`.
@@ -103,6 +109,27 @@ package struct ScriptingDictionary: Sendable {
         words.formUnion(self.plurals.values.map { $0.lowercased() })
         words.formUnion(self.commands.values.map { $0.name.lowercased() })
         return words
+    }
+
+    /**
+     Every word of the dictionary, in lower case, with the code of the
+     class or of the property it names. A word has no code when it is
+     more than that: the plural of a class, a command, an enumerator
+     that is not a term too, or a term with two codes.
+     */
+    var termOwners: [String: Code4?] {
+        var owners: [String: Code4?] = [:]
+        for (code, word) in self.terms {
+            let key = word.lowercased()
+            owners[key] = owners[key] == nil ? .some(code) : .some(nil)
+        }
+        for word in Array(self.enums.values) + self.constants.values where owners[word.lowercased()] == nil {
+            owners[word.lowercased()] = .some(nil)
+        }
+        for word in Array(self.plurals.values) + self.commands.values.map(\.name) {
+            owners[word.lowercased()] = .some(nil)
+        }
+        return owners
     }
 
     package init(
@@ -176,6 +203,17 @@ package struct Registry: Sendable {
     var parameters: [Code4: String] = [:]
     /** The single words of the language and of Standard Additions, in lower case. */
     var scriptWords: Set<String> = []
+    /** The words that name a variable, by their code: see `variableWord`. */
+    var variableWords: [Code4: String] = [:]
+    /** The same words, in lower case. */
+    var variableWordKeys: Set<String> = []
+    /**
+     The words of the applications whose words come first here, in
+     lower case. A word that is one class or one property has its code.
+     Any other word has none: a plural, a command, an enumerator, or a
+     word with two codes. See `variableWord`.
+     */
+    var applicationWords: [String: Code4?] = [:]
 
     /** Creates an empty registry. */
     package init() {}
@@ -498,6 +536,8 @@ package struct Registry: Sendable {
         // bars there: `|tabs|` inside `tell application "Safari"`.
         let words = Array(dictionary.terms.values) + dictionary.enums.values + dictionary.plurals.values + dictionary.commands.values.map(\.name)
         scoped.scriptWords.formUnion(words.filter { !$0.contains(" ") }.map { $0.lowercased() })
+        // A word of two applications has the code they both give it, or none.
+        scoped.applicationWords.merge(dictionary.termOwners) { known, added in known == added ? known : nil }
         return scoped
     }
 
@@ -540,6 +580,61 @@ package struct Registry: Sendable {
     }
 
     /**
+     Returns the word that names, here, the variable whose name is
+     stored as `code`, or `nil` when no word is known to do it.
+
+     The compiler stores the name of a variable as a code when the name
+     is a word that names a property:
+
+     ```
+     on join(quote, path)            the names are the codes 'quot' and 'FTPc'
+     repeat with name in x           the name is the code 'pnam'
+     ```
+
+     A word that names a class makes no variable: `on f(text)`. The
+     dictionaries do not say which word is which, so the words come from
+     the compiler (see `variable_words` in `language.json`): those of
+     the language and of Standard Additions. A word of the list is
+     given only when it is the word of the code here.
+
+     Inside a `tell` block, the application can give the word another
+     meaning. The word is then given only when the application has it
+     for the same code and for no class:
+
+     ```
+     tell application "Finder"            tell application "System Events"
+         name      the variable 'pnam'        path      its own property 'ppth'
+         folder    its class 'cfol'
+     ```
+
+     Without a word, the name is written as `«property quot»`, which
+     compiles everywhere.
+     */
+    /**
+     True for a word that names a variable for some code, whatever the
+     case of its letters: `quote`, `Name`. A constant with such a word,
+     in the place of a name, is printed with its code:
+     `on f(«class quot»)` is not `on f(quote)`.
+     */
+    package func isVariableWord(_ word: String) -> Bool {
+        self.variableWordKeys.contains(word.lowercased())
+    }
+
+    package func variableWord(_ code: Code4) -> String? {
+        guard
+            let word = self.variableWords[code],
+            self.terms[code] == word,
+            self.plurals[code] == nil
+        else {
+            return nil
+        }
+        if let owner = self.applicationWords[word.lowercased()], owner != code {
+            return nil
+        }
+        return word
+    }
+
+    /**
      Returns the name of a language parameter without knowing its command.
 
      This works only when every AppleScript command that uses `code` gives
@@ -565,6 +660,8 @@ package struct Registry: Sendable {
         }
         self.dictionaries[dictionary.name] = dictionary
         self.names[dictionary.name.lowercased()] = dictionary.name
+        self.variableWords = dictionary.variableWords
+        self.variableWordKeys = Set(dictionary.variableWords.values.map { $0.lowercased() })
         self.addWords(dictionary)
         // For a class of the language, the plural of the language is the
         // right one: `text 1 thru 2`, not `texts 1 thru 2`.

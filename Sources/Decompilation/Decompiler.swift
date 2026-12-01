@@ -167,10 +167,25 @@ extension Vector {
  */
 final class NameScope: ExpressibleByArrayLiteral {
     let names: [String]
+    /**
+     For the variables of a handler: the code that names each one, when
+     its name is stored as a code and it is printed with that code (see
+     `Variable`). Empty for a table.
+     */
+    let codes: [Code4?]
     private lazy var set = Set(self.names)
 
-    init(_ names: [String]) {
+    init(_ names: [String], codes: [Code4?] = []) {
         self.names = names
+        self.codes = codes
+    }
+
+    /** The variable at `index`, as it is printed. */
+    func variable(_ index: Int) -> Variable {
+        if self.codes.indices.contains(index), let code = self.codes[index] {
+            return Variable(code: code)
+        }
+        return Variable(name: self.names[index])
     }
 
     convenience init(arrayLiteral elements: String...) {
@@ -997,9 +1012,10 @@ final class Decompiler {
         var variables: [String] = []
         for (index, value) in function.variables.enumerated() {
             let fallback = index < parameterCount ? "arg_\(index)" : "var_\(index)"
-            variables.append(value.identifier(or: fallback))
+            // A name stored as a code has the key of that code: see `Variable`.
+            variables.append(value.variableIdentifier(or: fallback))
         }
-        variables = try self.distinctNames(variables, of: function, decoded.instructions)
+        variables = try self.distinctNames(variables, of: function, decoded.instructions, parameterCount: parameterCount)
         let errorNames: [String: String]
         (variables, errorNames) = try self.withErrorNames(variables, of: function, decoded.instructions)
         let (name, event, isRun) = function.name.functionName(self.options.terms)
@@ -1370,7 +1386,7 @@ final class Decompiler {
         var out = names
         var printed: [String: String] = [:]
         // The name of each variable as the system compares it, or `nil` for a variable without a name.
-        var stored = function.variables.map { $0.bytes.map { String(decoding: $0, as: UTF8.self).lowercased() } }
+        var stored = function.variables.map { $0.variableName?.lowercased() }
         // How many variables are printed under each name, as a reader tells names apart (`String.lookAlikeKey`).
         var taken: [String: Int] = [:]
         for name in out {
@@ -1436,8 +1452,9 @@ final class Decompiler {
         for instruction in instructions {
             switch instruction.opcode {
             case let .pushGlobal(literal), let .popGlobal(literal):
-                if let name = function.literal(literal)?.bytes {
-                    uses[String(decoding: name, as: UTF8.self).lowercased()] = instruction.offset
+                // A word of the language is a global too, named by its code: `quote`.
+                if let name = function.literal(literal)?.variableName {
+                    uses[name.lowercased()] = instruction.offset
                 }
             default:
                 break
@@ -1455,16 +1472,19 @@ final class Decompiler {
         guard case let .handleError(message, parts) = instruction.opcode else {
             return []
         }
+        // Each part is a pattern, like a parameter: `on error {a, b} number quote`.
         var bound: [String] = []
-        if let name = function.literal(message)?.bytes {
-            bound.append(String(decoding: name, as: UTF8.self))
+        var reader = ParameterReader()
+        func add(_ value: Value?) {
+            if let value, let pattern = reader.pattern(value) {
+                bound.append(contentsOf: pattern.errorLineNames(function.variables))
+            }
         }
+        add(function.literal(message))
         var seen = Visited()
         var link = function.literal(parts)?.binding
         while let binding = link, seen.enter(.binding(binding)) {
-            if let name = binding.value.bytes {
-                bound.append(String(decoding: name, as: UTF8.self))
-            }
+            add(binding.value)
             link = binding.next.binding
         }
         return bound
@@ -1515,15 +1535,31 @@ final class Decompiler {
      keeps its name when the code uses the global only before the
      line, and the variable only after it.
 
+     A name can be a word of the language, stored as a code: `quote`,
+     `tab`. Such a word is a global too, and all of the above holds for
+     it (see `Value.variableName`). The compiler writes one more case
+     for it: a property of a script object made in a handler. The word
+     is the global until the line of the property, so the variable
+     keeps its name when the code uses the global only before the
+     variable. A parameter is a variable from the first line on.
+
+     ```
+     script s
+         property x : tab        PushGlobal 'tab '     the global
+         property tab : 1        PopVariable           a variable, from this line on
+     end script
+     ```
+
      - `instructions`: the code of the function, to find its globals
        and which variables it uses.
+     - `parameterCount`: how many of the first variables are parameters.
      - Throws: in strict mode, on the first name that is used twice.
      */
-    func distinctNames(_ names: [String], of function: Function, _ instructions: [Instruction]) throws -> [String] {
+    func distinctNames(_ names: [String], of function: Function, _ instructions: [Instruction], parameterCount: Int = 0) throws -> [String] {
         let globalUses = self.globalUses(of: function, instructions)
         let globals = Set(globalUses.keys.map(\.lookAlikeKey))
         // The name of each variable as it is stored, in lower case, or `nil` for a variable without a name.
-        let stored = function.variables.map { $0.bytes.map { String(decoding: $0, as: UTF8.self).lowercased() } }
+        let stored = function.variables.map { $0.variableName?.lowercased() }
         var used: Set<Int> = []
         // For each variable, the first instruction that reads or sets it, and the
         // first line that gives it a value by itself: `repeat with`, `on error`.
@@ -1552,12 +1588,15 @@ final class Decompiler {
             guard
                 stored.indices.contains(index),
                 let name = stored[index],
-                let lastOfGlobal = globalUses[name],
-                let line = boundAt[index]
+                let lastOfGlobal = globalUses[name]
             else {
                 return false
             }
-            return lastOfGlobal < line && (firstUse[index] ?? .max) > line
+            if let line = boundAt[index] {
+                return lastOfGlobal < line && (firstUse[index] ?? .max) > line
+            }
+            // A property named by a word: see above.
+            return function.variables[index].variableCode != nil && index >= parameterCount && lastOfGlobal < (firstUse[index] ?? .max)
         }
         var out = names
         var taken = Set(names.map(\.lookAlikeKey)).union(globals)
@@ -1858,7 +1897,7 @@ final class Decompiler {
             self.keep(object.comments, in: initializer.offset)
             object.keepsLayout = self.keepsLayout(object.members)
         }
-        var names = initializer.variables.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") }
+        var names = initializer.variables.enumerated().map { $0.element.variableIdentifier(or: "var_\($0.offset)") }
         // The literals that the initializer defines as handlers, or `nil` when it could not be read to its end.
         var defined: [Int]?
         // The names of the `global` lines to place: see `globalLine`.
@@ -1885,7 +1924,7 @@ final class Decompiler {
         } catch {
             self.report(initializer.offset, error.message)
         }
-        let scopes = [NameScope(names)] + parentScopes
+        let scopes = [NameScope(names, codes: zip(names, initializer.variables).map { $1.printedCode(as: $0) })] + parentScopes
         // Every function among the literals, when the initializer could not be read.
         let indexes = defined ?? initializer.literals.indices.filter { index in
             initializer.literals[index].vector.flatMap { Function(offset: index, vector: $0) }.map { $0.name.eventCode != "ascrinit" } ?? false

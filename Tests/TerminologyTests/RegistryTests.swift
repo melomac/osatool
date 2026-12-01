@@ -525,6 +525,51 @@ let fixture = """
 }
 
 /**
+ The words that name a variable come from the compiler, in the language
+ table. Inside a `tell` block, a word is given only when the
+ application does not give it another meaning.
+ */
+@Test func `the words that name a variable`() throws {
+    var registry = try Registry.default()
+    #expect(registry.variableWord("quot") == "quote")
+    #expect(registry.variableWord("pnam") == "name")
+    #expect(registry.variableWord("txdl") == "text item delimiters")
+    // A word of Standard Additions.
+    #expect(registry.variableWord("FTPc") == "path" && registry.variableWord("asdr") == "folder")
+    // A class makes no variable, and a code with no word has no word.
+    #expect(registry.variableWord("ctxt") == nil && registry.variableWord("cobj") == nil)
+    #expect(registry.variableWord("zzzz") == nil)
+    #expect(registry.isVariableWord("quote") && registry.isVariableWord("POSIX Path") && !registry.isVariableWord("text"))
+
+    // Finder has `name` for the same code. `folder` is one of its classes.
+    let finder = registry.scoped(to: "Finder")
+    #expect(finder.variableWord("pnam") == "name" && finder.variableWord("quot") == "quote")
+    #expect(finder.variableWord("asdr") == nil)
+    // System Events has a property `path` of its own, with another code.
+    #expect(finder.variableWord("FTPc") == "path")
+    #expect(registry.scoped(to: "System Events").variableWord("FTPc") == nil)
+
+    // Without the scripting additions, their words are names of the script author.
+    let alone = registry.using([], scriptingAdditions: false)
+    #expect(alone.variableWord("quot") == "quote" && alone.variableWord("FTPc") == nil)
+
+    // An application that gives a word to a class with the same code,
+    // to another code, to an enumerator or to a command.
+    let command: EventCode = "thngspac"
+    registry.add(ScriptingDictionary(
+        name: "Thing", sources: ["/Applications/Thing.app/Contents/Resources/Thing.sdef"],
+        commands: [command: Command(code: command, name: "space")],
+        terms: ["colr": "color", "tTab": "tab", "pnam": "name", "pidx": "position"],
+        enums: ["eLnf": "linefeed"], plurals: ["colr": "colors"],
+    ))
+    let thing = registry.scoped(to: "Thing")
+    #expect(registry.variableWord("colr") == "color" && thing.variableWord("colr") == nil)
+    #expect(thing.variableWord("tab ") == nil && thing.variableWord("lnfd") == nil && thing.variableWord("spac") == nil)
+    #expect(thing.variableWord("pidx") == nil)
+    #expect(thing.variableWord("pnam") == "name" && thing.variableWord("quot") == "quote")
+}
+
+/**
  A handler can answer a command of an application. The dictionary that
  has the command gives the application; a framework is not one.
  */

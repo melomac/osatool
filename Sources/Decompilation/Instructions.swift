@@ -30,8 +30,8 @@ extension State {
         case let .popVariable(index): self.pending = self.local(index)
         case let .pushGlobal(literal): self.push(self.global(literal))
         case let .popGlobal(literal): self.pending = self.global(literal)
-        case let .pushParentVariable(depth, index): self.push(Variable(name: self.parentVariable(depth, index)))
-        case let .popParentVariable(depth, index): self.pending = Variable(name: self.parentVariable(depth, index))
+        case let .pushParentVariable(depth, index): self.push(self.parentVariable(depth, index))
+        case let .popParentVariable(depth, index): self.pending = self.parentVariable(depth, index)
         case .dup: self.duplicate()
         case .gcSwap: self.swap()
         case .pop: self.discard()
@@ -259,7 +259,13 @@ extension State {
         guard let top = self.stack.last else {
             return
         }
-        let isReference = top is Specifier || top is Whose || top is GetExpr || (top as? Binary)?.op == .of
+        var isReference = top is Specifier || top is Whose || top is GetExpr || (top as? Binary)?.op == .of
+        // A variable named by a word that names a property, like `quote`, is
+        // read the same way, and it keeps that it was read: see `SourceFormatter.variable`.
+        if let variable = top as? Variable, variable.code != nil {
+            variable.isRead = true
+            isReference = true
+        }
         if isReference {
             self.stack[self.stack.count - 1] = GetExpr(value: top)
         }
@@ -331,7 +337,8 @@ extension State {
             }
         }
         if let raw {
-            self.push(self.decompiler.actor(raw, name, [NameScope(self.variables)] + self.parentScopes, in: self, source: source))
+            let codes = self.variables.indices.map { self.variableCode($0) }
+            self.push(self.decompiler.actor(raw, name, [NameScope(self.variables, codes: codes)] + self.parentScopes, in: self, source: source))
         } else {
             self.push(ScriptObject(name: name ?? ""))
         }
@@ -631,6 +638,7 @@ extension State {
         if let (_, node) = self.current(\.repeatNode) {
             node.kind = .in
             node.variable = self.variable(variable)
+            node.variableCode = self.variableCode(variable)
             _ = self.pop()
             let count = self.pop()
             let collection = self.pop()
@@ -664,6 +672,7 @@ extension State {
         if let (_, node) = self.current(\.repeatNode) {
             node.kind = .range
             node.variable = self.variable(variable)
+            node.variableCode = self.variableCode(variable)
             node.by = self.read(self.pop())
             node.to = self.read(self.pop())
             node.from = self.read(self.pop())
@@ -742,6 +751,14 @@ extension State {
      on error msg number n from f       'errn' → "n",  'erob' → "f"
      on error number -128               'errn' → -128
      ```
+
+     Each part is a pattern, like a parameter of a handler: a name, a
+     word stored as a code, a value, or a list or a record of them
+     (see `ParameterNames`).
+
+     ```
+     on error quote number {a, b}
+     ```
      */
     func handleError(_ message: Int, _ parts: Int) {
         guard let (_, node) = self.current(\.tryNode) else {
@@ -752,6 +769,9 @@ extension State {
             self.errorNames[name.lowercased()] ?? name
         }
         node.errorName = printed(self.literalName(message))
+        if node.errorName.isEmpty, let value = self.function.literal(message) {
+            node.errorPattern = self.errorReceiver(value)
+        }
         var seen = Visited()
         var link = self.function.literal(parts)?.binding
         while let binding = link, seen.enter(.binding(binding)) {
@@ -760,12 +780,27 @@ extension State {
             if let label = code.flatMap({ ErrorLabel(code: $0) }) ?? (node.parameters.isEmpty ? .number : nil) {
                 if let name = binding.value.bytes {
                     node.parameters.append(ErrorParameter(label, Variable(name: printed(String(decoding: name, as: UTF8.self)))))
-                } else if !binding.value.isNull {
-                    node.parameters.append(ErrorParameter(label, self.decompiler.literal(binding.value, in: self.function.offset)))
+                } else if let receiver = self.errorReceiver(binding.value) {
+                    node.parameters.append(ErrorParameter(label, receiver))
                 }
             }
             link = binding.next.binding
         }
+    }
+
+    /**
+     Returns what receives one part of an error in an `on error` line,
+     or `nil` when the line has nothing for that part.
+     */
+    func errorReceiver(_ value: Value) -> (any Expr)? {
+        var reader = ParameterReader()
+        guard let pattern = reader.pattern(value) else {
+            return nil
+        }
+        var names = ParameterNames(variables: self.variables)
+        // A name is printed as the variable that takes it is: see `Decompiler.withErrorNames`.
+        names.errorLine = (self.function.variables, { self.errorNames[$0.lowercased()] ?? $0 })
+        return pattern.expr(&names) { self.decompiler.literal($0, in: self.function.offset) }
     }
 
     /**

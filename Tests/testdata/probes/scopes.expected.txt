@@ -178,3 +178,27 @@ on t(x)
     display dialog "a" buttons {"x"}
     return a
 end t
+--- variables named by words inside a tell block
+on f(name, path, folder, quote, kind, size)
+    tell application "Finder"
+        set a to {name, path, folder, quote, kind, size}
+        repeat with selection in {1, 2}
+            log selection
+        end repeat
+    end tell
+    tell application "System Events"
+        return {name, path, folder, quote, kind, size}
+    end tell
+end f
+--- parameters named by words of an application
+on f(selection, «property desk», window, name)
+    return {selection, «property desk», window, name}
+end f
+--- variables named by words without scripting additions
+use framework "Foundation"
+
+on f(quote, name)
+    repeat with tab in name
+        log {quote, tab}
+    end repeat
+end f

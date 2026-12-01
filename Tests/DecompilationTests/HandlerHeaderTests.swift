@@ -146,6 +146,98 @@ private func header(_ function: Function) throws -> String {
 }
 
 /**
+ A word of the language in the place of a name is stored as a code. It
+ is a variable when the function has it in its variables, in order, and
+ a constant when it has not. A value in that place is a constant too.
+ */
+@Test func `handler headers with words stored as codes`() throws {
+    func function(_ arguments: Value, _ labels: Value, _ variables: Value..., code: [UInt8] = [0x0f]) -> Function {
+        Function(offset: 2, name: bytes("f"), arguments: arguments, labels: labels, variables: variables, code: code)
+    }
+    func source(_ function: Function) throws -> String {
+        let terms = try Registry.default()
+        let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions(strict: true, terms: terms))
+        return try format(Script(handlers: [decompiler.function(function, [])]), terms: terms)
+    }
+    let none = Value.pair(Pair(empty: true))
+    let yes = Value.object(.constant(0x7361_766f_7965_7320))
+
+    #expect(try header(function(listPattern(code("quot"), bytes("x")), none, code("quot"), bytes("x"))) == "on f(quote, x)")
+    // The first one is a constant: the function has `x` first.
+    #expect(try header(function(listPattern(code("quot"), bytes("x"), code("quot")), none, bytes("x"), code("quot"))) == "on f(«class quot», x, quote)")
+    // A variable whose code has no word.
+    #expect(try header(function(listPattern(code("zzzz")), none, code("zzzz"))) == "on f(«property zzzz»)")
+    // Constants: a class, a value, an enumerator, and a class whose word names a variable.
+    #expect(try header(function(listPattern(code("ctxt"), .integer(1), yes, bytes("x"), code("spac")), none, bytes("x")))
+        == "on f(text, 1, yes, x, «class spac»)")
+    #expect(try header(function(none, bindings((code("for "), code("quot")), (bytes("flag"), code("tab "))), code("quot"), code("tab ")))
+        == "on f for quote given flag:tab")
+    #expect(try header(function(
+        listPattern(listPattern(code("quot"), bytes("a")), bindings((bytes("k"), code("pnam")))), none, code("quot"), bytes("a"), code("pnam"),
+    )) == "on f({quote, a}, {k:name})")
+
+    // The body reads the variable by its place: PushVariable 0, Return,
+    // and the Return that ends every handler.
+    #expect(try source(function(listPattern(code("quot")), none, code("quot"), code: [0xa0, 0x0f, 0x0f])) == "on f(quote)\n    return quote\nend f\n")
+    // The word `return` is not read by the compiler (GetData), and its code is.
+    let named = listPattern(code("ret "))
+    #expect(try source(function(named, none, code("ret "), code: [0xa0, 0x0f, 0x0f])) == "on f(return)\n    return return\nend f\n")
+    #expect(try source(function(named, none, code("ret "), code: [0xa0, 0x45, 0x0f, 0x0f])) == "on f(return)\n    return «property ret »\nend f\n")
+}
+
+/**
+ A name stored as a code is compared with the other names of the
+ handler like a name stored as text: a file changed by hand can give
+ one code to two variables, or use the global of that word too. The
+ compiler itself writes the global before the variable in two cases.
+ */
+@Test func `variables named by one code are printed apart`() throws {
+    func decompiler(strict: Bool = false) throws -> Decompiler {
+        try Decompiler(script: CompiledScript(), options: RebuildOptions(strict: strict, terms: Registry.default()))
+    }
+    func source(_ function: Function, _ decompiler: Decompiler) throws -> String {
+        try format(Script(handlers: [decompiler.function(function, [])]), terms: Registry.default())
+    }
+    let none = Value.pair(Pair(empty: true))
+    let key = Variable.key(for: "quot")
+
+    // PushVariable 0, StoreResult, PushVariable 1, Return, Return.
+    let twice = Function(offset: 2, name: bytes("f"), arguments: none, labels: none, variables: [code("quot"), code("quot")], code: [0xa0, 0x4f, 0xa1, 0x0f, 0x0f])
+    var tool = try decompiler()
+    #expect(try source(twice, tool) == "on f()\n    quote\n    return |\(key)_1|\nend f\n")
+    #expect(tool.diagnostics.map(\.message) == ["the variables 0 and 1 of the handler are both named \(key.quoted): it is printed as \(key)_1"])
+    #expect(throws: ScriptError.self) { try decompiler(strict: true).function(twice, []) }
+
+    // A parameter, and the global of the same word: PushGlobal 0, StoreResult, PushVariable 0, Return, Return.
+    let both = Function(
+        offset: 2, name: bytes("f"), arguments: listPattern(code("quot")), labels: none,
+        variables: [code("quot")], literals: [code("quot")], code: [0xc0, 0x4f, 0xa0, 0x0f, 0x0f],
+    )
+    tool = try decompiler()
+    #expect(try source(both, tool) == "on f(|\(key)_0|)\n    quote\n    return |\(key)_0|\nend f\n")
+    #expect(tool.diagnostics.map(\.message) == ["the variable 0 of the handler has the name of a global the handler uses, \(key.quoted): it is printed as \(key)_0"])
+
+    // The compiler writes this for a property of a script object made in a handler,
+    // `property x : quote` then `property quote : 1`: the global, then the variable.
+    // PushGlobal 0, StoreResult, Push1, PopVariable 0, StoreResult, PushVariable 0, Return, Return.
+    let after = Function(
+        offset: 2, name: bytes("f"), arguments: none, labels: none,
+        variables: [code("quot")], literals: [code("quot")], code: [0xc0, 0x4f, 0x6b, 0xb0, 0x4f, 0xa0, 0x0f, 0x0f],
+    )
+    tool = try decompiler()
+    #expect(try source(after, tool) == "on f()\n    quote\n    set quote to 1\n    return quote\nend f\n")
+    #expect(tool.diagnostics.isEmpty)
+    // The global after the variable is not what a compiler writes.
+    let before = Function(
+        offset: 2, name: bytes("f"), arguments: none, labels: none,
+        variables: [code("quot")], literals: [code("quot")], code: [0x6b, 0xb0, 0x4f, 0xc0, 0x0f, 0x0f],
+    )
+    tool = try decompiler()
+    #expect(try source(before, tool) == "on f()\n    set |\(key)_0| to 1\n    return quote\nend f\n")
+    #expect(tool.diagnostics.count == 1)
+}
+
+/**
  The labels of an event handler are stored with the function, so they
  are read, not guessed from the names of the variables.
  */

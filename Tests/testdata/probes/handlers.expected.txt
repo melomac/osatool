@@ -579,3 +579,147 @@ on t(v)
     end script
     return {s, g}
 end t
+--- parameters named by words of the language
+on join(quote, space, tab, return, linefeed)
+    return quote & space & tab & return & linefeed
+end join
+
+on describe(name, id, size, index, contents, length, parent, result, version, pi)
+    return {name, id, size, index, contents, length, parent, result, version, pi}
+end describe
+
+on t()
+    return {join("a", "b", "c", "d", "e"), describe(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)}
+end t
+--- parameters named by words of Standard Additions
+on show(path, folder, kind, host, password, POSIX path, button returned)
+    return {path, folder, kind, host, password, POSIX path, button returned}
+end show
+--- parameters named by words in patterns
+on f({quote, {space, x}}, {a:tab, b:{linefeed, y}})
+    return {quote, space, x, tab, linefeed, y}
+end f
+
+on run {quote, name}
+    return {quote, name}
+end run
+--- labeled parameters named by words
+on f for quote from space given flag:tab, size:name
+    return {quote, space, tab, name}
+end f
+
+on open name
+    return name
+end open
+--- a word that names a variable and the same name between bars
+on f(|quote|, quote, |name|, name)
+    return {|quote|, quote, |name|, name}
+end f
+--- a variable named by a word in every place
+on f(tab, x)
+    tab
+    set a to tab
+    copy tab to c
+    if tab then
+        log 1
+    end if
+    repeat tab times
+    end repeat
+    repeat while tab
+    end repeat
+    log tab
+    log (get tab)
+    x's foo(tab)
+    foo(tab)
+    set d to tab & tab
+    set e to tab + 1
+    set g to tab as text
+    set h to item tab of x
+    set i to length of tab
+    set j to {tab, tab}
+    set k to {a:tab}
+    set m to not tab
+    set n to -tab
+    set o to tab = 1
+    tell tab
+        log 1
+    end tell
+    repeat with p in tab
+    end repeat
+    set r to a reference to tab
+    error tab
+    return {tab, tab}
+end f
+--- set a variable named by a word
+on f(quote, name)
+    set quote to 1
+    copy 2 to name
+    set {quote, name} to {3, 4}
+    return quote & name
+end f
+--- the variable named return
+on f(return, x)
+    (return)
+    (return & "a")
+    set a to return
+    copy return to b
+    set c to {return, 1}
+    if return then
+        log 1
+    end if
+    set d to item return of x
+    set return to 2
+    return return
+end f
+--- the variable named return read with its code
+on f(return)
+    set a to return
+    return {«property ret », return}
+end f
+--- parameters that are constants with the word of a variable
+on f(«class quot», x, {«class spac», text, yes})
+    return x
+end f
+--- variables named by a code that has no word
+on f(«property zzzz», x)
+    set «property zzzz» to x
+    repeat with «property yyyy» in x
+        log {«property zzzz», «property yyyy»}
+    end repeat
+    try
+        log 1
+    on error «property xxxx»
+        log «property xxxx»
+    end try
+end f
+--- script object in a handler with a property named by a word
+on f()
+    script s
+        property x : tab
+        property tab : 1
+        property name : "n"
+
+        on g()
+            return {x, tab, name}
+        end g
+    end script
+    return s
+end f
+--- script object in a handler with parameters named by words
+on f(quote)
+    script s
+        property tab : 1
+
+        on g(space)
+            return {quote, tab, space}
+        end g
+    end script
+    repeat with name in {1, 2}
+        script u
+            on h()
+                return name
+            end h
+        end script
+    end repeat
+    return s
+end f

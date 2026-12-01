@@ -13,7 +13,7 @@ import Testing
     try #require(try #require(s.literal(-1) as? Variable).name == "literal_-1", "negative literal")
     try #require(try #require(s.literal(1) as? StringLiteral).value == "last", "valid literal")
     try #require(try #require(s.literal(2) as? Variable).name == "literal_2", "out-of-range literal")
-    try #require(s.parentVariable(2, 1) == "far1", "parent variable across empty scope")
+    try #require(s.parentVariable(2, 1).name == "far1", "parent variable across empty scope")
 }
 
 @Test func `stack bookkeeping contracts`() throws {

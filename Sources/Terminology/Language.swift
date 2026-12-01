@@ -27,10 +27,16 @@ struct LanguageDefinition: Decodable {
      lower case. `Scripts/reserved-words.py` asks the compiler for them.
      */
     var reservedWords: [String]
+    /**
+     The words that the compiler reads as the name of a variable, with
+     their codes. `Scripts/variable-words.py` asks the compiler for them.
+     */
+    var variableWords: [LanguageTerm]
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case reservedWords = "reserved_words"
+        case variableWords = "variable_words"
         case source, commands, terms, enumerations
     }
 
@@ -42,6 +48,7 @@ struct LanguageDefinition: Decodable {
         self.terms = try container.decodeIfPresent([LanguageTerm].self, forKey: .terms) ?? []
         self.enumerations = try container.decodeIfPresent([LanguageTerm].self, forKey: .enumerations) ?? []
         self.reservedWords = try container.decodeIfPresent([String].self, forKey: .reservedWords) ?? []
+        self.variableWords = try container.decodeIfPresent([LanguageTerm].self, forKey: .variableWords) ?? []
     }
 }
 
@@ -146,6 +153,13 @@ package func parseLanguageDefinition(_ data: Data) throws -> ScriptingDictionary
             try dictionary.terms[Code4(parsing: item.code)] = item.name
         } catch {
             throw ScriptError("language term \(item.name.quoted): \(error.message)")
+        }
+    }
+    for item in definition.variableWords {
+        do {
+            try dictionary.variableWords[Code4(parsing: item.code)] = item.name
+        } catch {
+            throw ScriptError("language variable word \(item.name.quoted): \(error.message)")
         }
     }
     for item in definition.enumerations {

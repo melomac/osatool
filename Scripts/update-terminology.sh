@@ -16,8 +16,10 @@
 # term, and with it some expected output.
 #
 # A few words of Standard Additions do not compile back to their code
-# (see Scripts/compiler-words.py). That script takes them out again. It
-# calls osacompile, so it runs here only with OSATOOL_APPLE_TOOLS set:
+# (see Scripts/compiler-words.py). That script takes them out again.
+# Scripts/variable-words.py then finds the words that name a variable.
+# They call osacompile, so they run here only with OSATOOL_APPLE_TOOLS
+# set:
 #
 #   OSATOOL_APPLE_TOOLS=1 Scripts/update-terminology.sh
 
@@ -31,8 +33,10 @@ if [ -n "${OSATOOL_APPLE_TOOLS:-}" ]; then
     WORK=$(mktemp -d)
     python3 Scripts/compiler-words.py Terminology/language.json Terminology/applications.json \
         "$WORK" .build/debug/osatool --write | tail -6
+    python3 Scripts/variable-words.py Terminology/language.json Terminology/applications.json \
+        "$WORK" .build/debug/osatool --write | sed -n '1p;$p'
     rm -r "$WORK"
 else
-    echo "update-terminology.sh: OSATOOL_APPLE_TOOLS is not set, so Scripts/compiler-words.py was not run" >&2
+    echo "update-terminology.sh: OSATOOL_APPLE_TOOLS is not set, so Scripts/compiler-words.py and Scripts/variable-words.py were not run" >&2
 fi
 Scripts/embed-terminology.sh

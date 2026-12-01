@@ -445,24 +445,31 @@ package struct Parameter {
 
     /** The variables the parameter sets: its name, or every name of its pattern. */
     package var names: [String] {
-        func names(in pattern: any Expr?) -> [String] {
-            switch pattern {
-            case let node as Variable:
-                [node.name]
-            case let node as List:
-                node.elements.flatMap { names(in: $0) }
-            case let node as Record:
-                node.fields.flatMap { names(in: $0.value) }
-            case let node as Coerce:
-                // A parameter with a type: `x as integer`.
-                names(in: node.value)
-            case let node as DefaultedPattern:
-                names(in: node.pattern)
-            default:
-                []
-            }
+        self.pattern.map(\.patternNames) ?? [self.name]
+    }
+}
+
+package extension Expr {
+    /**
+     The names of the variables that a pattern sets: `a`, `b` and `c`
+     for `{a, {b, x:c}}`. A value in a pattern sets nothing.
+     */
+    var patternNames: [String] {
+        switch self {
+        case let node as Variable:
+            [node.name]
+        case let node as List:
+            node.elements.flatMap { $0?.patternNames ?? [] }
+        case let node as Record:
+            node.fields.flatMap { $0.value?.patternNames ?? [] }
+        case let node as Coerce:
+            // A parameter with a type: `x as integer`.
+            node.value?.patternNames ?? []
+        case let node as DefaultedPattern:
+            node.pattern?.patternNames ?? []
+        default:
+            []
         }
-        return self.pattern.map { names(in: $0) } ?? [self.name]
     }
 }
 

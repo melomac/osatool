@@ -15,6 +15,7 @@
 "\"constants\""
 "\"plurals\""
 "\"reserved_words\""
+"\"variable_words\""
 "\"parameters\""
 "\"direct\""
 "\"has_direct_parameter\""

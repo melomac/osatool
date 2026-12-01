@@ -206,7 +206,8 @@ EOF
   "commands": [{ "code": "aevtquit", "name": "quit", "has_direct_parameter": true, "parameters": [{ "code": "savo", "name": "saving", "type": "savo" }] }],
   "terms": [{ "code": "pnam", "name": "name" }],
   "enumerations": [{ "group": "savo", "code": "yes ", "name": "yes" }],
-  "reserved_words": ["repeat", "end"] }
+  "reserved_words": ["repeat", "end"],
+  "variable_words": [{ "code": "pnam", "name": "name" }] }
 EOF
     TOOL=.build/debug/osatool
     "$TOOL" learn --output "$WORK/seed-store.json" "$WORK/seed.sdef" "$WORK/seed.scriptSuite" "$WORK/seed-language.json" > /dev/null

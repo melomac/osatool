@@ -627,3 +627,62 @@ on t()
     end repeat
     return {a, b, c, d, e, f, msg, x, i}
 end t
+--- repeat variables named by words
+on f(l)
+    repeat with quote in l
+        log quote
+    end repeat
+    repeat with tab from 1 to 3
+        log tab
+    end repeat
+    repeat with name from 3 to 1 by -1
+        log name
+    end repeat
+    repeat with return in l
+        log return
+    end repeat
+end f
+--- error variables named by words
+on f()
+    try
+        log 1
+    on error quote number space from tab to linefeed partial result pi
+        log {quote, space, tab, linefeed, pi}
+    end try
+    try
+        log 2
+    on error name
+        log name
+    end try
+end f
+--- values and patterns in an error line
+on f()
+    try
+        log 1
+    on error {a, b} number 5
+        log {a, b}
+    end try
+    try
+        log 2
+    on error "x" number {c, d}
+        log {c, d}
+    end try
+    try
+        log 3
+    on error 1
+        log 4
+    end try
+end f
+--- global named by a word before a repeat variable of that name
+on f(l)
+    set a to quote & tab
+    repeat with quote in l
+        log quote
+    end repeat
+    try
+        log 1
+    on error tab
+        log tab
+    end try
+    return a
+end f

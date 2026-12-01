@@ -281,6 +281,45 @@ import Testing
     #expect(formatter.tryBlock(failed, 0) == "try\non error |aside| from f\nend try")
 }
 
+/**
+ A variable whose name is stored as a code is printed with the word of
+ the code, or with the raw form of the code when no word names it.
+ */
+@Test func `a variable named by a code is printed with its word`() throws {
+    let formatter = try SourceFormatter(terms: Registry.default())
+    #expect(formatter.expr(Variable(code: "quot")) == "quote")
+    #expect(formatter.expr(Variable(code: "zzzz")) == "«property zzzz»")
+    #expect(formatter.expr(Variable(code: "ctxt")) == "«property ctxt»")
+    #expect(SourceFormatter().expr(Variable(code: "quot")) == "«property quot»")
+    // The name is a key, also when the case of the letters is not looked at.
+    #expect(Variable(code: "quot").name == "«property quot 71756f74»" && Variable(name: "quote").code == nil)
+    #expect(Variable.key(for: "FTPc").lowercased() != Variable.key(for: "ftpc").lowercased())
+
+    // The compiler does not read the variable for the word `return`.
+    let read = Variable(code: "ret ")
+    read.isRead = true
+    #expect(formatter.expr(read) == "«property ret »" && formatter.expr(Variable(code: "ret ")) == "return")
+    // A statement cannot start with that word.
+    #expect(formatter.stmt(Expression(value: Variable(code: "ret ")), 0) == "(return)")
+    #expect(formatter.stmt(Expression(value: Binary(op: .concatenate, left: Variable(code: "ret "), right: NumberLiteral(integer: 1))), 0) == "(return & 1)")
+    #expect(formatter.stmt(Expression(value: Variable(name: "returned")), 0) == "returned")
+
+    let loop = Repeat(kind: .in, variable: Variable.key(for: "quot"), collection: Variable(name: "x"))
+    loop.variableCode = "quot"
+    #expect(formatter.repeatHeader(loop) == "repeat with quote in x")
+    let failed = Try(parameters: [ErrorParameter(.number, Variable(code: "pnam"))])
+    failed.errorPattern = List(elements: [Variable(code: "quot"), Keyword(code: .four("quot"), isInPattern: true), Variable(name: "a")])
+    #expect(formatter.tryBlock(failed, 0) == "try\non error {quote, «class quot», a} number name\nend try")
+    #expect(failed.names == [Variable.key(for: "quot"), "a", Variable.key(for: "pnam")])
+
+    // A constant in the place of a name keeps its code when its word names a variable.
+    #expect(formatter.expr(Keyword(code: .four("quot"))) == "quote" && formatter.expr(Keyword(code: .four("quot"), isInPattern: true)) == "«class quot»")
+    #expect(formatter.expr(Keyword(code: .four("spac"), fallback: "space", isInPattern: true)) == "«class spac»")
+    #expect(formatter.expr(Keyword(code: .four("ctxt"), isInPattern: true)) == "text")
+    #expect(formatter.expr(Keyword(code: .eight("savoyes "), isInPattern: true)) == "yes")
+    #expect(formatter.expr(Keyword(code: .four("zzzz"), isInPattern: true)) == "«class zzzz»")
+}
+
 /** Before a colon, a word of the language needs bars like anywhere else. */
 @Test func `a label that is a word of the language has bars before a colon`() throws {
     let formatter = try SourceFormatter(terms: Registry.default())

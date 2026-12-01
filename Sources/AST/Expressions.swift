@@ -139,18 +139,61 @@ package enum KeywordCode: Hashable, Sendable {
 package final class Keyword: Expr {
     package var code: KeywordCode?
     package var fallback: String
+    /**
+     True for a constant in the place of a name: in a parameter
+     pattern, or in an `on error` line. Its word is printed only when
+     that word names no variable there (see `SourceFormatter.keyword`).
+     */
+    package var isInPattern: Bool
 
-    package init(code: KeywordCode? = nil, fallback: String = "") {
+    package init(code: KeywordCode? = nil, fallback: String = "", isInPattern: Bool = false) {
         self.code = code
         self.fallback = fallback
+        self.isInPattern = isInPattern
     }
 }
 
+/**
+ A variable. Its name is a word of the script author, or a word that
+ names a property, which the compiler stores as a code:
+
+ ```
+ on join(parts, quote)       the name "parts", and the code 'quot'
+ repeat with name in x       the code 'pnam'
+ ```
+
+ With a code, `name` is only a key that no other variable has: the
+ printer writes the word of the code, or its raw form (see
+ `SourceFormatter.variable`).
+ */
 package final class Variable: Expr {
     package var name: String
+    /** The code that names the variable, when the compiler stored one. */
+    package var code: Code4?
+    /** True when the compiler read the value of a variable named by a code (`GetData`). */
+    package var isRead = false
 
     package init(name: String = "") {
         self.name = name
+    }
+
+    /** Creates a variable whose name is stored as a code. */
+    package init(code: Code4) {
+        self.name = Self.key(for: code)
+        self.code = code
+    }
+
+    /**
+     The `name` of a variable whose name is stored as `code`: the code
+     as it is written, and as a number. The names of a script are
+     compared whatever the case of their letters, and the number keeps
+     two codes apart there too: `FTPc` is not `ftpc`.
+
+     The key is only printed when a file changed by hand gives one code
+     to two variables: see `Decompiler.distinctNames`.
+     */
+    package static func key(for code: Code4) -> String {
+        "«property " + code.bytes.rawCode + " " + code.bytes.hex + "»"
     }
 }
 

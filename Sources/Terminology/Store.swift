@@ -105,6 +105,7 @@ package struct TerminologyStore: Sendable {
                 ("constants", entries(dictionary.constants.map { ($0.key.rawValue, $0.key.text, $0.value) })),
                 ("plurals", entries(dictionary.plurals.map { ($0.key.rawValue, $0.key.text, $0.value) })),
                 ("reserved_words", dictionary.reservedWords.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.map { .string($0) }),
+                ("variable_words", entries(dictionary.variableWords.map { ($0.key.rawValue, $0.key.text, $0.value) })),
             ]
             // A list with nothing in it is left out.
             let identifier: [(String, JSONValue)] = dictionary.bundleID.isEmpty ? [] : [("id", .string(dictionary.bundleID))]
@@ -162,6 +163,7 @@ package extension ScriptingDictionary {
         self.constants.merge(other.constants) { current, _ in current }
         self.plurals.merge(other.plurals) { current, _ in current }
         self.reservedWords.formUnion(other.reservedWords)
+        self.variableWords.merge(other.variableWords) { current, _ in current }
         if self.bundleID.isEmpty {
             self.bundleID = other.bundleID
         }
@@ -209,10 +211,12 @@ private struct StoreDictionary: Decodable {
     var constants: [StoreEntry]?
     var plurals: [StoreEntry]?
     var reservedWords: [String]?
+    var variableWords: [StoreEntry]?
 
     enum CodingKeys: String, CodingKey {
         case name, id, sources, commands, terms, enumerators, constants, plurals
         case reservedWords = "reserved_words"
+        case variableWords = "variable_words"
     }
 
     func dictionary() throws -> ScriptingDictionary {
@@ -240,6 +244,9 @@ private struct StoreDictionary: Decodable {
             }
             for item in self.plurals ?? [] {
                 try dictionary.plurals[Code4(parsing: item.code)] = item.name
+            }
+            for item in self.variableWords ?? [] {
+                try dictionary.variableWords[Code4(parsing: item.code)] = item.name
             }
         } catch {
             throw ScriptError("terminology store, dictionary \(self.name.quoted): \(error.message)")

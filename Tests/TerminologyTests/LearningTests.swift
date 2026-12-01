@@ -198,6 +198,7 @@ private let terminologyFiles = URL(fileURLWithPath: #filePath)
 @Test func `store reads its compact and compressed forms`() throws {
     var dictionary = try parseScriptSuite(name: "Thing", suite: Data(suite.utf8), terminology: Data(terminology.utf8))
     dictionary.reservedWords = ["repeat", "end"]
+    dictionary.variableWords = ["quot": "quote"]
     let store = TerminologyStore(system: "test system", dictionaries: [dictionary])
     let readable = store.data()
     let compact = store.data(compact: true)
@@ -216,6 +217,7 @@ private let terminologyFiles = URL(fileURLWithPath: #filePath)
         let read = try TerminologyStore(data: form)
         #expect(read.data() == readable)
         #expect(read.dictionaries.first?.reservedWords == ["repeat", "end"])
+        #expect(read.dictionaries.first?.variableWords == ["quot": "quote"])
     }
 }
 
@@ -279,13 +281,14 @@ private let terminologyFiles = URL(fileURLWithPath: #filePath)
     try TerminologyStore(dictionaries: [thing]).data().write(to: saved)
     try TerminologyStore(dictionaries: [thing]).data(compact: true).zlibCompressed().write(to: compressed)
     let language = root.appendingPathComponent("language.json")
-    try Data(#"{ "schema_version": 1, "terms": [{ "code": "pnam", "name": "name" }], "reserved_words": ["Repeat"] }"#.utf8).write(to: language)
+    try Data(#"{ "schema_version": 1, "terms": [{ "code": "pnam", "name": "name" }], "reserved_words": ["Repeat"], "variable_words": [{ "code": "pnam", "name": "name" }] }"#.utf8).write(to: language)
     let broken = root.appendingPathComponent("broken.json")
     try Data("{".utf8).write(to: broken)
 
     let result = scanTerminology(paths: [saved.path, language.path, broken.path])
     #expect(result.dictionaries.map(\.name) == [languageDictionaryName, "Thing"])
     #expect(result.dictionaries.first?.reservedWords == ["repeat"])
+    #expect(result.dictionaries.first?.variableWords == ["pnam": "name"])
     #expect(try result.dictionaries.last?.commands[EventCode(parsing: "thngplsh")]?.name == "polish")
     #expect(result.problems.count == 1)
     #expect(result.problems.first?.contains("broken.json") == true)

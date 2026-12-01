@@ -630,8 +630,12 @@ final class State {
         if let object = value as? ScriptObject {
             self.emit(Expression(value: object))
         } else if let copied = value as? CopyExpr {
+            // `set` and `copy` read the value they take: the variable
+            // was not read for itself (see `SourceFormatter.variable`).
+            (copied.value as? Variable)?.isRead = false
             self.emit(Copy(source: copied.value, target: self.pending))
         } else {
+            (value as? Variable)?.isRead = false
             self.emit(SetStmt(target: self.pending, value: value))
         }
         self.pending = nil
@@ -1028,6 +1032,11 @@ final class State {
         return "var_\(index)"
     }
 
+    /** The code that names variable `index`, when its name is stored as a code: see `Variable`. */
+    func variableCode(_ index: Int) -> Code4? {
+        self.function.variables.indices.contains(index) ? self.function.variables[index].printedCode(as: self.variable(index)) : nil
+    }
+
     func literal(_ index: Int) -> any Expr {
         guard let value = function.literal(index) else {
             return Variable(name: "literal_\(index)")
@@ -1092,15 +1101,15 @@ final class State {
      `depth` 1 is the nearest enclosing scope. When that scope has no such
      index, outer scopes are tried.
      */
-    func parentVariable(_ depth: Int, _ index: Int) -> String {
+    func parentVariable(_ depth: Int, _ index: Int) -> Variable {
         self.parentDepth = max(self.parentDepth, depth)
         let start = max(depth - 1, 0)
         // A depth past the last scope comes from damaged bytecode: the
         // fallback name is used.
         for scope in self.parentScopes.dropFirst(start) where index >= 0 && index < scope.count {
-            return scope[index]
+            return scope.variable(index)
         }
-        return "parent_var_\(index)"
+        return Variable(name: "parent_var_\(index)")
     }
 
     /** Returns the name held by literal `index`, or an empty string. */
@@ -1134,6 +1143,9 @@ final class State {
      name in `localNames` when the function has a real name for it.
      */
     func local(_ index: Int) -> Variable {
+        if let code = self.variableCode(index) {
+            return Variable(code: code)
+        }
         let name = self.variable(index)
         if self.function.variables.indices.contains(index), self.function.variables[index].bytes != nil, self.knownLocals.insert(name).inserted {
             self.localNames.append(name)

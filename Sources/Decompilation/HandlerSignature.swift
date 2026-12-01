@@ -24,6 +24,57 @@ extension Value {
         return keyword
     }
 
+    /**
+     The code that names a variable, when the value is a stored
+     four-character code and not text (see `Variable`):
+
+     ```
+     on join(parts, quote)       "parts", and the code 'quot'
+     ```
+     */
+    var variableCode: Code4? {
+        guard
+            case let .object(.constant(constant)) = self,
+            constant <= 0xffff_ffff
+        else {
+            return nil
+        }
+        return Code4(rawValue: UInt32(constant))
+    }
+
+    /**
+     The name of a variable, as it is compared with the other names of
+     a handler: the text of a name stored as text, and for a name
+     stored as a code, the key of that code (see `Variable.key`).
+     `nil` for a value that is not a name.
+     */
+    var variableName: String? {
+        if let bytes = self.bytes {
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        return self.variableCode.map(Variable.key(for:))
+    }
+
+    /**
+     The code that names the variable, when its name is stored as a
+     code and the variable is printed as `name`, the key of that code.
+     A file changed by hand can give one code to two variables: the
+     second one is printed under another name (see
+     `Decompiler.distinctNames`).
+     */
+    func printedCode(as name: String) -> Code4? {
+        self.variableCode.flatMap { name == Variable.key(for: $0) ? $0 : nil }
+    }
+
+    /**
+     The name a variable of a function is printed under, before the
+     names of the function are compared: the key of its code when the
+     name is stored as a code, or `identifier(or:)`.
+     */
+    func variableIdentifier(or fallback: String) -> String {
+        self.variableCode.map(Variable.key(for:)) ?? self.identifier(or: fallback)
+    }
+
     /** True when the value is an object holding the four-character code `code`. */
     func isConstant(_ code: Code4) -> Bool {
         guard case let .object(.constant(constant)) = self else {
@@ -128,6 +179,29 @@ indirect enum ParameterPattern {
     }
 
     /**
+     The names that the pattern gives values to, when it is in an
+     `on error` line: the system finds each variable by its name. A
+     name stored as text is one, and so is a code that a variable of
+     the handler has for a name (see `Value.variableName`).
+
+     - `variables`: the variables of the function, as they are stored.
+     */
+    func errorLineNames(_ variables: [Value]) -> [String] {
+        switch self {
+        case let .name(value):
+            value.bytes.map { [String(decoding: $0, as: UTF8.self)] } ?? []
+        case let .list(items):
+            items.flatMap { $0.errorLineNames(variables) }
+        case let .record(fields):
+            fields.flatMap { $0.pattern.errorLineNames(variables) }
+        case let .literal(value):
+            value.variableCode.flatMap { code in variables.contains { $0.variableCode == code } ? [Variable.key(for: code)] : nil } ?? []
+        case let .typed(pattern, _, _):
+            pattern?.errorLineNames(variables) ?? []
+        }
+    }
+
+    /**
      Turns the pattern into an expression: a variable, a list, a
      record, a value. Each name of the pattern takes the next name of
      `names`.
@@ -136,14 +210,14 @@ indirect enum ParameterPattern {
      */
     func expr(_ names: inout ParameterNames, _ literal: (Value) -> any Expr) -> any Expr {
         switch self {
-        case .name:
-            return Variable(name: names.next())
+        case let .name(value):
+            return names.variable(value)
         case let .list(items):
             return List(elements: items.map { $0.expr(&names, literal) })
         case let .record(fields):
             return Record(fields: fields.map { RecordField(label: $0.label.literal, value: $0.pattern.expr(&names, literal)) })
         case let .literal(value):
-            return literal(value)
+            return names.value(value, literal)
         case let .typed(pattern, type, defaultValue):
             var receiver: any Expr = pattern?.expr(&names, literal) ?? MissingLiteral()
             if !type.isNull {
@@ -163,14 +237,60 @@ indirect enum ParameterPattern {
  The parameters are the first variables of the function, in the order
  of the header. The names come from the list of variables, so that the
  header and the body of the handler use the same names.
+
+ A name can be stored as a code: `on join(parts, quote)`. Its variable
+ is then printed with the word of the code (see `Variable`), unless the
+ list gives it another name: a file changed by hand can give one code
+ to two variables (see `Decompiler.distinctNames`).
+
+ An `on error` line has patterns too, but the system finds its
+ variables by their names, wherever they are in the list (`errorLine`).
+ There a code is a name when a variable of the handler has it for a
+ name, and a value when none has.
  */
 struct ParameterNames {
     var variables: [String]
     var index = 0
+    /**
+     Set for the patterns of an `on error` line: the variables of the
+     function as they are stored, and the name each name of the line is
+     printed as (see `Decompiler.withErrorNames`).
+     */
+    var errorLine: (stored: [Value], printed: (String) -> String)?
 
     mutating func next() -> String {
         defer { index += 1 }
         return self.index < self.variables.count ? self.variables[self.index] : "arg_\(self.index)"
+    }
+
+    /** Returns the variable that a name of a pattern is. */
+    mutating func variable(_ value: Value) -> Variable {
+        if let errorLine {
+            let name = value.variableName ?? ""
+            return Self.variable(printedAs: errorLine.printed(name), named: value)
+        }
+        return Self.variable(printedAs: self.next(), named: value)
+    }
+
+    /**
+     Returns what a value of a pattern is. A constant is told from the
+     same word used as a name: see `Keyword.isInPattern`.
+     */
+    func value(_ value: Value, _ literal: (Value) -> any Expr) -> any Expr {
+        if let errorLine, let code = value.variableCode, errorLine.stored.contains(where: { $0.variableCode == code }) {
+            return Self.variable(printedAs: errorLine.printed(Variable.key(for: code)), named: value)
+        }
+        let expression = literal(value)
+        (expression as? Keyword)?.isInPattern = true
+        return expression
+    }
+
+    /**
+     The variable printed as `name`. It is one named by a code when its
+     stored name is a code and `name` is still the key of that code.
+     */
+    static func variable(printedAs name: String, named value: Value) -> Variable {
+        value.printedCode(as: name).map { Variable(code: $0) } ?? Variable(name: name)
     }
 }
 
@@ -319,9 +439,12 @@ struct StoredParameters {
 }
 
 extension Parameter {
-    /** Creates a parameter from what receives it: a variable, or a pattern. */
+    /**
+     Creates a parameter from what receives it: a variable with a name
+     of the script author, or anything else, which is kept as a pattern.
+     */
     init(receiver: any Expr, label: Label? = nil) {
-        if let variable = receiver as? Variable {
+        if let variable = receiver as? Variable, variable.code == nil {
             self.init(name: variable.name, label: label)
         } else {
             self.init(pattern: receiver, label: label)

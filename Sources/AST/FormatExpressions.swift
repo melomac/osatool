@@ -84,7 +84,7 @@ extension SourceFormatter {
         case let node as Keyword:
             self.keyword(node)
         case let node as Variable:
-            self.name(node.name)
+            self.variable(node)
         case let node as Application:
             "application " + node.name.stringLiteral
         case let node as ScriptLibrary:
@@ -124,22 +124,80 @@ extension SourceFormatter {
      Apple's tools print these two raw forms too.
      */
     func keyword(_ node: Keyword) -> String {
+        let word = self.word(of: node)
+        // In the place of a name, a word that names a variable would
+        // make one: `on f(quote)`. The constant keeps its code there.
+        if node.isInPattern, let word, self.terms?.isVariableWord(word) == true, let code = node.code {
+            return self.rawForm(of: code)
+        }
+        return word ?? node.code.map { self.rawForm(of: $0) } ?? "«constant »"
+    }
+
+    /** The word of a term given by its code, or `nil` when no dictionary here has one. */
+    func word(of node: Keyword) -> String? {
         if !node.fallback.isEmpty {
             return node.fallback
         }
         switch node.code {
         case let .four(code)?:
-            return self.terms?.term(code) ?? code.rawClass
+            return self.terms?.term(code)
         case let .eight(constant)?:
             // The whole code is tried first, then its second half alone.
-            let member = constant.second
-            return self.terms?.constant(constant) ?? self.terms?.enumeration(member)
-                ?? "«constant " + constant.first.bytes.rawCode + member.bytes.rawCode + "»"
-        case let .other(bytes)?:
-            return "«constant " + bytes.hex + "»"
-        case nil:
-            return "«constant »"
+            return self.terms?.constant(constant) ?? self.terms?.enumeration(constant.second)
+        case .other?, nil:
+            return nil
         }
+    }
+
+    /** The raw form of a code: `«class pnam»`, `«constant savoyes »`, `«constant 4142434445»`. */
+    func rawForm(of code: KeywordCode) -> String {
+        switch code {
+        case let .four(code):
+            code.rawClass
+        case let .eight(constant):
+            "«constant " + constant.first.bytes.rawCode + constant.second.bytes.rawCode + "»"
+        case let .other(bytes):
+            "«constant " + bytes.hex + "»"
+        }
+    }
+
+    /**
+     Prints the name of a variable. A name of the script author is
+     printed by `name`. A name that the compiler stored as a code is
+     the word that names the variable here, or the raw form of the
+     code, which compiles everywhere:
+
+     ```
+     on join(quote, «property zzzz»)
+     ```
+
+     A word is known for the words of the language and of Standard
+     Additions (see `Registry.variableWord`).
+
+     The word `return` is one case apart. The compiler reads the value
+     of every other such variable where it reads a property (`GetData`),
+     and it does so for the raw form of this one, but not for the word:
+
+     ```
+     set x to return             the variable is not read
+     set x to «property ret »    the variable is read
+     ```
+
+     - `code`: the code that names the variable, when it has one.
+     - `isRead`: the compiler read the value of the variable.
+     */
+    func variable(_ name: String, code: Code4?, isRead: Bool = false) -> String {
+        guard let code else {
+            return self.name(name)
+        }
+        if code == returnCode, isRead {
+            return code.rawProperty
+        }
+        return self.terms?.variableWord(code) ?? code.rawProperty
+    }
+
+    func variable(_ node: Variable) -> String {
+        self.variable(node.name, code: node.code, isRead: node.isRead)
     }
 
     /**
@@ -183,7 +241,7 @@ extension SourceFormatter {
      */
     func referenced(_ value: any Expr?) -> String {
         if let node = value as? Specifier, node.kind == .property, node.container is Me, let name = node.object as? Variable {
-            return self.name(name.name)
+            return self.variable(name)
         }
         return self.expr(value, .term)
     }
@@ -386,3 +444,6 @@ extension Expr {
         return value
     }
 }
+
+/** The code of the word `return`: see `SourceFormatter.variable`. */
+let returnCode: Code4 = "ret "

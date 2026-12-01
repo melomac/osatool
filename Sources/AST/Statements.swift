@@ -110,6 +110,8 @@ package enum RepeatKind: String, Sendable {
 package final class Repeat: Stmt {
     package var kind: RepeatKind
     package var variable: String
+    /** The code that names the variable, when the compiler stored one: see `Variable`. */
+    package var variableCode: Code4?
     package var times: any Expr?
     package var condition: any Expr?
     package var collection: any Expr?
@@ -185,6 +187,12 @@ package final class Try: Stmt {
     package var body: [any Stmt]
     /** The variable that receives the message, or nothing. */
     package var errorName: String
+    /**
+     What receives the message when it is not a plain name: a variable
+     named by a code (`on error quote`), a value, or a pattern
+     (`on error {a, b}`). It is printed in place of `errorName`.
+     */
+    package var errorPattern: any Expr?
     package var parameters: [ErrorParameter]
     package var errorBody: [any Stmt]
 
@@ -197,7 +205,8 @@ package final class Try: Stmt {
 
     /** The names of the variables that the `on error` line sets. */
     package var names: [String] {
-        (self.errorName.isEmpty ? [] : [self.errorName]) + self.parameters.compactMap { ($0.value as? Variable)?.name }
+        let message = self.errorPattern.map(\.patternNames) ?? (self.errorName.isEmpty ? [] : [self.errorName])
+        return message + self.parameters.flatMap(\.value.patternNames)
     }
 }
 

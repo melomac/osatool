@@ -2087,5 +2087,459 @@
     "yes",
     "zoomable",
     "zoomed"
+  ],
+  "variable_words": [
+    {
+      "code": "FTPc",
+      "name": "path"
+    },
+    {
+      "code": "HOST",
+      "name": "host"
+    },
+    {
+      "code": "ID  ",
+      "name": "id"
+    },
+    {
+      "code": "RApw",
+      "name": "password"
+    },
+    {
+      "code": "RAun",
+      "name": "user name"
+    },
+    {
+      "code": "alvl",
+      "name": "alert volume"
+    },
+    {
+      "code": "ascd",
+      "name": "creation date"
+    },
+    {
+      "code": "ascr",
+      "name": "AppleScript"
+    },
+    {
+      "code": "asct",
+      "name": "file creator"
+    },
+    {
+      "code": "asda",
+      "name": "default application"
+    },
+    {
+      "code": "asdr",
+      "name": "folder"
+    },
+    {
+      "code": "asfw",
+      "name": "folder window"
+    },
+    {
+      "code": "aslk",
+      "name": "locked"
+    },
+    {
+      "code": "aslv",
+      "name": "long version"
+    },
+    {
+      "code": "asmo",
+      "name": "modification date"
+    },
+    {
+      "code": "assv",
+      "name": "short version"
+    },
+    {
+      "code": "asty",
+      "name": "file type"
+    },
+    {
+      "code": "bhit",
+      "name": "button returned"
+    },
+    {
+      "code": "bnid",
+      "name": "bundle identifier"
+    },
+    {
+      "code": "bzst",
+      "name": "busy status"
+    },
+    {
+      "code": "cfbn",
+      "name": "short name"
+    },
+    {
+      "code": "colr",
+      "name": "color"
+    },
+    {
+      "code": "day ",
+      "name": "day"
+    },
+    {
+      "code": "days",
+      "name": "days"
+    },
+    {
+      "code": "dnam",
+      "name": "displayed name"
+    },
+    {
+      "code": "dstr",
+      "name": "date string"
+    },
+    {
+      "code": "font",
+      "name": "font"
+    },
+    {
+      "code": "gavu",
+      "name": "gave up"
+    },
+    {
+      "code": "hclb",
+      "name": "closeable"
+    },
+    {
+      "code": "hidx",
+      "name": "extension hidden"
+    },
+    {
+      "code": "home",
+      "name": "home directory"
+    },
+    {
+      "code": "hour",
+      "name": "hours"
+    },
+    {
+      "code": "imod",
+      "name": "modified"
+    },
+    {
+      "code": "invl",
+      "name": "input volume"
+    },
+    {
+      "code": "isfl",
+      "name": "floating"
+    },
+    {
+      "code": "ispk",
+      "name": "package folder"
+    },
+    {
+      "code": "iszm",
+      "name": "zoomable"
+    },
+    {
+      "code": "kMod",
+      "name": "modifiers"
+    },
+    {
+      "code": "kind",
+      "name": "kind"
+    },
+    {
+      "code": "ldsa",
+      "name": "host name"
+    },
+    {
+      "code": "leng",
+      "name": "length"
+    },
+    {
+      "code": "lnfd",
+      "name": "linefeed"
+    },
+    {
+      "code": "min ",
+      "name": "minutes"
+    },
+    {
+      "code": "mute",
+      "name": "output muted"
+    },
+    {
+      "code": "nmxt",
+      "name": "name extension"
+    },
+    {
+      "code": "ofst",
+      "name": "off styles"
+    },
+    {
+      "code": "onst",
+      "name": "on styles"
+    },
+    {
+      "code": "ouvl",
+      "name": "output volume"
+    },
+    {
+      "code": "pDNS",
+      "name": "DNS form"
+    },
+    {
+      "code": "pare",
+      "name": "parent"
+    },
+    {
+      "code": "pbnd",
+      "name": "bounds"
+    },
+    {
+      "code": "pcli",
+      "name": "clipboard"
+    },
+    {
+      "code": "pcnt",
+      "name": "contents"
+    },
+    {
+      "code": "pi  ",
+      "name": "pi"
+    },
+    {
+      "code": "pidx",
+      "name": "index"
+    },
+    {
+      "code": "pimr",
+      "name": "required import items"
+    },
+    {
+      "code": "pipd",
+      "name": "dotted decimal form"
+    },
+    {
+      "code": "pisf",
+      "name": "frontmost"
+    },
+    {
+      "code": "pjst",
+      "name": "justification"
+    },
+    {
+      "code": "plcd",
+      "name": "language code"
+    },
+    {
+      "code": "pmod",
+      "name": "modal"
+    },
+    {
+      "code": "pnam",
+      "name": "name"
+    },
+    {
+      "code": "ppga",
+      "name": "progress additional description"
+    },
+    {
+      "code": "ppgc",
+      "name": "progress completed steps"
+    },
+    {
+      "code": "ppgd",
+      "name": "progress description"
+    },
+    {
+      "code": "ppgt",
+      "name": "progress total steps"
+    },
+    {
+      "code": "ppor",
+      "name": "port"
+    },
+    {
+      "code": "prdp",
+      "name": "print depth"
+    },
+    {
+      "code": "prln",
+      "name": "print length"
+    },
+    {
+      "code": "prsz",
+      "name": "resizable"
+    },
+    {
+      "code": "prun",
+      "name": "running"
+    },
+    {
+      "code": "pscd",
+      "name": "script code"
+    },
+    {
+      "code": "psxp",
+      "name": "POSIX path"
+    },
+    {
+      "code": "ptit",
+      "name": "titled"
+    },
+    {
+      "code": "ptsz",
+      "name": "size"
+    },
+    {
+      "code": "ptxe",
+      "name": "text encoding"
+    },
+    {
+      "code": "pusc",
+      "name": "scheme"
+    },
+    {
+      "code": "pvis",
+      "name": "visible"
+    },
+    {
+      "code": "pzum",
+      "name": "zoomed"
+    },
+    {
+      "code": "quot",
+      "name": "quote"
+    },
+    {
+      "code": "rest",
+      "name": "rest"
+    },
+    {
+      "code": "ret ",
+      "name": "return"
+    },
+    {
+      "code": "rslt",
+      "name": "result"
+    },
+    {
+      "code": "rvse",
+      "name": "reverse"
+    },
+    {
+      "code": "sele",
+      "name": "selection"
+    },
+    {
+      "code": "shdt",
+      "name": "short date string"
+    },
+    {
+      "code": "siav",
+      "name": "AppleScript version"
+    },
+    {
+      "code": "sibv",
+      "name": "boot volume"
+    },
+    {
+      "code": "sicn",
+      "name": "computer name"
+    },
+    {
+      "code": "sics",
+      "name": "CPU speed"
+    },
+    {
+      "code": "sict",
+      "name": "CPU type"
+    },
+    {
+      "code": "siea",
+      "name": "primary Ethernet address"
+    },
+    {
+      "code": "siid",
+      "name": "user ID"
+    },
+    {
+      "code": "siip",
+      "name": "IPv4 address"
+    },
+    {
+      "code": "sikv",
+      "name": "AppleScript Studio version"
+    },
+    {
+      "code": "siln",
+      "name": "long user name"
+    },
+    {
+      "code": "sipm",
+      "name": "physical memory"
+    },
+    {
+      "code": "sisn",
+      "name": "short user name"
+    },
+    {
+      "code": "sisv",
+      "name": "system version"
+    },
+    {
+      "code": "siul",
+      "name": "user locale"
+    },
+    {
+      "code": "spac",
+      "name": "space"
+    },
+    {
+      "code": "strq",
+      "name": "quoted form"
+    },
+    {
+      "code": "tab ",
+      "name": "tab"
+    },
+    {
+      "code": "time",
+      "name": "time"
+    },
+    {
+      "code": "tstr",
+      "name": "time string"
+    },
+    {
+      "code": "ttxt",
+      "name": "text returned"
+    },
+    {
+      "code": "txdl",
+      "name": "text item delimiters"
+    },
+    {
+      "code": "txst",
+      "name": "style"
+    },
+    {
+      "code": "ustl",
+      "name": "uniform styles"
+    },
+    {
+      "code": "utid",
+      "name": "type identifier"
+    },
+    {
+      "code": "vers",
+      "name": "version"
+    },
+    {
+      "code": "week",
+      "name": "weeks"
+    },
+    {
+      "code": "year",
+      "name": "year"
+    }
   ]
 }
