@@ -208,6 +208,12 @@ import Testing
     func keyword(_ code: String, _ fallback: String) -> Keyword {
         Keyword(code: KeywordCode(bytes: Array(code.utf8)), fallback: fallback)
     }
+    /** A constant as the code reads it: a global. */
+    func global(_ code: String, _ fallback: String) -> Keyword {
+        let word = keyword(code, fallback)
+        word.isGlobal = true
+        return word
+    }
     let tests: [(name: String, expression: any Expr)] = [
         (
             name: "quoted-form-operator",
@@ -264,10 +270,11 @@ import Testing
                 object: keyword("psxp", "POSIX path"),
             ),
         ),
-        (name: "space", expression: keyword("spac", "space")),
-        (name: "tab", expression: keyword("tab ", "tab")),
-        (name: "linefeed", expression: keyword("lnfd", "linefeed")),
-        (name: "return", expression: keyword("ret ", "return")),
+        (name: "space", expression: global("spac", "space")),
+        (name: "tab", expression: global("tab ", "tab")),
+        (name: "linefeed", expression: global("lnfd", "linefeed")),
+        (name: "return", expression: global("ret ", "return")),
+        (name: "quote", expression: global("quot", "quote")),
     ]
     for test in tests {
         guard let fact = StringEnvironment().fact(of: test.expression) else {

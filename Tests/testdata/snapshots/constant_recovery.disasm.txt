@@ -1,0 +1,92 @@
+FAS 1.10
+
+function[3] "constantProbe" arguments=[]
+  00000  e0           PushLiteral             literal-index=0  ; "a"
+  00001  c1           PushGlobal              literal-index=1  ; constant(0x73706163) 'spac' space
+  00002  25           Concatenate             
+  00003  e2           PushLiteral             literal-index=2  ; "b"
+  00004  25           Concatenate             
+  00005  e3           PushLiteral             literal-index=3  ; "c"
+  00006  25           Concatenate             
+  00007  45           GetData                 
+  00008  b0           PopVariable             variable-index=0  ; "kept"
+  00009  4f           StoreResult             
+  0000a  c4           PushGlobal              literal-index=4  ; constant(0x74616220) 'tab ' tab
+  0000b  e5           PushLiteral             literal-index=5  ; "a"
+  0000c  25           Concatenate             
+  0000d  e6           PushLiteral             literal-index=6  ; "b"
+  0000e  25           Concatenate             
+  0000f  45           GetData                 
+  00010  b1           PopVariable             variable-index=1  ; "fromProperty"
+  00011  4f           StoreResult             
+  00012  c7           PushGlobal              literal-index=7  ; constant(0x71756f74) 'quot' quote
+  00013  e8           PushLiteral             literal-index=8  ; "a"
+  00014  25           Concatenate             
+  00015  e9           PushLiteral             literal-index=9  ; "b"
+  00016  25           Concatenate             
+  00017  45           GetData                 
+  00018  b2           PopVariable             variable-index=2  ; "fromSet"
+  00019  4f           StoreResult             
+  0001a  ca           PushGlobal              literal-index=10  ; constant(0x6c6e6664) 'lnfd' linefeed
+  0001b  eb           PushLiteral             literal-index=11  ; "a"
+  0001c  25           Concatenate             
+  0001d  ec           PushLiteral             literal-index=12  ; "b"
+  0001e  25           Concatenate             
+  0001f  45           GetData                 
+  00020  b3           PopVariable             variable-index=3  ; "fromObject"
+  00021  4f           StoreResult             
+  00022  cd           PushGlobal              literal-index=13  ; constant(0x72657420) 'ret ' return
+  00023  ee           PushLiteral             literal-index=14  ; "a"
+  00024  25           Concatenate             
+  00025  ef           PushLiteral             literal-index=15  ; "b"
+  00026  25           Concatenate             
+  00027  45           GetData                 
+  00028  b4           PopVariable             variable-index=4  ; "fromPattern"
+  00029  4f           StoreResult             
+  0002a  a0           PushVariable            variable-index=0  ; "kept"
+  0002b  a1           PushVariable            variable-index=1  ; "fromProperty"
+  0002c  a2           PushVariable            variable-index=2  ; "fromSet"
+  0002d  a3           PushVariable            variable-index=3  ; "fromObject"
+  0002e  a4           PushVariable            variable-index=4  ; "fromPattern"
+  0002f  610010       PushLiteralExtended     literal-index=16  ; 5
+  00032  76           MakeVector              
+  00033  0f           Return                  
+  00034  0f           Return                  
+
+function[4] "changeConstants" arguments=[]
+  00000  6b           Push1                   
+  00001  6b           Push1                   
+  00002  76           MakeVector              
+  00003  45           GetData                 
+  00004  d0           PopGlobal               literal-index=0  ; constant(0x71756f74) 'quot' quote
+  00005  4f           StoreResult             
+  00006  6d           Push3                   
+  00007  6b           Push1                   
+  00008  76           MakeVector              
+  00009  c1           PushGlobal              literal-index=1  ; constant(0x61736372) 'ascr' AppleScript
+  0000a  e2           PushLiteral             literal-index=2  ; constant(0x6c6e6664) 'lnfd' linefeed
+  0000b  2c           MakeObjectAlias           ; property
+  0000c  46           SetData                 
+  0000d  4f           StoreResult             
+  0000e  e3           PushLiteral             literal-index=3  ; 4
+  0000f  6b           Push1                   
+  00010  76           MakeVector              
+  00011  e4           PushLiteral             literal-index=4  ; 5
+  00012  6c           Push2                   
+  00013  76           MakeVector              
+  00014  45           GetData                 
+  00015  5b           Dup                     
+  00016  e5           PushLiteral             literal-index=5  ; constant(0x636f626a) 'cobj' item
+  00017  6b           Push1                   
+  00018  2f           MakeObjectAlias           ; index
+  00019  45           GetData                 
+  0001a  d6           PopGlobal               literal-index=6  ; constant(0x72657420) 'ret ' return
+  0001b  5a           Pop                     
+  0001c  5b           Dup                     
+  0001d  e5           PushLiteral             literal-index=5  ; constant(0x636f626a) 'cobj' item
+  0001e  6c           Push2                   
+  0001f  2f           MakeObjectAlias           ; index
+  00020  45           GetData                 
+  00021  b0           PopVariable             variable-index=0  ; "x"
+  00022  5a           Pop                     
+  00023  0f           Return                  

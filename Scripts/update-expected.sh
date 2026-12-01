@@ -5,7 +5,7 @@
 # is wanted, then review the difference with
 # `git diff Tests/testdata/compiled`.
 #
-# Five fixtures are decompiled with the `strings` pass, like the test
+# Six fixtures are decompiled with the `strings` pass, like the test
 # that reads them does.
 
 set -eu
@@ -17,7 +17,7 @@ TOOL=".build/debug/osatool"
 for file in Tests/testdata/compiled/*.scpt; do
     name=$(basename "$file" .scpt)
     case "$name" in
-        ascii_recovery | code_point_additions | code_point_recovery | naive_list_edges | naive_empty_concat) pass="--pass strings" ;;
+        ascii_recovery | code_point_additions | code_point_recovery | constant_recovery | naive_list_edges | naive_empty_concat) pass="--pass strings" ;;
         *) pass="" ;;
     esac
     # shellcheck disable=SC2086

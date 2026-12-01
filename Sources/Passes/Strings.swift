@@ -31,7 +31,7 @@ package struct Strings: Pass {
     package func rewrite(_ script: Script) -> (Script, [Diagnostic]) {
         let finder = SharedNames()
         finder.read(script.members)
-        let place = TextPlace(commandsHaveTell: script.uses.contains { $0.scriptingAdditions })
+        let place = TextPlace(commandsHaveTell: script.uses.contains { $0.scriptingAdditions }, changedConstants: finder.constants)
         let level = StringLevel(names: script.members.memberNames, shared: finder.names, trackLocals: true, place: place)
         self.rewrite(&script.properties, script.handlers, level)
         script.objects.forEach { self.rewrite($0, inside: level) }
@@ -139,7 +139,11 @@ enum TextIDs: Comparable {
     case all
 }
 
-/** What the place of an expression tells about a text made from code points. */
+/**
+ What the place of an expression tells about a text that the script
+ does not write as a literal: a text made from code points, and a
+ constant of the language.
+ */
 struct TextPlace {
     /** The forms that are text at this place. A block inside can only have fewer forms. */
     var known = TextIDs.all
@@ -156,10 +160,18 @@ struct TextPlace {
      ```
      */
     var commandsHaveTell = false
+    /**
+     The constants of the language that the file can give another
+     value: they are not proven to hold text. This is the same at every
+     place of the file: see `SharedNames.constants`.
+     */
+    var changedConstants: Set<String> = []
 }
 
 /**
- Finds the globals of a script that more than one handler can reach.
+ Finds what code in another place of the file can change: the globals
+ of a script that more than one handler can reach, and the constants of
+ the language.
 
  In the run handler of a script, a plain name is a global. Another
  handler does not see it under that name, but it has two ways to reach
@@ -179,10 +191,42 @@ struct TextPlace {
 
  A script loaded from another file, and given this script as its
  parent, could still change a global. The pass does not see that.
+
+ A constant of the language is a global too, and any code can give it
+ another value. Then it can hold a list, and `&` does not join text:
+
+ ```
+ set space to {1}                    also in another handler
+ copy {1} to space
+ set {space, x} to {{1}, 2}
+ set space of AppleScript to {1}     also `of me`, and in a `tell AppleScript` block
+ property space : {1}                at the top level: the property is that global
+ ```
+
+ After each of these lines, `space & "c" & "d"` is `{1, "c", "d"}`. So
+ a constant is taken out when the file has one of these forms for it,
+ in any place: as the target of `set` or `copy`, as a property of an
+ object (`space of x`, read or set), or as the name of a property of a
+ script or of a script object. This is more than what changes the
+ constant: a property of a script object does not. The rule is kept
+ simple, and such a name is rare.
+
+ A variable with the name of a constant is another thing: a parameter
+ (`on f(space)`), or the variable of `repeat with space in …`. The
+ code reads it as a variable, and the global keeps its value.
+
+ Code that is not in the file can also change a constant: a handler of
+ a script that is loaded from another file, or made from a text with
+ `run script`. The pass does not see that.
+
+ The answers were checked with `osascript`, on small scripts that only
+ build lists and text.
  */
 final class SharedNames {
     /** The names found, as keys: see `variableKey`. */
     var names: Set<String> = []
+    /** The constants that the file can change, by their word: see `Keyword.textConstant`. */
+    var constants: Set<String> = []
 
     /** Reads the members of a script or of a script object, and what is inside them. */
     func read(_ members: [Member]) {
@@ -193,6 +237,9 @@ final class SharedNames {
             case let .globals(line):
                 self.names.formUnion(line.names.map(\.variableKey))
             case let .property(property):
+                if let constant = property.keyword?.textConstant {
+                    self.constants.insert(constant)
+                }
                 _ = self.read(property.value)
             case let .object(object):
                 self.read(object.members)
@@ -205,11 +252,28 @@ final class SharedNames {
     /** Reads some statements, and the blocks inside them. */
     func read(_ statements: [any Stmt]) {
         for statement in statements {
-            if let line = statement as? Declaration, line.global {
+            switch statement {
+            case let line as Declaration where line.global:
                 self.names.formUnion(line.names.map(\.variableKey))
+            case let node as SetStmt:
+                self.readTarget(node.target)
+            case let node as Copy:
+                self.readTarget(node.target)
+            default:
+                break
             }
             statement.rewriteExpressions(self.read)
             statement.bodies.forEach(self.read)
+        }
+    }
+
+    /** Notes each constant in the target of `set` or `copy`, at any depth: `set {a, space} to …`. */
+    func readTarget(_ target: any Expr?) {
+        _ = target?.rewriteWithChildren { expression in
+            if let constant = (expression as? Keyword)?.textConstant {
+                self.constants.insert(constant)
+            }
+            return expression
         }
     }
 
@@ -222,8 +286,21 @@ final class SharedNames {
             self.read(object.members)
             return expression
         }
-        if let node = expression as? Specifier, node.kind == .property, let name = node.object as? Variable {
-            self.names.insert(name.name.variableKey)
+        switch expression {
+        case let node as Specifier where node.kind == .property:
+            if let name = node.object as? Variable {
+                self.names.insert(name.name.variableKey)
+            }
+            if let constant = (node.object as? Keyword)?.textConstant {
+                self.constants.insert(constant)
+            }
+        case let node as Binary where node.op == .of:
+            // The same property, in the form with two sides.
+            if let constant = (node.left as? Keyword)?.textConstant {
+                self.constants.insert(constant)
+            }
+        default:
+            break
         }
         expression.rewriteChildren(self.read)
         return expression
@@ -603,8 +680,11 @@ final class StringEnvironment {
      Proven text: a string literal, a tracked variable, a chain of `&` over
      text, `x as string|text|Unicode text`, the result of `do shell script`,
      `quoted form of x`, `POSIX path of x`, the constants `space`, `tab`,
-     `linefeed` and `return`, and a text made from code points
+     `linefeed`, `return` and `quote` where the file does not change
+     them (see `isTextConstant`), and a text made from code points
      (`character id n`) where the script makes it: see `makesText`.
+
+     The text of a constant is not taken: only its type is used.
      */
     func fact(of expression: any Expr?) -> StringFact? {
         switch expression {
@@ -631,10 +711,29 @@ final class StringEnvironment {
         case let node as Specifier:
             return node.object.isKeyword(named: "quoted form", "POSIX path") || self.makesText(node) ? StringFact() : nil
         case let node as Keyword:
-            return Optional(node).isKeyword(named: "space", "tab", "linefeed", "return") ? StringFact() : nil
+            return self.isTextConstant(node) ? StringFact() : nil
         default:
             return nil
         }
+    }
+
+    /**
+     True when the keyword is a constant of the language that is proven
+     to hold text: `space`, `tab`, `linefeed`, `return` or `quote`.
+
+     Two things are needed:
+
+     - The code reads the word as a global (`PushGlobal`). The same
+       code as a value is a class, `«class spac»`, and `&` makes a
+       list with it.
+     - No code of the file can give the constant another value: see
+       `SharedNames`.
+     */
+    func isTextConstant(_ node: Keyword) -> Bool {
+        guard node.isGlobal, let constant = node.textConstant else {
+            return false
+        }
+        return !self.place.changedConstants.contains(constant)
     }
 
     /**
@@ -824,6 +923,19 @@ extension (any Expr)? {
     }
 }
 
+extension Keyword {
+    /**
+     The word of the keyword when it is one of the constants of the
+     language that hold text. If not, `nil`.
+     */
+    var textConstant: String? {
+        textConstants.first { Optional(self).isKeyword(named: $0) }
+    }
+}
+
+/** The constants of the language that hold text, by their word. */
+let textConstants = ["space", "tab", "linefeed", "return", "quote"]
+
 /** The names of the keywords the pass knows, by their code. */
 let stringKeywordNames: [String: String] = [
     "strq": "quoted form",
@@ -832,6 +944,7 @@ let stringKeywordNames: [String: String] = [
     "tab ": "tab",
     "lnfd": "linefeed",
     "ret ": "return",
+    "quot": "quote",
     "cha ": "character",
     "TEXT": "string",
     "ctxt": "text",
