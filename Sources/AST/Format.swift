@@ -383,7 +383,7 @@ package struct SourceFormatter {
     /** Prints the name of a property: a user word, or a word given by its code. */
     func propertyName(_ property: Property) -> String {
         if let keyword = property.keyword {
-            return self.expr(keyword)
+            return self.keyword(keyword)
         }
         return self.name(property.name)
     }

@@ -186,3 +186,14 @@ on f(quote, name)
         log {quote, tab}
     end repeat
 end f
+--- class constants with the word of a property inside a tell block
+on f(x)
+    tell application "Finder"
+        set a to {«class pnam», name, «class kind», kind, «class cfol», folder}
+        make new folder at x
+    end tell
+    tell application "Safari"
+        set b to {«class tab », tab, tab 1 of window 1}
+        return class of x is tab
+    end tell
+end f

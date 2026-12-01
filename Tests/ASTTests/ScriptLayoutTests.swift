@@ -175,6 +175,16 @@ private func show(_ name: String, _ code: String) -> SetStmt {
 }
 
 /**
+ A line `set name to «property code» of x`, for a code that names a
+ property: as a value by itself, such a code is a class, and it is
+ printed as a code where its word names a property.
+ */
+private func showProperty(_ name: String, _ code: String) -> SetStmt {
+    let property = Specifier(kind: .property, object: Keyword(code: .four(Code4(bytes: Array(code.utf8)))), container: Variable(name: "x"))
+    return SetStmt(target: Variable(name: name), value: property)
+}
+
+/**
  The compiler knows the words of an application only inside a `tell`
  block for it, and the printer follows it. `brow` is a word of Finder
  only; `home` has another word in Finder and in Standard Additions.
@@ -187,11 +197,11 @@ private func show(_ name: String, _ code: String) -> SetStmt {
         kind: .index, object: Keyword(code: .four("capp")), container: Me(), from: StringLiteral(value: "/System/Library/CoreServices/Finder.app"),
     )
     let byVariable = Specifier(kind: .index, object: Keyword(code: .four("capp")), container: It(), from: Variable(name: "x"))
-    let lines: [any Stmt] = [show("a", "brow"), show("b", "home")]
+    let lines: [any Stmt] = [show("a", "brow"), showProperty("b", "home")]
     let script = Script(handlers: [Handler(name: "run", body: [
-        show("a", "brow"), show("b", "home"),
+        show("a", "brow"), showProperty("b", "home"),
         Tell(target: Application(name: "Finder"), body: [
-            show("a", "brow"), show("b", "home"),
+            show("a", "brow"), showProperty("b", "home"),
             Tell(target: Application(name: "System Events"), body: lines),
             Tell(target: Me(), body: lines),
             Tell(target: Variable(name: "x"), body: lines),
@@ -204,42 +214,42 @@ private func show(_ name: String, _ code: String) -> SetStmt {
     ] as [any Stmt], isRunHandler: true, isImplicit: true)])
     #expect(try contractFormatter().script(script) == """
     set a to «class brow»
-    set b to home directory
+    set b to home directory of x
     tell application "Finder"
         set a to Finder window
-        set b to home
+        set b to home of x
         tell application "System Events"
             set a to «class brow»
-            set b to home directory
+            set b to home directory of x
         end tell
         tell me
             set a to Finder window
-            set b to home
+            set b to home of x
         end tell
         tell x
             set a to Finder window
-            set b to home
+            set b to home of x
         end tell
         tell current application
             set a to «class brow»
-            set b to home directory
+            set b to home directory of x
         end tell
     end tell
     tell application id "com.apple.finder"
         set a to Finder window
-        set b to home
+        set b to home of x
     end tell
     tell application "/System/Library/CoreServices/Finder.app"
         set a to Finder window
-        set b to home
+        set b to home of x
     end tell
     tell application x
         set a to «class brow»
-        set b to home directory
+        set b to home directory of x
     end tell
     tell application "Unknown"
         set a to «class brow»
-        set b to home directory
+        set b to home directory of x
     end tell
 
     """)
@@ -251,7 +261,7 @@ private func show(_ name: String, _ code: String) -> SetStmt {
  words of that one first.
  */
 @Test func `use application makes the words known in the whole script`() throws {
-    let lines: [any Stmt] = [show("a", "brow"), show("b", "home"), show("c", "uiel")]
+    let lines: [any Stmt] = [show("a", "brow"), showProperty("b", "home"), show("c", "uiel")]
     let body: [any Stmt] = lines + [Tell(target: Application(name: "System Events"), body: lines), Tell(target: CurrentApplication(), body: lines)]
     let script = Script(
         uses: [Use(name: "com.apple.finder", application: true, isIdentifier: true)],
@@ -261,16 +271,16 @@ private func show(_ name: String, _ code: String) -> SetStmt {
     use application id "com.apple.finder"
 
     set a to Finder window
-    set b to home
+    set b to home of x
     set c to «class uiel»
     tell application "System Events"
         set a to Finder window
-        set b to home directory
+        set b to home directory of x
         set c to UI element
     end tell
     tell current application
         set a to Finder window
-        set b to home
+        set b to home of x
         set c to «class uiel»
     end tell
 
@@ -279,12 +289,12 @@ private func show(_ name: String, _ code: String) -> SetStmt {
     // the words of the scripting additions are known only with `use scripting additions`:
     // the compiler refuses `home directory` in the first of these two scripts.
     let other = Script(uses: [Use(name: "Foundation", framework: true)], handlers: [Handler(name: "run", body: lines, isRunHandler: true, isImplicit: true)])
-    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to «class home»\n"))
+    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to «class home» of x\n"))
     other.uses.append(Use(scriptingAdditions: true))
-    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to home directory\n"))
+    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to home directory of x\n"))
     // With no `use` line at all they are known.
     other.uses = []
-    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to home directory\n"))
+    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to home directory of x\n"))
     #expect(([] as [Use]).loadScriptingAdditions && !([Use(name: "2.4", version: true)] as [Use]).loadScriptingAdditions)
 }
 

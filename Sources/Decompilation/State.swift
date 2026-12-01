@@ -1135,7 +1135,11 @@ final class State {
             }
             return Variable(name: name)
         }
-        return self.decompiler.literal(value, in: self.function.offset)
+        // A word of the language: `quote`, `pi`. As a global it is the
+        // word, not the constant with the same code (see `Keyword.isGlobal`).
+        let word = self.decompiler.literal(value, in: self.function.offset)
+        (word as? Keyword)?.isGlobal = true
+        return word
     }
 
     /**

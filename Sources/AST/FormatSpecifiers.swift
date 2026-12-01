@@ -23,19 +23,19 @@ extension SourceFormatter {
         case .range:
             self.inContainer(self.rangeClass(node.object) + " " + self.rangeBounds(node), node)
         case .index:
-            self.inContainer(self.expr(node.object, .reference) + " " + self.selector(node.from), node)
+            self.inContainer(self.classTerm(node.object, .reference) + " " + self.selector(node.from), node)
         case .key:
             self.keySpecifier(node)
         case .property:
             if let raw = self.rawPluralProperty(node) ?? self.rawTargetProperty(node) {
                 self.inContainer(raw, node)
             } else if self.needsIts(node) {
-                "its " + self.expr(node.object, .reference)
+                "its " + self.propertyTerm(node.object)
             } else {
-                self.inContainer(self.expr(node.object, .reference), node)
+                self.inContainer(self.propertyTerm(node.object), node)
             }
         case .every:
-            self.inContainer(self.isBarePlural(node) ? self.expr(node.object) : "every " + self.expr(node.object), node)
+            self.inContainer(self.isBarePlural(node) ? self.classTerm(node.object) : "every " + self.classTerm(node.object), node)
         case .before:
             self.relativeClass(node) + "before " + self.expr(node.container, .reference)
         case .after:
@@ -45,9 +45,9 @@ extension SourceFormatter {
         case .end:
             "end of " + self.expr(node.container, .reference)
         case .middle:
-            self.inContainer("middle " + self.expr(node.object), node)
+            self.inContainer("middle " + self.classTerm(node.object), node)
         case .some:
-            self.inContainer("some " + self.expr(node.object), node)
+            self.inContainer("some " + self.classTerm(node.object), node)
         }
     }
 
@@ -174,7 +174,7 @@ extension SourceFormatter {
         if (node.object as? Keyword)?.code == .four("insl") {
             return ""
         }
-        return self.expr(node.object) + " "
+        return self.classTerm(node.object) + " "
     }
 
     /**
@@ -203,7 +203,7 @@ extension SourceFormatter {
      the class, when the terminology has one: `items 2 thru 4`.
      */
     func rangeClass(_ object: any Expr?) -> String {
-        let name = self.expr(object)
+        let name = self.classTerm(object)
         if let keyword = object as? Keyword, keyword.fallback.isEmpty, case let .four(code)? = keyword.code,
            self.terms?.term(code) == name, let plural = self.terms?.plural(code)
         {
@@ -248,7 +248,7 @@ extension SourceFormatter {
     /** Prints an object given by a key: `window id 7 of x`, `item named "a" of x`. */
     func keySpecifier(_ node: Specifier) -> String {
         let keyName = node.keyName.isEmpty ? "id" : node.keyName
-        let text = self.expr(node.object, .reference) + " " + keyName + " " + self.selector(node.from)
+        let text = self.classTerm(node.object, .reference) + " " + keyName + " " + self.selector(node.from)
         // `character id 65` makes text from a code point. The compiler
         // gives it `me` as its container, which the source does not have.
         // So for that form, `of it` is the container that must be printed.

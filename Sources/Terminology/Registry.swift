@@ -620,6 +620,30 @@ package struct Registry: Sendable {
         self.variableWordKeys.contains(word.lowercased())
     }
 
+    /**
+     True when `word`, printed for `code`, is known not to be read as
+     the class with that code. The class is then written with its code:
+
+     ```
+     set x to «class quot»       `quote` is the global, or a variable
+     x as «class pnam»           `x as name` is refused: `name` is a property
+     every «class pnam» of x
+     ```
+
+     A word that names a variable names a property in every place, so
+     it never names the class (see `variableWord`).
+
+     - `alone`: the word stands by itself as a value, not after `as`
+       and not as the class of items. There the name of a few classes
+       of the language is read as every one of them: `styled text`.
+     */
+    package func isNotClassWord(_ word: String, for code: Code4, alone: Bool) -> Bool {
+        if self.variableWords[code] == word {
+            return true
+        }
+        return alone && languageBarePlurals.contains(code) && self.language?.terms[code] == word
+    }
+
     package func variableWord(_ code: Code4) -> String? {
         guard
             let word = self.variableWords[code],

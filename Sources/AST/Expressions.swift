@@ -145,6 +145,12 @@ package final class Keyword: Expr {
      that word names no variable there (see `SourceFormatter.keyword`).
      */
     package var isInPattern: Bool
+    /**
+     True for a word that the code reads or sets as a global: `quote`,
+     `pi`. It is not the constant with the same code, which is the
+     class `«class quot»` (see `SourceFormatter.keyword`).
+     */
+    package var isGlobal = false
 
     package init(code: KeywordCode? = nil, fallback: String = "", isInPattern: Bool = false) {
         self.code = code

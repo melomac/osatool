@@ -82,7 +82,7 @@ extension SourceFormatter {
         case let node as OpaqueLiteral:
             "«unsupported runtime data type \(node.runtimeType): \(node.data.hex)»"
         case let node as Keyword:
-            self.keyword(node)
+            self.keyword(node, in: node.isGlobal ? .word : .value)
         case let node as Variable:
             self.variable(node)
         case let node as Application:
@@ -123,14 +123,36 @@ extension SourceFormatter {
 
      Apple's tools print these two raw forms too.
      */
-    func keyword(_ node: Keyword) -> String {
+    func keyword(_ node: Keyword, in place: KeywordPlace = .word) -> String {
         let word = self.word(of: node)
         // In the place of a name, a word that names a variable would
         // make one: `on f(quote)`. The constant keeps its code there.
         if node.isInPattern, let word, self.terms?.isVariableWord(word) == true, let code = node.code {
             return self.rawForm(of: code)
         }
+        // A class whose word the compiler reads as something else keeps its code.
+        if place != .word, let word, case let .four(code)? = node.code,
+           self.terms?.isNotClassWord(word, for: code, alone: place == .value) == true
+        {
+            return code.rawClass
+        }
         return word ?? node.code.map { self.rawForm(of: $0) } ?? "«constant »"
+    }
+
+    /**
+     Prints what names a property, or labels a value: a term given by
+     its code is printed with its word (`KeywordPlace.word`).
+     */
+    func propertyTerm(_ expression: any Expr?, _ place: Precedence = .reference) -> String {
+        (expression as? Keyword).map { self.keyword($0) } ?? self.expr(expression, place)
+    }
+
+    /**
+     Prints what names a class: the class of items in a specifier, or
+     the type after `as` (`KeywordPlace.type`).
+     */
+    func classTerm(_ expression: any Expr?, _ place: Precedence = .value) -> String {
+        (expression as? Keyword).map { self.keyword($0, in: .type) } ?? self.expr(expression, place)
     }
 
     /** The word of a term given by its code, or `nil` when no dictionary here has one. */
@@ -205,7 +227,7 @@ extension SourceFormatter {
      is a user word, and is printed as an identifier.
      */
     func field(_ field: RecordField) -> String {
-        var label = self.expr(field.label)
+        var label = self.propertyTerm(field.label, .value)
         if let text = field.label as? StringLiteral {
             label = self.name(text.value)
         }
@@ -407,7 +429,7 @@ extension SourceFormatter {
      is never read as a part of the type.
      */
     func coerce(_ node: Coerce, _ place: Precedence) -> String {
-        self.wrap(self.expr(node.value, .coercion) + " as " + self.expr(node.type, .term), .coercion, in: place)
+        self.wrap(self.expr(node.value, .coercion) + " as " + self.classTerm(node.type, .term), .coercion, in: place)
     }
 
     /**
@@ -443,6 +465,27 @@ extension Expr {
         }
         return value
     }
+}
+
+/**
+ Where a term given by its code stands. The compiler does not read a
+ word the same way in each place, so the printer does not write it the
+ same way (see `SourceFormatter.keyword`):
+
+ ```
+ word     the name of a property, a label, a global     name of x, {name:1}, quote
+ type     the class of items, the type after `as`       every item of x, x as text
+ value    a class that is a value by itself             set x to text
+ ```
+
+ A word that names a property is only right in the first place. In the
+ two others the code is the class, and it is written as a code:
+ `x as «class pnam»`, `set x to «class quot»`.
+ */
+enum KeywordPlace {
+    case word
+    case type
+    case value
 }
 
 /** The code of the word `return`: see `SourceFormatter.variable`. */

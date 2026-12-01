@@ -1,4 +1,5 @@
 @testable import AST
+import Extensions
 import Terminology
 import Testing
 
@@ -313,11 +314,48 @@ import Testing
     #expect(failed.names == [Variable.key(for: "quot"), "a", Variable.key(for: "pnam")])
 
     // A constant in the place of a name keeps its code when its word names a variable.
-    #expect(formatter.expr(Keyword(code: .four("quot"))) == "quote" && formatter.expr(Keyword(code: .four("quot"), isInPattern: true)) == "«class quot»")
+    #expect(formatter.keyword(Keyword(code: .four("quot"))) == "quote" && formatter.keyword(Keyword(code: .four("quot"), isInPattern: true)) == "«class quot»")
     #expect(formatter.expr(Keyword(code: .four("spac"), fallback: "space", isInPattern: true)) == "«class spac»")
     #expect(formatter.expr(Keyword(code: .four("ctxt"), isInPattern: true)) == "text")
     #expect(formatter.expr(Keyword(code: .eight("savoyes "), isInPattern: true)) == "yes")
     #expect(formatter.expr(Keyword(code: .four("zzzz"), isInPattern: true)) == "«class zzzz»")
+}
+
+/**
+ A word that names a property is not read as the class with the same
+ code. So the class is printed with its code where a class stands: as
+ a value, after `as`, and as the class of items.
+ */
+@Test func `a class whose word names a property is printed with its code`() throws {
+    let formatter = try SourceFormatter(terms: Registry.default())
+    let x = Variable(name: "x")
+    func keyword(_ code: Code4, global: Bool = false) -> Keyword {
+        let node = Keyword(code: .four(code))
+        node.isGlobal = global
+        return node
+    }
+    // A value: the constant, and the global of the same word.
+    #expect(formatter.expr(keyword("quot")) == "«class quot»" && formatter.expr(keyword("quot", global: true)) == "quote")
+    #expect(formatter.expr(List(elements: [keyword("pnam"), keyword("ctxt"), keyword("cobj")])) == "{«class pnam», text, item}")
+    #expect(formatter.stmt(SetStmt(target: keyword("quot", global: true), value: keyword("spac")), 0) == "set quote to «class spac»")
+    // The type after `as`, and the class of items.
+    #expect(formatter.expr(Coerce(value: x, type: keyword("pnam"))) == "x as «class pnam»")
+    #expect(formatter.expr(Coerce(value: x, type: keyword("ctxt"))) == "x as text")
+    #expect(formatter.expr(Specifier(kind: .every, object: keyword("pnam"), container: x)) == "every «class pnam» of x")
+    #expect(formatter.expr(Specifier(kind: .index, object: keyword("quot"), container: x, from: NumberLiteral(integer: 1))) == "«class quot» 1 of x")
+    // The name of a property and a label are the word.
+    #expect(formatter.expr(Specifier(kind: .property, object: keyword("pnam"), container: x)) == "name of x")
+    #expect(formatter.expr(Record(fields: [RecordField(label: keyword("pnam"), value: x)])) == "{name:x}")
+    // `styled text` alone is every one of them. After `as`, and as the class of items, it is the class.
+    #expect(formatter.expr(keyword("STXT")) == "«class STXT»" && formatter.expr(keyword("itxt")) == "«class itxt»")
+    #expect(formatter.expr(Coerce(value: x, type: keyword("STXT"))) == "x as styled text")
+    #expect(formatter.expr(Specifier(kind: .index, object: keyword("STXT"), container: x, from: NumberLiteral(integer: 1))) == "styled text 1 of x")
+
+    // The word that an application has for another code is the class of that application.
+    var safari = formatter
+    safari.terms = formatter.terms?.scoped(to: "Safari")
+    #expect(safari.expr(keyword("bTab")) == "tab" && safari.expr(keyword("tab ")) == "«class tab »")
+    #expect(safari.expr(keyword("tab ", global: true)) == "tab")
 }
 
 /** Before a colon, a word of the language needs bars like anywhere else. */

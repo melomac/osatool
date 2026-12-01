@@ -199,6 +199,20 @@ package func parseLanguageDefinition(_ data: Data) throws -> ScriptingDictionary
 let languageOwnPlurals: Set<Code4> = ["ctxt", "STXT", "itxt"]
 
 /**
+ The classes of the language whose name, alone as a value, is read as
+ every one of them:
+
+ ```
+ set x to styled text        every styled text
+ set x to text               the class
+ ```
+
+ So the class itself is written with its code there: `«class STXT»`.
+ After `as`, and as the class of items, the word is the class.
+ */
+let languageBarePlurals: Set<Code4> = ["STXT", "itxt"]
+
+/**
  The plural names of the classes of the language. The language file has
  only the singular names. A range is written with the plural:
  `items 2 thru 4 of x`.

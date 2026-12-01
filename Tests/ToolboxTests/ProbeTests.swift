@@ -170,6 +170,9 @@ private let knownProbeDifferences: [String: String] = [
     "handlers.properties": "Apple shows twelve digits of pi; the tool prints all the digits of the stored number",
     "text.empty_and_whitespace_strings": "Apple prints a tab and a line end inside a string as they are",
     "text.linefeeds_in_literals": "Apple prints a tab and a line end inside a string as they are",
+    "values.class_constants_with_the_word_of_a_property": "Apple prints `quote` and `name` for the classes «class quot» and «class pnam», and the compiler reads these words as properties; the tool keeps the codes",
+    "values.styled_text_as_a_class_and_as_every_one_of_them": "Apple prints `styled text` for the class «class STXT» as a value, and the compiler reads that as `every styled text`; the tool keeps the code",
+    "scopes.class_constants_with_the_word_of_a_property_inside_a_tell_block": "Apple prints `name`, `kind` and `tab` for the classes «class pnam», «class kind» and «class tab », and the compiler reads these words as other things; the tool keeps the codes",
     "values.strings": "Apple prints a tab and a line end inside a string as they are; the tool writes \\t and \\n",
 ]
 

@@ -540,6 +540,10 @@ let fixture = """
     #expect(registry.variableWord("ctxt") == nil && registry.variableWord("cobj") == nil)
     #expect(registry.variableWord("zzzz") == nil)
     #expect(registry.isVariableWord("quote") && registry.isVariableWord("POSIX Path") && !registry.isVariableWord("text"))
+    // A word that names a property is not read as a class, and `styled text` alone is not the class.
+    #expect(registry.isNotClassWord("quote", for: "quot", alone: true) && registry.isNotClassWord("name", for: "pnam", alone: false))
+    #expect(!registry.isNotClassWord("text", for: "ctxt", alone: true) && !registry.isNotClassWord("tab", for: "bTab", alone: true))
+    #expect(registry.isNotClassWord("styled text", for: "STXT", alone: true) && !registry.isNotClassWord("styled text", for: "STXT", alone: false))
 
     // Finder has `name` for the same code. `folder` is one of its classes.
     let finder = registry.scoped(to: "Finder")

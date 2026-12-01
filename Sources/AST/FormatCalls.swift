@@ -188,7 +188,7 @@ extension SourceFormatter {
      */
     func owner(_ expression: any Expr) -> String {
         if let node = expression as? Specifier, node.kind == .property, let container = node.container, !(container is It) {
-            return self.owner(container) + "'s " + self.expr(node.object, .reference)
+            return self.owner(container) + "'s " + self.propertyTerm(node.object)
         }
         let text = self.expr(expression, .term)
         return expression is Specifier ? "(" + text + ")" : text

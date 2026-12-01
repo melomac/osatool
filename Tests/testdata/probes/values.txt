@@ -186,3 +186,25 @@ script inner
 end script
 
 property y : a reference to a of inner
+--- class constants with the word of a property
+property p : {«class quot», «class pnam», text}
+
+on f(x)
+    set a to «class quot»
+    set b to quote
+    set c to {«class pnam», «class spac», text, name}
+    set d to x is «class pnam»
+    set e to x as «class pnam»
+    set g to every «class pnam» of x
+    set h to «class quot» 1 of x
+    log «class tab »
+    return {p, name of x, x's size, {name:1, quote:2}}
+end f
+--- styled text as a class and as every one of them
+on f(x)
+    set a to class of x is «class STXT»
+    set b to {«class STXT», «class itxt», text}
+    set c to x as styled text
+    set d to styled text 1 of x
+    return styled text
+end f
