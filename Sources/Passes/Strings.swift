@@ -17,6 +17,9 @@ import Terminology
  AppleScript's `&` joins text, but it also joins lists and records. So
  the pass folds a chain of `&` only when every operand is proven to be
  text. A chain with an operand of unknown type is left as it is.
+
+ A piece can also be a text made from code points, `string id {99, 117}`:
+ see `TextIDs`.
  */
 package struct Strings: Pass {
     package init() {}
@@ -28,7 +31,8 @@ package struct Strings: Pass {
     package func rewrite(_ script: Script) -> (Script, [Diagnostic]) {
         let finder = SharedNames()
         finder.read(script.members)
-        let level = StringLevel(names: script.members.memberNames, shared: finder.names, trackLocals: true)
+        let place = TextPlace(commandsHaveTell: script.uses.contains { $0.scriptingAdditions })
+        let level = StringLevel(names: script.members.memberNames, shared: finder.names, trackLocals: true, place: place)
         self.rewrite(&script.properties, script.handlers, level)
         script.objects.forEach { self.rewrite($0, inside: level) }
         return (script, [])
@@ -56,7 +60,7 @@ package struct Strings: Pass {
      */
     func rewrite(_ properties: inout [Property], _ handlers: [Handler], _ level: StringLevel) {
         for index in properties.indices {
-            properties[index].value = StringEnvironment().rewrite(properties[index].value)
+            properties[index].value = StringEnvironment(place: level.place).rewrite(properties[index].value)
         }
         for handler in handlers {
             let scope = StringScope(
@@ -64,7 +68,12 @@ package struct Strings: Pass {
                 // Statements that may not run in the order printed tell nothing to the next ones.
                 trackLocals: level.trackLocals && !handler.isUnstructured && !handler.body.letsLocalsEscape,
             )
-            StringEnvironment().rewrite(handler.body, scope)
+            var place = level.place
+            if handler.isUnstructured {
+                // Such code can run inside a `tell` block that is not the one printed around it.
+                place.known = min(place.known, .ofMe)
+            }
+            StringEnvironment(place: place).rewrite(handler.body, scope)
         }
     }
 }
@@ -92,6 +101,61 @@ struct StringLevel {
     var shared: Set<String>
     /** False inside a script object made in a handler, whose variables can come from that handler. */
     var trackLocals: Bool
+    /** What the place of the script, or of the script object, tells about a text made from code points. */
+    var place = TextPlace()
+}
+
+/**
+ The forms of a text made from code points that are proven to be text
+ at one place of the code.
+
+ `character id 65` and `string id {104, 105}` are requests to an object.
+ A script answers with the text. An application does not:
+
+ ```
+ set a to string id {104, 105}           "hi": the script is asked
+ tell current application
+     set b to string id {104, 105}       error -1728: the application is asked
+     set c to character id 65            "A": the script is asked
+ end tell
+ ```
+
+ The compiler writes the object in the code. It is `me` for one number
+ that is written in the source, and for `my string id {…}`. It is `it`
+ for every other form: a list, a variable. So a form with `me` is text
+ in every block, and a form with `it` is text only where `it` is the
+ script.
+
+ The objects were read in the code that the compiler writes. The
+ answers were checked with `osascript`, on small scripts that only
+ compute text and numbers.
+ */
+enum TextIDs: Comparable {
+    /** No form. In the test of a filter (`whose`), it is not known which object makes the text. */
+    case none
+    /** The forms with `me`. */
+    case ofMe
+    /** Also the forms with `it`: at this place, `it` is the script. */
+    case all
+}
+
+/** What the place of an expression tells about a text made from code points. */
+struct TextPlace {
+    /** The forms that are text at this place. A block inside can only have fewer forms. */
+    var known = TextIDs.all
+    /**
+     True in a script with the line `use scripting additions`. In such a
+     script the compiler puts a `tell current application` block, which
+     the source does not have, around each command of a scripting
+     addition. The values given to the command are read inside that
+     block, where `it` is not the script:
+
+     ```
+     use scripting additions
+     offset of (string id {65}) in "xA"       error -1700
+     ```
+     */
+    var commandsHaveTell = false
 }
 
 /**
@@ -211,13 +275,21 @@ struct StringScope {
  */
 final class StringEnvironment {
     var facts: [String: StringFact]
+    /** What this point tells about a text made from code points. */
+    var place: TextPlace
 
-    init(_ facts: [String: StringFact] = [:]) {
+    init(_ facts: [String: StringFact] = [:], place: TextPlace = TextPlace()) {
         self.facts = facts
+        self.place = place
     }
 
     func clone() -> StringEnvironment {
-        StringEnvironment(self.facts)
+        StringEnvironment(self.facts, place: self.place)
+    }
+
+    /** An environment for the same place, with no fact. */
+    func withoutFacts() -> StringEnvironment {
+        StringEnvironment(place: self.place)
     }
 
     func clear() {
@@ -246,15 +318,20 @@ final class StringEnvironment {
      try           forget everything (the body may stop anywhere)
      tell, …       same facts as the surrounding block
      ```
+
+     A `tell` block also changes `it`, for the texts made from code
+     points: see `TextIDs`. `tell me` and `tell it` do not.
      */
     func rewrite(_ statements: [any Stmt], _ scope: StringScope) {
         for statement in statements {
             switch statement {
             case let node as SetStmt:
-                node.rewriteExpressions(self.rewrite)
+                node.target = self.rewriteTarget(node.target)
+                node.value = self.rewrite(node.value)
                 self.assign(node.target, node.value, scope)
             case let node as Copy:
-                node.rewriteExpressions(self.rewrite)
+                node.source = self.rewrite(node.source)
+                node.target = self.rewriteTarget(node.target)
                 self.assign(node.target, node.source, scope)
             case is Expression, is ErrorStmt, is Return:
                 statement.rewriteExpressions(self.rewrite)
@@ -271,14 +348,24 @@ final class StringEnvironment {
                 self.keepCommon(thenEnvironment, elseEnvironment)
             case let node as Repeat:
                 // The header is read with no fact: the loop can change any variable.
-                node.rewriteExpressions(StringEnvironment().rewrite)
-                StringEnvironment().rewrite(node.body, scope)
+                node.rewriteExpressions(self.withoutFacts().rewrite)
+                self.withoutFacts().rewrite(node.body, scope)
                 self.clear()
             case let node as Try:
                 self.clone().rewrite(node.body, scope)
-                StringEnvironment().rewrite(node.errorBody, scope)
+                self.withoutFacts().rewrite(node.errorBody, scope)
                 self.clear()
-            case is Tell, is Considering, is Timeout, is UsingTerms:
+            case let node as Tell:
+                // The body runs once, in order: it works on the same facts.
+                node.rewriteExpressions(self.rewrite)
+                // Inside the block, `it` is the target of the block.
+                let outer = self.place.known
+                if !(node.target is Me || node.target is It) {
+                    self.place.known = min(outer, .ofMe)
+                }
+                node.bodies.forEach { self.rewrite($0, scope) }
+                self.place.known = outer
+            case is Considering, is Timeout, is UsingTerms:
                 // The body runs once, in order: it works on the same facts.
                 statement.rewriteExpressions(self.rewrite)
                 statement.bodies.forEach { self.rewrite($0, scope) }
@@ -302,14 +389,112 @@ final class StringEnvironment {
             // The chain is read as a whole: its operands are rewritten there.
             return self.fold(chain)
         }
-        if let object = expression as? ScriptObject {
+        switch expression {
+        case let object as ScriptObject:
             // A nested script may capture bindings from its containing handler.
             // Rewrite context-free expressions, but do not propagate its locals.
-            Strings().rewrite(object, inside: StringLevel(names: [], shared: [], trackLocals: false))
-        } else {
+            Strings().rewrite(object, inside: StringLevel(names: [], shared: [], trackLocals: false, place: self.place))
+        case let filter as Whose:
+            filter.object = self.rewrite(filter.object)
+            filter.predicate = self.rewrite(filter.predicate, knowing: .none)
+        case let call as CommandCall where self.place.commandsHaveTell:
+            call.rewriteChildren { self.rewrite($0, knowing: .ofMe) }
+        case let reference as Reference where self.textOfID(reference.value) != nil:
+            // `a reference to character id 65` is a reference to that object, not to a text.
+            break
+        default:
             expression.rewriteChildren(self.rewrite)
         }
+        if let text = self.textOfID(expression) {
+            return StringLiteral(value: text)
+        }
         return expression.foldedText
+    }
+
+    /** Rewrites an expression at a place where at most the forms of `limit` are text: see `TextIDs`. */
+    func rewrite(_ expression: any Expr?, knowing limit: TextIDs) -> (any Expr)? {
+        let outer = self.place.known
+        self.place.known = min(outer, limit)
+        defer {
+            self.place.known = outer
+        }
+        return self.rewrite(expression)
+    }
+
+    /**
+     Rewrites the target of `set` or of `copy`. A text made from code
+     points is not read there: `set character id 65 to x` does not
+     become `set "A" to x`.
+     */
+    func rewriteTarget(_ target: any Expr?) -> (any Expr)? {
+        self.textOfID(target) == nil ? self.rewrite(target) : target
+    }
+
+    /**
+     Returns the text that a specifier makes from code points, when the
+     text is proven:
+
+     ```
+     character id 65                "A"
+     string id {104, 105}           "hi"
+     Unicode text id {104, 105}     "hi"
+     ```
+
+     The text is proven when the object that is asked is the script
+     (see `TextIDs`), and when each number is a whole number that is a
+     Unicode code point. So these forms give `nil`:
+
+     ```
+     string id {}                an empty list stops osascript with a crash
+     character id 65.5           a real number is rounded
+     string id {104, "105"}      a text is made a number first
+     character id 55296          half of a pair: an error
+     text id {104, 105}          the compiler refuses this form
+     ```
+     */
+    func textOfID(_ expression: any Expr?) -> String? {
+        guard
+            let node = expression as? Specifier,
+            self.makesText(node)
+        else {
+            return nil
+        }
+        let numbers = (node.from as? List)?.elements ?? [node.from]
+        var scalars = String.UnicodeScalarView()
+        for number in numbers {
+            guard
+                let number = number as? NumberLiteral,
+                !number.isReal,
+                let value = UInt32(exactly: number.integer),
+                let scalar = Unicode.Scalar(value)
+            else {
+                return nil
+            }
+            scalars.append(scalar)
+        }
+        return scalars.isEmpty ? nil : String(scalars)
+    }
+
+    /**
+     True when a specifier makes a text from code points at this place,
+     or stops with an error: `character id n`, with any value for `n`.
+     */
+    func makesText(_ node: Specifier) -> Bool {
+        guard
+            node.kind == .key,
+            node.keyName.isEmpty || node.keyName == "id",
+            node.object.isKeyword(named: "character", "string", "Unicode text")
+        else {
+            return false
+        }
+        switch node.container {
+        case is Me:
+            return self.place.known >= .ofMe
+        case is It:
+            return self.place.known == .all
+        default:
+            return false
+        }
     }
 
     /**
@@ -417,8 +602,9 @@ final class StringEnvironment {
 
      Proven text: a string literal, a tracked variable, a chain of `&` over
      text, `x as string|text|Unicode text`, the result of `do shell script`,
-     `quoted form of x`, `POSIX path of x`, and the constants `space`, `tab`,
-     `linefeed` and `return`.
+     `quoted form of x`, `POSIX path of x`, the constants `space`, `tab`,
+     `linefeed` and `return`, and a text made from code points
+     (`character id n`) where the script makes it: see `makesText`.
      */
     func fact(of expression: any Expr?) -> StringFact? {
         switch expression {
@@ -443,7 +629,7 @@ final class StringEnvironment {
         case let node as CommandCall:
             return node.isScriptCommand("sysoexec") ? StringFact() : nil
         case let node as Specifier:
-            return node.object.isKeyword(named: "quoted form", "POSIX path") ? StringFact() : nil
+            return node.object.isKeyword(named: "quoted form", "POSIX path") || self.makesText(node) ? StringFact() : nil
         case let node as Keyword:
             return Optional(node).isKeyword(named: "space", "tab", "linefeed", "return") ? StringFact() : nil
         default:
@@ -583,6 +769,8 @@ extension Expr {
      - `ASCII character n` (0 ≤ n ≤ 127) becomes the one-character string.
 
      Lists are not collapsed on purpose: that would change their shape.
+     A text made from code points needs the place of the expression: see
+     `StringEnvironment.textOfID`.
      */
     var foldedText: any Expr {
         switch self {
@@ -644,6 +832,7 @@ let stringKeywordNames: [String: String] = [
     "tab ": "tab",
     "lnfd": "linefeed",
     "ret ": "return",
+    "cha ": "character",
     "TEXT": "string",
     "ctxt": "text",
     "utxt": "Unicode text",

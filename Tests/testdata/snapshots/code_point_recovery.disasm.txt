@@ -1,0 +1,112 @@
+FAS 1.10
+
+function[2] "codePointProbe" arguments=vector(type=4,len=2)
+  00000  2a           PushIt                  
+  00001  e0           PushLiteral             literal-index=0  ; constant(0x54455854) 'TEXT' string
+  00002  e1           PushLiteral             literal-index=1  ; 99
+  00003  e2           PushLiteral             literal-index=2  ; 117
+  00004  6c           Push2                   
+  00005  76           MakeVector              
+  00006  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  00007  30           MakeObjectAlias           ; key
+  00008  e4           PushLiteral             literal-index=4  ; "rl"
+  00009  25           Concatenate             
+  0000a  45           GetData                 
+  0000b  b1           PopVariable             variable-index=1  ; "fromList"
+  0000c  4f           StoreResult             
+  0000d  e5           PushLiteral             literal-index=5  ; "a"
+  0000e  29           PushMe                  
+  0000f  e6           PushLiteral             literal-index=6  ; constant(0x63686120) 'cha ' character
+  00010  e7           PushLiteral             literal-index=7  ; 45
+  00011  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  00012  30           MakeObjectAlias           ; key
+  00013  25           Concatenate             
+  00014  e8           PushLiteral             literal-index=8  ; "b"
+  00015  25           Concatenate             
+  00016  45           GetData                 
+  00017  b2           PopVariable             variable-index=2  ; "fromNumber"
+  00018  4f           StoreResult             
+  00019  e9           PushLiteral             literal-index=9  ; "x"
+  0001a  2a           PushIt                  
+  0001b  e6           PushLiteral             literal-index=6  ; constant(0x63686120) 'cha ' character
+  0001c  a0           PushVariable            variable-index=0  ; "n"
+  0001d  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  0001e  30           MakeObjectAlias           ; key
+  0001f  25           Concatenate             
+  00020  ea           PushLiteral             literal-index=10  ; "y"
+  00021  25           Concatenate             
+  00022  eb           PushLiteral             literal-index=11  ; "z"
+  00023  25           Concatenate             
+  00024  45           GetData                 
+  00025  b3           PopVariable             variable-index=3  ; "fromVariable"
+  00026  4f           StoreResult             
+  00027  2a           PushIt                  
+  00028  ec           PushLiteral             literal-index=12  ; constant(0x75747874) 'utxt' Unicode text
+  00029  ed           PushLiteral             literal-index=13  ; 104
+  0002a  ee           PushLiteral             literal-index=14  ; 105
+  0002b  6c           Push2                   
+  0002c  76           MakeVector              
+  0002d  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  0002e  30           MakeObjectAlias           ; key
+  0002f  45           GetData                 
+  00030  b4           PopVariable             variable-index=4  ; "unicodeForm"
+  00031  4f           StoreResult             
+  00032  29           PushMe                  
+  00033  e6           PushLiteral             literal-index=6  ; constant(0x63686120) 'cha ' character
+  00034  ef           PushLiteral             literal-index=15  ; 65
+  00035  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  00036  30           MakeObjectAlias           ; key
+  00037  11           ObjectAliasQuote        
+  00038  45           GetData                 
+  00039  b5           PopVariable             variable-index=5  ; "kept"
+  0003a  4f           StoreResult             
+  0003b  610010       PushLiteralExtended     literal-index=16  ; constant(0x6d69736363757261) 'misccura' current application
+  0003e  120030       Tell                    signed-word=48
+  00041  610011       PushLiteralExtended     literal-index=17  ; "x"
+  00044  2a           PushIt                  
+  00045  e0           PushLiteral             literal-index=0  ; constant(0x54455854) 'TEXT' string
+  00046  610012       PushLiteralExtended     literal-index=18  ; 66
+  00049  6b           Push1                   
+  0004a  76           MakeVector              
+  0004b  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  0004c  30           MakeObjectAlias           ; key
+  0004d  25           Concatenate             
+  0004e  610013       PushLiteralExtended     literal-index=19  ; "y"
+  00051  25           Concatenate             
+  00052  45           GetData                 
+  00053  b6           PopVariable             variable-index=6  ; "inBlock"
+  00054  4f           StoreResult             
+  00055  610014       PushLiteralExtended     literal-index=20  ; "x"
+  00058  29           PushMe                  
+  00059  e6           PushLiteral             literal-index=6  ; constant(0x63686120) 'cha ' character
+  0005a  610012       PushLiteralExtended     literal-index=18  ; 66
+  0005d  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  0005e  30           MakeObjectAlias           ; key
+  0005f  25           Concatenate             
+  00060  29           PushMe                  
+  00061  e0           PushLiteral             literal-index=0  ; constant(0x54455854) 'TEXT' string
+  00062  610015       PushLiteralExtended     literal-index=21  ; 67
+  00065  610016       PushLiteralExtended     literal-index=22  ; 68
+  00068  6c           Push2                   
+  00069  76           MakeVector              
+  0006a  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  0006b  30           MakeObjectAlias           ; key
+  0006c  25           Concatenate             
+  0006d  45           GetData                 
+  0006e  b7           PopVariable             variable-index=7  ; "mine"
+  0006f  55           EndTell                 
+  00070  4f           StoreResult             
+  00071  610017       PushLiteralExtended     literal-index=23  ; "echo "
+  00074  2a           PushIt                  
+  00075  e0           PushLiteral             literal-index=0  ; constant(0x54455854) 'TEXT' string
+  00076  ed           PushLiteral             literal-index=13  ; 104
+  00077  ee           PushLiteral             literal-index=14  ; 105
+  00078  6c           Push2                   
+  00079  76           MakeVector              
+  0007a  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  0007b  30           MakeObjectAlias           ; key
+  0007c  25           Concatenate             
+  0007d  6a           Push0                   
+  0007e  0c0018       MessageSend             literal-index=24  ; event("syso","exec","TEXT",0xffff8000,"TEXT",0x00000000) do shell script
+  00081  0f           Return                  
+  00082  0f           Return                  

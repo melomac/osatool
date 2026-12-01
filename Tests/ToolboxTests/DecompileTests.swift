@@ -4,7 +4,7 @@ import OSAToolbox
 import Testing
 import TestSupport
 
-let compiledFixtureCount = 82
+let compiledFixtureCount = 84
 
 @Test func `demo decompiles`() throws {
     let result = try decompile(TestData.bytes("demo.scpt"))
@@ -20,7 +20,7 @@ let compiledFixtureCount = 82
 @Test(arguments: TestData.compiledFixtures)
 func `compiled oracle fixtures`(name: String) throws {
     var options = DecompileOptions(strict: true)
-    if ["ascii_recovery", "naive_list_edges", "naive_empty_concat"].contains(name) {
+    if ["ascii_recovery", "code_point_additions", "code_point_recovery", "naive_list_edges", "naive_empty_concat"].contains(name) {
         options.passes = [.strings]
     }
     let result = try decompile(TestData.bytes("compiled/\(name).scpt"), options: options)

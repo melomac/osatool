@@ -1,0 +1,62 @@
+FAS 1.10
+
+function[3] "codePointProbe" arguments=[]
+  00000  2a           PushIt                  
+  00001  e0           PushLiteral             literal-index=0  ; constant(0x54455854) 'TEXT' string
+  00002  e1           PushLiteral             literal-index=1  ; 104
+  00003  e2           PushLiteral             literal-index=2  ; 105
+  00004  6c           Push2                   
+  00005  76           MakeVector              
+  00006  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  00007  30           MakeObjectAlias           ; key
+  00008  45           GetData                 
+  00009  b0           PopVariable             variable-index=0  ; "outside"
+  0000a  4f           StoreResult             
+  0000b  2a           PushIt                  
+  0000c  e0           PushLiteral             literal-index=0  ; constant(0x54455854) 'TEXT' string
+  0000d  e4           PushLiteral             literal-index=4  ; 108
+  0000e  e5           PushLiteral             literal-index=5  ; 115
+  0000f  6c           Push2                   
+  00010  76           MakeVector              
+  00011  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  00012  30           MakeObjectAlias           ; key
+  00013  6a           Push0                   
+  00014  0c0006       MessageSend             literal-index=6  ; event("syso","exec","TEXT",0xffff8000,"TEXT",0x00000000) do shell script
+  00017  45           GetData                 
+  00018  b1           PopVariable             variable-index=1  ; "fromList"
+  00019  4f           StoreResult             
+  0001a  e7           PushLiteral             literal-index=7  ; "echo "
+  0001b  2a           PushIt                  
+  0001c  e0           PushLiteral             literal-index=0  ; constant(0x54455854) 'TEXT' string
+  0001d  e1           PushLiteral             literal-index=1  ; 104
+  0001e  e2           PushLiteral             literal-index=2  ; 105
+  0001f  6c           Push2                   
+  00020  76           MakeVector              
+  00021  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  00022  30           MakeObjectAlias           ; key
+  00023  25           Concatenate             
+  00024  6a           Push0                   
+  00025  0c0006       MessageSend             literal-index=6  ; event("syso","exec","TEXT",0xffff8000,"TEXT",0x00000000) do shell script
+  00028  45           GetData                 
+  00029  b2           PopVariable             variable-index=2  ; "fromChain"
+  0002a  4f           StoreResult             
+  0002b  e8           PushLiteral             literal-index=8  ; "echo "
+  0002c  29           PushMe                  
+  0002d  e9           PushLiteral             literal-index=9  ; constant(0x63686120) 'cha ' character
+  0002e  ea           PushLiteral             literal-index=10  ; 65
+  0002f  e3           PushLiteral             literal-index=3  ; constant(0x6b66726d49442020) 'kfrmID  '
+  00030  30           MakeObjectAlias           ; key
+  00031  25           Concatenate             
+  00032  6a           Push0                   
+  00033  0c0006       MessageSend             literal-index=6  ; event("syso","exec","TEXT",0xffff8000,"TEXT",0x00000000) do shell script
+  00036  45           GetData                 
+  00037  b3           PopVariable             variable-index=3  ; "fromNumber"
+  00038  4f           StoreResult             
+  00039  a0           PushVariable            variable-index=0  ; "outside"
+  0003a  a1           PushVariable            variable-index=1  ; "fromList"
+  0003b  a2           PushVariable            variable-index=2  ; "fromChain"
+  0003c  a3           PushVariable            variable-index=3  ; "fromNumber"
+  0003d  eb           PushLiteral             literal-index=11  ; 4
+  0003e  76           MakeVector              
+  0003f  0f           Return                  
+  00040  0f           Return                  
