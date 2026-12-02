@@ -235,10 +235,17 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, termina
 
 // MARK: - Version, copyright and completion
 
+/**
+ The version is written in one place: the configuration of the command.
+ The test compares what is printed with that value, so it does not
+ change when the version does. The value itself must be three numbers.
+ */
 @Test func `the version is printed`() {
+    let version = OSATool.configuration.version
+    #expect(version.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) != nil } == [true, true, true])
     let result = runTool(["--version"])
     #expect(result.code == 0)
-    #expect(result.output == "1.0.0\n")
+    #expect(result.output == "\(version)\n")
     #expect(result.error.isEmpty)
 }
 
