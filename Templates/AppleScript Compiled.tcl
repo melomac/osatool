@@ -4,10 +4,13 @@
 # https://codeberg.org/melomac/osatool/
 #
 # A compiled AppleScript (.scpt), editable or run-only, and a compiled
-# JavaScript for Automation script.
+# JavaScript for Automation script, with its magic or without it.
 #
 # The template reads the objects in the order and with the rules of
-# the loader of the system.
+# the loader of the system. The end of the file says what the file is,
+# as for the system: a file whose trailer names "jscr" is shown as
+# JavaScript, whatever its first bytes are, and a file with no trailer
+# is source text for the system.
 #
 # .types = ( com.apple.applescript.script, scpt );
 # .min_version_required = 2.15;
@@ -95,6 +98,8 @@ array set text_of {}
 # A header that had not the expected reference: the next object uses it.
 set pending ""
 set ref_errors 0
+# The bytes that the last text read as UTF-8 had, and that are not UTF-8.
+set utf8_invalid 0
 set depth 0
 set nesting 0
 
@@ -205,6 +210,8 @@ proc macroman {data} {
 
 # UTF-8 text. The Tcl of Hex Fiend does not read a character of four bytes.
 proc utf8 {data} {
+    global utf8_invalid
+    set utf8_invalid 0
     binary scan $data cu* codes
     set count [llength $codes]
     set out ""
@@ -237,6 +244,7 @@ proc utf8 {data} {
         }
         if {!$valid} {
             # A byte that is not UTF-8.
+            incr utf8_invalid
             append out [format {\x%02x} $lead]
             incr index
             continue
@@ -787,11 +795,46 @@ proc load_data {ref size long} {
     return "class [named DATA_CLASS $class]: $detail"
 }
 
+# What the system does with a file that does not end as a compiled script.
+set AS_TEXT "the system reads such a file as source text, not as a compiled script"
+
+# The component that the trailer names, or "" when the file does not end
+# with the magic of a trailer. The system looks at the end of a file,
+# not at its start, to know which component reads it.
+proc trailer_component {start} {
+    if {[len] - $start < 12} {
+        return ""
+    }
+    set here [pos]
+    goto [expr {[len] - 12}]
+    set component [bytes 4]
+    goto [expr {[len] - 4}]
+    set magic [uint32]
+    goto $here
+    if {$magic != 0xfadedead} {
+        return ""
+    }
+    return $component
+}
+
 # The last bytes of the file: the component, then the trailer.
-proc trailer {} {
+# `start` is the first byte after the line for the shell. `wanted` is
+# the component of the language that the file is shown as.
+#
+# The system reads a file as a compiled script only when the file ends
+# with the magic of a trailer, the version of the trailer is 1, and the
+# size of the file is even. It does not use the size that the trailer
+# gives for an AppleScript, and the loader does not read what follows
+# the root object.
+proc trailer {start wanted} {
+    global AS_TEXT
     set rest [expr {[len] - [pos]}]
     if {$rest < 12} {
-        error "$rest bytes are left for a trailer of 12 bytes"
+        if {$rest > 0} {
+            blob $rest "Bytes that are not an object"
+        }
+        entry "Note" "the file does not end with the trailer of a compiled script: $AS_TEXT"
+        return
     }
     if {$rest == 13} {
         blob 1 "Padding"
@@ -799,8 +842,8 @@ proc trailer {} {
         blob [expr {$rest - 12}] "Bytes that are not an object"
     }
     sec_open "Trailer"
-    chars 4 "Component"
-    uint16 "Trailer version"
+    set component [chars 4 "Component"]
+    set version [uint16 "Trailer version"]
     set size [uint16 "Trailer size"]
     set offset [pos]
     set magic [uint32]
@@ -810,8 +853,88 @@ proc trailer {} {
     }
     if {$magic != 0xfadedead} {
         entry "Note" "the magic of the trailer is not fa de de ad"
+        entry "Note" "the file does not end with the trailer of a compiled script: $AS_TEXT"
+    } elseif {$version != 1} {
+        entry "Note" "the trailer of the file has the version $version, not 1: $AS_TEXT"
+    } elseif {([len] - $start) % 2 != 0} {
+        entry "Note" "the size of the file is odd: $AS_TEXT"
+    } elseif {$component ne $wanted} {
+        entry "Note" "the trailer of the file names the component [printable $component], not $wanted: the system gives the file to that component"
     }
     sec_close
+}
+
+# The magic and the two versions of a JavaScript for Automation script.
+# The system reads each version as one number, whose last byte is the
+# most significant: "1.00" is 0x30302e31. The first version must not be
+# less, and the second version must not be more.
+proc javascript_header {} {
+    chars 8 "Magic"
+    binary scan [chars 4 "Version"] i first
+    binary scan [chars 4 "Second version"] i second
+    if {$first >= 0 && $first < 0x30302e31} {
+        entry "Note" "the system refuses this file: the version is less than 1.00"
+    }
+    if {$second > 0x30302e31} {
+        entry "Note" "the system refuses this file: the second version is more than 1.00"
+    }
+}
+
+# The source text of a JavaScript for Automation script that has no
+# property list: the bytes are the text itself, in UTF-8.
+proc source_text {count} {
+    global utf8_invalid
+    if {$count == 0} {
+        entry "Source text" "(empty)"
+        return
+    }
+    set offset [pos]
+    set data [bytes $count]
+    # A long text is not read to its end: the entry shows its start.
+    set whole [expr {$count <= 65536}]
+    if {$whole} {
+        set text [utf8 $data]
+    } else {
+        set text [utf8 [string range $data 0 255]]
+    }
+    set invalid $utf8_invalid
+    entry "Source text" [brief $text] $count $offset
+    if {$whole && $invalid > 0} {
+        entry "Note" "the system refuses this file: the bytes are not text in UTF-8"
+    }
+}
+
+# A file whose trailer names the JavaScript component, as the system
+# reads it. The system removes the trailer, with the size that the
+# trailer gives. Then it reads what is left in one of three ways:
+#
+#     more than 16 bytes that start with "JsOsaDAS"    a property list follows the versions
+#     bytes that start with "bplist00"                 the bytes are the property list
+#     any other bytes                                  the bytes are the source text
+#
+# `head` holds the first 8 bytes of the file, when it has that many.
+proc javascript {start head} {
+    goto [expr {[len] - 6}]
+    set size [uint16]
+    goto $start
+    set rest [expr {[len] - $start}]
+    if {$size < 12 || $size > $rest} {
+        error "the trailer says $size bytes, and the file has $rest bytes"
+    }
+    set body [expr {$rest - $size}]
+    if {$body > 16 && $head eq "JsOsaDAS"} {
+        javascript_header
+        blob [expr {$body - 16}] "Property list"
+    } elseif {$body >= 8 && $head eq "bplist00"} {
+        entry "Note" "the file has no magic JsOsaDAS: the system reads the property list that it starts with"
+        blob $body "Property list"
+    } else {
+        source_text $body
+        if {$body >= 8 && $head eq "FasdUAS "} {
+            entry "Note" "the file starts as a compiled AppleScript, but its trailer names the JavaScript component: the system reads the file as JavaScript source text"
+        }
+    }
+    trailer $start jscr
 }
 
 # Reads a version of four characters. Returns it as the signed number that the system compares.
@@ -834,23 +957,32 @@ proc main {} {
         goto 0
     }
     set start [pos]
-    if {[len] - $start >= 28 && [bytes 8] eq "JsOsaDAS"} {
-        # JavaScript for Automation: no bytecode, the source in a property list.
+    set head ""
+    if {[len] - $start >= 8} {
+        set head [bytes 8]
         goto $start
-        chars 8 "Magic"
-        chars 8 "Version"
+    }
+    if {[trailer_component $start] eq "jscr"} {
+        # JavaScript for Automation: no bytecode. The trailer decides, not the first bytes.
+        javascript $start $head
+        return
+    }
+    if {[len] - $start >= 28 && $head eq "JsOsaDAS"} {
+        # The magic of JavaScript for Automation, and a trailer for another
+        # component: the system does not read the file as JavaScript, and
+        # osatool still prints the source that the property list holds.
         goto [expr {[len] - 6}]
         set size [uint16]
-        goto [expr {$start + 16}]
+        goto $start
+        javascript_header
         set rest [expr {[len] - [pos]}]
         if {$size < 12 || $size > $rest} {
             error "the trailer says $size bytes, and $rest bytes follow the version"
         }
         blob [expr {$rest - $size}] "Property list"
-        trailer
+        trailer $start jscr
         return
     }
-    goto $start
     if {[chars 4 "Magic"] ne "Fasd"} {
         error "the magic is not Fasd"
     }
@@ -873,7 +1005,7 @@ proc main {} {
     if {$pending ne ""} {
         entry "Note" "the loader read one more header, which no object uses" 5 [lindex $pending 3]
     }
-    trailer
+    trailer $start ascr
 }
 
 if {[catch {main} message]} {

@@ -262,9 +262,103 @@ private let templateCases: [TemplateCase] = [
     TemplateCase(
         name: "a trailer with another magic",
         bytes: start + header(1, 0, 0) + Array("ascr".utf8) + [0, 1, 0, 12, 0xfa, 0xde, 0xde, 0xae],
-        shows: ["Note: the magic of the trailer is not fa de de ad"],
+        shows: ["Note: the magic of the trailer is not fa de de ad", "Note: the file does not end with the trailer of a compiled script: \(asText)"],
+    ),
+    // The end of a file says what the file is for the system: these files are not compiled scripts for it.
+    TemplateCase(
+        name: "a compiled AppleScript with no trailer",
+        bytes: start + header(1, 0, 0),
+        shows: ["Note: the file does not end with the trailer of a compiled script: \(asText)"],
+        notes: 1,
+    ),
+    TemplateCase(
+        name: "a compiled AppleScript with a few bytes after its root object",
+        bytes: start + header(1, 0, 0) + [1, 2, 3],
+        shows: ["Bytes that are not an object: <010203>", "Note: the file does not end with the trailer of a compiled script: \(asText)"],
+        notes: 1,
+    ),
+    TemplateCase(
+        name: "a trailer with another version",
+        bytes: start + header(1, 0, 0) + [0] + Array("ascr".utf8) + [0, 2, 0, 13, 0xfa, 0xde, 0xde, 0xad],
+        shows: ["Note: the trailer of the file has the version 2, not 1: \(asText)"],
+        notes: 1,
+    ),
+    TemplateCase(
+        name: "a file of odd size",
+        bytes: start + header(1, 0, 0) + trailer,
+        shows: ["Note: the size of the file is odd: \(asText)"],
+        notes: 1,
+    ),
+    TemplateCase(
+        name: "a compiled AppleScript that ends as the system needs",
+        bytes: start + header(1, 0, 0) + [0] + Array("ascr".utf8) + [0, 1, 0, 13, 0xfa, 0xde, 0xde, 0xad],
+        shows: ["Padding: <00>", "> Trailer"],
+        notes: 0,
+    ),
+    TemplateCase(
+        name: "a trailer that names another component",
+        bytes: start + header(1, 0, 0) + [0] + Array("xxxx".utf8) + [0, 1, 0, 13, 0xfa, 0xde, 0xde, 0xad],
+        shows: ["Note: the trailer of the file names the component xxxx, not ascr: the system gives the file to that component"],
+        notes: 1,
+    ),
+    // A file whose trailer names the JavaScript component is JavaScript for the system, with or without the magic.
+    TemplateCase(
+        name: "a JavaScript text with no magic",
+        bytes: TestData.withTrailer(Array("1 + 1\n".utf8)),
+        shows: ["Source text: 1 + 1«U+000A»", "Component: jscr"],
+        notes: 0,
+    ),
+    TemplateCase(
+        name: "a JavaScript file with nothing before its trailer",
+        bytes: TestData.withTrailer([]),
+        shows: ["Source text: (empty)", "> Trailer"],
+        notes: 0,
+    ),
+    TemplateCase(
+        name: "a JavaScript text that is not UTF-8",
+        bytes: TestData.withTrailer([0x31, 0x20, 0xff, 0xfe]),
+        shows: ["Source text: 1 \\xff\\xfe", "Note: the system refuses this file: the bytes are not text in UTF-8"],
+        notes: 1,
+    ),
+    TemplateCase(
+        name: "a property list with no magic",
+        bytes: TestData.withTrailer(scriptList),
+        shows: ["Note: the file has no magic JsOsaDAS: the system reads the property list that it starts with", "> Trailer"],
+        notes: 1,
+    ),
+    TemplateCase(
+        name: "a file that starts as an AppleScript and is JavaScript",
+        bytes: TestData.withTrailer(Array("FasdUAS =1; /*  ".utf8) + [4, 0, 0, 0, 0] + Array(" */ 1 + 1\n".utf8)),
+        shows: [
+            "Note: the file starts as a compiled AppleScript, but its trailer names the JavaScript component: the system reads the file as JavaScript source text",
+            "Component: jscr",
+        ],
+        notes: 1,
+    ),
+    TemplateCase(
+        name: "a JavaScript file with versions that the system refuses",
+        bytes: TestData.withTrailer(Array("JsOsaDAS0.001.01".utf8) + scriptList),
+        shows: [
+            "Version: 0.00",
+            "Second version: 1.01",
+            "Note: the system refuses this file: the version is less than 1.00",
+            "Note: the system refuses this file: the second version is more than 1.00",
+        ],
+        notes: 2,
+    ),
+    TemplateCase(
+        name: "a JavaScript file with a trailer for AppleScript",
+        bytes: TestData.withTrailer(Array("JsOsaDAS1.001.00".utf8) + scriptList, component: "ascr"),
+        shows: ["Magic: JsOsaDAS", "Note: the trailer of the file names the component ascr, not jscr: the system gives the file to that component"],
+        notes: 1,
     ),
 ]
+
+/** What the template says of a file that the system does not read as a compiled script. */
+private let asText = "the system reads such a file as source text, not as a compiled script"
+
+/** A property list with a source text, in the binary form. */
+private let scriptList = (try? TestData.propertyList(["script": "1"])) ?? []
 
 /**
  Files made by hand: what a compiler does not write, and what Hex
