@@ -23,6 +23,57 @@ import TestSupport
     #expect(try decompile(TestData.bytes("demo.scpt")).language == .appleScript)
 }
 
+/**
+ A JXA script with no magic `JsOsaDAS`, as the system also loads it: the
+ source text alone before the trailer.
+ */
+@Test func `the library gives the source of a JXA script with no magic`() throws {
+    let script = TestData.withTrailer(Array("1 + 1\n".utf8))
+    let result = try decompile(script)
+    #expect(result.source == "1 + 1\n")
+    #expect(result.language == .javaScript)
+    #expect(result.diagnostics.isEmpty)
+    #expect(try decompile(script, options: DecompileOptions(strict: true)).source == "1 + 1\n")
+    #expect {
+        try disassemble(script)
+    } throws: { error in
+        error.localizedDescription.hasPrefix("a JavaScript for Automation (JXA) script holds source text")
+    }
+}
+
+/**
+ A file that starts as a compiled AppleScript, with the trailer of a JXA
+ script: the system reads it as JavaScript. The library gives that text,
+ and it says so, because such a file was made to be read as another
+ script.
+ */
+@Test func `a file that starts as an AppleScript and is a JXA script is told`() throws {
+    let text = Array("FasdUAS =1; /*  ".utf8) + [4, 0, 0, 0, 0] + Array(" */ 1 + 1\n".utf8)
+    let script = TestData.withTrailer(text)
+    let result = try decompile(script)
+    #expect(result.language == .javaScript)
+    #expect(result.source == String(decoding: text, as: UTF8.self))
+    #expect(result.diagnostics.map(\.message) == [
+        "the file starts as a compiled AppleScript, but its trailer names the JavaScript component: the system reads the file as JavaScript source text",
+    ])
+    #expect {
+        try decompile(script, options: DecompileOptions(strict: true))
+    } throws: { error in
+        guard let strict = error as? StrictDecompilationError else {
+            return false
+        }
+        return strict.source == result.source && strict.diagnostics.count == 1
+    }
+
+    // A real compiled AppleScript with that trailer is not text: the system refuses it too.
+    let appleScript = try TestData.bytes("demo.scpt")
+    #expect {
+        try decompile(Array(appleScript.dropLast(12)) + Array("jscr".utf8) + appleScript.suffix(8))
+    } throws: { error in
+        error.localizedDescription == "the trailer names the JavaScript component, but the data is not a property list, and it is not text in UTF-8"
+    }
+}
+
 @Test func `the library does not disassemble a JXA script`() throws {
     #expect {
         try disassemble(TestData.bytes("jxa/hello.scpt"))

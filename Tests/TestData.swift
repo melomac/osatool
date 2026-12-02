@@ -65,11 +65,25 @@ package enum TestData {
        `nil`: what makes the size of the file even.
      */
     package static func javaScript(propertyList: [UInt8], padding: Int? = nil) -> [UInt8] {
-        let header = Array("JsOsaDAS1.001.00".utf8)
-        let padding = padding ?? (header.count + propertyList.count) % 2
+        self.withTrailer(Array("JsOsaDAS1.001.00".utf8) + propertyList, padding: padding)
+    }
+
+    /**
+     Ends data with the trailer of a compiled script:
+
+     ```
+     data  [00 …]  "jscr"  00 01  size  fa de de ad
+     ```
+
+     - `component`: the scripting component that the trailer names.
+     - `padding`: the number of zero bytes after the data. `nil`: what
+       makes the size of the file even.
+     */
+    package static func withTrailer(_ data: [UInt8], component: String = "jscr", padding: Int? = nil) -> [UInt8] {
+        let padding = padding ?? data.count % 2
         let size = padding + 12
-        return header + propertyList + [UInt8](repeating: 0, count: padding)
-            + Array("jscr".utf8) + [0, 1, UInt8(size >> 8), UInt8(size & 0xff), 0xfa, 0xde, 0xde, 0xad]
+        return data + [UInt8](repeating: 0, count: padding)
+            + Array(component.utf8) + [0, 1, UInt8(size >> 8), UInt8(size & 0xff), 0xfa, 0xde, 0xde, 0xad]
     }
 
     /** A property list in one of the forms Foundation writes: binary or XML. */

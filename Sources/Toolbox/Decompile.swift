@@ -219,7 +219,11 @@ public struct StrictDecompilationError: LocalizedError, CustomStringConvertible,
  A compiled JavaScript for Automation (JXA) script has no bytecode: it
  holds its source text, also when it is run-only. The result is that
  text as it is stored, and its `language` is `.javaScript`. The options
- other than `limits.maxInputBytes` have no use for such a script.
+ other than `strict` and `limits.maxInputBytes` have no use for such a
+ script. The trailer of a file says which language the system reads: a
+ file that starts as a compiled AppleScript, with a trailer for
+ JavaScript, is read as JavaScript text, and the result has a
+ diagnostic.
 
  The work is done on another thread with a large stack, and the call
  waits for it: it can be made from any thread.
@@ -250,7 +254,17 @@ let maximumEmbeddedScripts = 8
  */
 func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: Int = 0) throws -> DecompileResult {
     if isJavaScript(input) {
-        return try DecompileResult(source: javaScriptSource(input, limits: options.limits.parseLimits), language: .javaScript)
+        var result = try DecompileResult(source: javaScriptSource(input, limits: options.limits.parseLimits), language: .javaScript)
+        // The trailer decides which language the system reads. A file that starts as a compiled
+        // AppleScript was made to show one script to a reader of its first bytes, and to run another.
+        if javaScriptStartsAsAppleScript(input) {
+            let message = "the file starts as a compiled AppleScript, but its trailer names the JavaScript component: the system reads the file as JavaScript source text"
+            result.diagnostics.append(Diagnostic(stage: .parse, message: message))
+        }
+        if options.strict, !result.diagnostics.isEmpty {
+            throw StrictDecompilationError(source: result.source, diagnostics: result.diagnostics)
+        }
+        return result
     }
     let terms = try options.terminology?.registry ?? Registry.default()
     let passes = try options.passes.map { try $0.pass() }
