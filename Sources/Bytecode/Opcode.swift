@@ -157,11 +157,13 @@ package enum Opcode: Equatable, Sendable {
     // MARK: Blocks
 
     /**
-     The meaning of the word is not known. The interpreter of the
-     framework does not read it: it steps over it. It steps over the
-     words of `consider`, `of`, `beginTransaction` and `matchLiteral`
-     in the same way, so those are there for a reader of the code, like
-     this tool, and not for the run.
+     The compiler writes in the word the distance from the operand to
+     the `endTell` of the block, as it does for a branch
+     (`UASTell_Compile`). The interpreter of the framework does not
+     read it: it steps over it (`BCTell`). It steps over the words of
+     `consider`, `of`, `beginTransaction` and `matchLiteral` in the
+     same way, so those are there for a reader of the code, like this
+     tool, and not for the run.
      */
     case tell(word: Int)
     case endTell
