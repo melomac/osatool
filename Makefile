@@ -11,7 +11,7 @@ SWIFT_FILES = Sources Tests Fuzz Package.swift
 debug:
 	swift build
 
-# OSATOOL_SAMPLES and OSATOOL_APPLE_TOOLS are read from the environment (see README.md).
+# OSATOOL_SAMPLES and OSATOOL_APPLE_TOOLS are read from the environment (see INTERNALS.md).
 .PHONY: test
 test:
 	swift test
@@ -83,7 +83,7 @@ brew: xcode
 	&& ( HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_OFFLINE=1 brew bundle check --no-upgrade --file Brewfile || brew bundle --file Brewfile )
 
 # ----------------------------------------------------------------------------
-# Fuzzing (see README.md and Scripts/fuzz.sh)
+# Fuzzing (see INTERNALS.md and Scripts/fuzz.sh)
 # ----------------------------------------------------------------------------
 
 FUZZ_SECONDS ?= 900

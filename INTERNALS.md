@@ -1,0 +1,4854 @@
+# Inside a compiled AppleScript
+
+A compiled AppleScript file (`.scpt`) is a copy of the objects that the
+AppleScript runtime keeps in memory: the script, its properties, its
+handlers and their code.
+
+This document explains three things:
+
+* how such a file is built;
+* how the system runs it;
+* what a file that was changed by hand can hide from its reader.
+
+It is written for people who read scripts that they did not write:
+analysts, authors of tools, and curious readers. You do not need to know
+`osatool` to read it. For each subject, the document also says what
+`osatool` prints. The last section describes the tool itself: its
+sources, its tests and its terminology files.
+
+```
+ source text ──▶ compiler  ──▶ .scpt file ──▶ loader  ──▶ objects ──▶ runtime
+                 osacompile    "FasdUAS"      checks      in          runs the
+                 Script Editor                the form    memory      code
+```
+
+The main idea is short. **The compiler is strict, and the system is
+not.**
+
+* The compiler writes code of one shape only.
+* The loader and the runtime check very little of what they receive. So
+  a file can be changed after it was compiled, and it still runs.
+* A tool that reads such a file as if a compiler wrote it prints one
+  script. The system runs another one.
+
+Contents:
+
+* [Words used here](#words-used-here)
+* [Where the facts come from](#where-the-facts-come-from)
+* [1. File format](#1-file-format)
+* [2. Script structure](#2-script-structure)
+* [3. Bytecode](#3-bytecode)
+* [4. What the compiler always writes](#4-what-the-compiler-always-writes)
+* [5. What a file changed by hand can do](#5-what-a-file-changed-by-hand-can-do)
+* [6. Codes and words](#6-codes-and-words)
+* [7. From the code back to the source](#7-from-the-code-back-to-the-source)
+* [8. Reading a script that you do not trust](#8-reading-a-script-that-you-do-not-trust)
+* [9. Checking a fact yourself](#9-checking-a-fact-yourself)
+* [10. Inside the tool](#10-inside-the-tool)
+
+## Words used here
+
+| Word                   | Meaning                                                             |
+|------------------------|---------------------------------------------------------------------|
+| the compiler           | the program that compiles source text: `osacompile`, Script Editor  |
+| the system             | AppleScript.framework: it loads the file and runs its code          |
+| the loader             | the part of the system that reads the file into objects             |
+| the runtime            | the part of the system that runs the code                           |
+| the tool               | `osatool`                                                           |
+| a file changed by hand | a compiled file whose bytes were edited after the compiler wrote it |
+| a handler              | `on name(…) … end name` in the source                               |
+| a function             | what a handler is in the file: names, literals and bytecode         |
+| a literal              | a value stored in a function: the code uses it by its number        |
+| an instruction         | one operation of the bytecode: one byte, then its operands          |
+| a block, in the file   | an object that holds references or bytes (section 1.5)              |
+| a block, in the code   | the statements of an `if`, a `repeat`, a `try`, a `tell`, …         |
+| nested                 | a nested X is an X inside another X                                 |
+| enclosing              | the enclosing X of a thing is the X that contains it                |
+| a diagnostic           | a message of the tool about a problem, on standard error            |
+| a finding              | a diagnostic about code that a compiler does not write              |
+
+## Where the facts come from
+
+Each fact in this document comes from one of three sources. Most facts
+also have a test in this project.
+
+1. **Read in the system:** A name in parentheses, such as (`BCJump`), is
+   the function of AppleScript.framework where the behaviour was read.
+2. **Tested with the compiler:** A small script is compiled with
+   `osacompile`. Then the compiled file is compared with the compiled
+   file of another small script.
+   [Section 9](#9-checking-a-fact-yourself) explains how to do it.
+3. **Seen in files:** These files are the compiled scripts of macOS and
+   of its applications, and the test files of this project.
+
+The files are current files: they have version `1.10` of the format. The
+system was read on a recent macOS. An older system can behave
+differently.
+
+### How the framework was read
+
+AppleScript.framework holds the compiler, the loader and the runtime. On
+a current macOS, its code is not a file on the disk. The folder of the
+framework holds only resources:
+
+```
+ /System/Library/PrivateFrameworks/AppleScript.framework/
+   AppleScript ──▶ Versions/Current/AppleScript     a link to a file that is not there
+   Versions/A/Resources
+   Versions/A/_CodeSignature
+```
+
+The code of all the libraries of the system is in one set of files, the
+dyld shared cache. On a Mac with Apple silicon:
+
+```
+ /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/
+   dyld_shared_cache_arm64e
+   dyld_shared_cache_arm64e.01
+   dyld_shared_cache_arm64e.02
+   …
+```
+
+[IDA Pro][] opens this cache and loads one library from it. We loaded
+AppleScript.framework in this way, and we read its code there. The code
+that reads a JXA script is in another library of the same cache,
+JavaScriptOSA.framework.
+
+The framework keeps the names of its functions, with the types of
+their parameters: `FasLoadValueBlock(TFasLoadTable *, short, unsigned
+short)`. A name says what a function is for, so a question about the
+format leads to one function:
+
+| Names          | What they are                              | Examples in this document                                                        |
+|----------------|--------------------------------------------|----------------------------------------------------------------------------------|
+| `FasLoad…`     | the loader: it reads the objects of a file | `FasLoadUserIdentifier`, `FasLoad_SanitizeLoadedObject`                          |
+| `BC…`          | the runtime: it runs the instructions      | `BCJump`, `BCMakeList`, `BCOf`, `BCHandleError`, `BCUndefined`                   |
+| `UAS…_Compile` | the compiler: one kind of statement each   | `UASConditional_Compile`, `UASRepeatWithTest_Compile`, `UASErrorHandler_Compile` |
+| `UAS…`         | other functions of the system              | `UASExecute1`, which runs the code, and `UASInternUserIdentifier`                |
+| `T…`           | the types of the system                    | `TGCStack`, `TInferiorRefList`, `TUASFrameType`                                  |
+
+We did not read the framework alone. [ida-mcp][] is the MCP server of
+IDA: it lets an AI agent work in an IDA database at the same time as the
+person in front of IDA. In this project, the agent was Claude Mythos.
+For each question, the agent asked IDA for the decompiled code of a
+function, followed the calls to this function and from it, and read the
+tables that the function uses.
+
+### From a question to a test
+
+The framework alone does not give a fact, and a test script alone does
+not give one either. Each fact of this document comes from both, in a
+loop:
+
+```
+ a question ──▶ small scripts ──▶ osacompile ──▶ compiled files, compared
+     ▲                                                     │
+     │                                                     ▼
+ a better tool,   ◀──   a fact   ◀──   the function of the framework that
+ a probe, a test                       loads, runs or writes that part
+```
+
+1. **A question:** The loop starts with something that the tool cannot
+   explain: a byte that it cannot name, an instruction whose operand it
+   does not know, or a script whose printed source does not compile back
+   to the same data.
+2. **Small scripts:** We write the smallest script that has this thing,
+   and a second script that differs by one line. `osacompile` compiles
+   both. The difference between the two files is what the compiler
+   writes for that line ([section 9](#9-checking-a-fact-yourself)). The
+   listing of `osatool disassemble` shows the code of each file. The
+   template for Hex Fiend, `Templates/AppleScript Compiled.tcl`, shows
+   its objects.
+3. **The framework:** We open the function that handles this part: the
+   function that loads the object, that runs the instruction, or that
+   compiles the statement. The function says what the bytes mean. It
+   also says what the system checks, and what it never reads.
+4. **A fact:** We write the fact in the sources of the tool, with the
+   name of the function, and in this document.
+5. **A test:** The small scripts become probes. Then Apple's own tools
+   check what the tool prints for them ([7.1](#71-two-checks)).
+
+Both sides are needed, because each one answers a different question:
+
+* **The compiler shows what is usual:** It writes each statement in one
+  form only. So the compiled files say which form a reader can expect
+  ([section 4](#4-what-the-compiler-always-writes)). But a compiler
+  never writes a jump that ends no block, or a table in a sixth slot.
+* **The framework shows what is possible:** Only the code of the loader
+  and of the runtime says what the system does with a file that no
+  compiler writes
+  ([section 5](#5-what-a-file-changed-by-hand-can-do)).
+
+Each step of this loop changed the disassembler or the decompiler:
+
+| What was read, or tested                                             | What the tool gained                                                                       | Section                                                         |
+|----------------------------------------------------------------------|--------------------------------------------------------------------------------------------|-----------------------------------------------------------------|
+| the operation of each byte of code (`BCGetOperation`, `BCUndefined`) | the table of instructions, the bytes that do nothing, the bytes that stop the run          | [3.4](#34-instruction-set)                                      |
+| how the system runs the code (`UASExecute1`)                         | a listing that marks the code that is never reached, and an instruction inside another one | [5.1](#51-code-that-does-not-run-in-the-order-it-is-read)       |
+| the stack and the frames (`TGCStack`, `TUASFrameType`)               | a report for each statement that can run with other values than those printed              | [5.2](#52-code-that-does-not-run-with-the-values-that-are-read) |
+| the functions of the compiler, and many small scripts                | the shape of compiled code, which the tool uses to rebuild the blocks                      | [4.1](#41-blocks)                                               |
+| what the loader checks and empties (`FasLoad_SanitizeLoadedObject`)  | a tool that reads a file as the system loads it                                            | [5.4](#54-handlers-and-script-objects)                          |
+| the small scripts, compiled again from the printed source            | a source that compiles back to the same data                                               | [7.1](#71-two-checks)                                           |
+
+## 1. File format
+
+### 1.1 File types
+
+| File                      | What it holds                                                         |
+|---------------------------|-----------------------------------------------------------------------|
+| `.scpt`                   | one compiled script                                                   |
+| `.scpt`, run-only         | the same, saved with `osacompile -x`: Apple's tools refuse to open it |
+| `.scptd`, `.app` (applet) | a bundle with the script in `Contents/Resources/Scripts/main.scpt`    |
+| `.scpt`, JavaScript (JXA) | no bytecode: the source text itself, in a property list               |
+
+A run-only script holds the same code and the same values as an editable
+script. For every test script of this project, the tool prints the same
+source for both, except for the comments: an editable script also keeps
+its source ([2.6](#26-the-stored-source)).
+
+A JXA script has no run-only form. For such a script, `osacompile -x`
+writes the same bytes as `osacompile`. So a run-only JXA script still
+holds its source text.
+
+`decompile` and `disassemble` read each of these files:
+
+* When the path is a folder, the tool treats it as a bundle, and reads
+  the file `Contents/Resources/Scripts/main.scpt` inside it.
+* When the file name is `-`, the tool reads standard input.
+* For a JXA script, `decompile` prints the source text, and the options
+  have no effect on this text. `disassemble` stops with an error
+  message, because there is no bytecode to list.
+
+The source or the listing goes to standard output. The diagnostics go to
+standard error.
+
+### 1.2 Start and end
+
+```
+ [#!… line]      optional: a file can start with a line for the shell
+ "Fasd"          magic
+ "UAS "          magic
+ "1.10"          version
+ "1.10"          second version, when the first one is "1.10" or more
+ object          the root object, with every object it holds
+ "ascr"          the scripting component that reads the file
+ 00 01           version of the trailer
+ 00 0c           size of the trailer, or 00 0d with one byte of padding
+ fa de de ad     magic of the trailer
+```
+
+A version is four characters. The system compares the four bytes as one
+signed 32-bit number. The first version must be greater than `0.97`. The
+second version must be at most `1.10`. Each limit is checked on one
+version only. So the system accepts a second version that is `0.97` or
+less: for example, `1.10` then `0.50`. A first version whose first byte
+is `0x80` or more is a negative number, and the system refuses it.
+
+**The trailer makes the file a compiled script:** The system looks at
+the end of a file, not at its start, to know what the file is. A file
+is a compiled script when it ends with a trailer: the magic
+`fa de de ad`, the version `00 01` and the name of a component. The
+system then gives the file to that component. For `ascr`, the component
+is AppleScript, which refuses data with another name (`ASLoad`). A file
+with no such trailer is plain text for the system: the source of a
+script ([5.9](#59-a-file-in-two-languages)).
+
+| At the end of a compiled AppleScript                      | What `osadecompile` does                         |
+|-----------------------------------------------------------|--------------------------------------------------|
+| the trailer, with any size in it: `00 00`, `00 0d`        | it prints the script                             |
+| other bytes between the root object and the trailer       | it prints the script                             |
+| two trailers                                              | it prints the script                             |
+| no trailer                                                | error -1753: the file is read as text            |
+| a trailer with another magic, or with the version `00 02` | error -1753                                      |
+| bytes after the trailer                                   | error -1753                                      |
+| one more byte before the trailer: a file of odd size      | error -1753                                      |
+| a trailer that names `xxxx`                               | `Can't connect to scripting system with that ID` |
+
+So the loader of AppleScript reads the root object, and it does not
+read what follows it. It does not use the size that the trailer gives.
+The file must have an even size, as for a JXA script.
+
+A JavaScript for Automation (JXA) file has no bytecode. It holds its
+source text in a property list:
+
+```
+ [#!… line]      optional
+ "JsOsaDAS"      magic
+ "1.001.00"      version
+ property list   the source text is under the key `script`
+ [00 …]          padding: the size of the file is even
+ "jscr"          the scripting component that reads the file
+ 00 01           version of the trailer
+ 00 0d           size of the trailer, with the padding
+ fa de de ad     magic of the trailer
+```
+
+The size of the trailer says where the property list ends. The tool
+reads the text under the key `script`, and it does not read the other
+keys. `osadecompile` also reads a file whose property list has other
+keys.
+
+A compiler writes this property list in the binary format. The system
+reads it with Foundation, which also accepts the XML format and the old
+text format. So the tool reads the list with Foundation too. A reader
+that accepts only the binary format would refuse some files that the
+system runs.
+
+Foundation protects itself against a hostile property list:
+
+* it refuses arrays or dictionaries that are nested more than 512 deep
+  (since 2021, so on every macOS that the package supports);
+* it refuses a list that contains itself;
+* it creates only one object for an object that the list uses many
+  times.
+
+The test `a hostile property list in a JXA script` gives such lists to
+the tool. When Foundation refuses a list, the tool does not print the
+message of Foundation, because this message quotes the file.
+
+The system checks three things when it loads such a file
+(`-[JSStorage loadScriptData:modeFlags:resultingScriptID:]`, in
+JavaScriptOSA.framework):
+
+* **The component:** The trailer must name the component `jscr`. The
+  system removes the trailer, and it reads what is before it. The
+  trailer alone decides which component reads a file: the first bytes
+  of the file do not
+  ([5.9](#59-a-file-in-two-languages)).
+* **The versions:** After the magic `JsOsaDAS`, each version is four
+  bytes. The system reads the four bytes as one number, whose last byte
+  is the most significant. The first version must be `1.00` or more:
+  with `0.00`, the system stops with error -1758. The second version
+  must be `1.00` or less: with `2.00` or with `1.01`, the system stops
+  with error -1759. In this order, `0.99` is more than `1.00`. So the
+  system accepts `0.99` as the first version, and it refuses `0.99` as
+  the second version.
+* **No magic:** The data does not need the magic `JsOsaDAS`. The system
+  reads data that starts with `bplist00` as the property list. It reads
+  any other data as the source text itself, in UTF-8. Data of 16 bytes
+  or less is never read as a file with the magic.
+
+The system also needs a file of even size. More exactly, the part of
+the file after the `#!` line must have an even size: with an odd size,
+`osadecompile` stops with error -1753.
+
+The tool reads a file whose trailer names `jscr` in the same three
+forms: with the magic, as a property list alone, and as a source text
+alone. It reads more files than the system in three ways:
+
+* It does not check the versions, or the version of the trailer. So it
+  prints the source of a file that the system refuses for its versions.
+* It accepts a file whose size is odd.
+* It also reads a file that starts with the magic `JsOsaDAS` when the
+  trailer names another component.
+
+These rules were read in the framework. Then they were checked with
+`osadecompile`, on files that were made by hand. Among the limits of
+[10.5](#105-limits), only the size of the file (64 MiB) applies to a
+JXA file.
+
+### 1.3 Objects
+
+After the versions, the file is one tree of objects. Each object starts
+with a header of five bytes:
+
+```
+ ┌────────┬─────────────┬─────────────┬──────────────────┐
+ │  kind  │  reference  │    size     │  body …          │
+ │ 1 byte │   2 bytes   │   2 bytes   │                  │
+ └────────┴─────────────┴─────────────┴──────────────────┘
+```
+
+* **kind:** what the object is.
+* **reference:** the number that other objects use to point to this
+  object. It is a signed 16-bit number.
+* **size:** a size, a count, or the value itself for a small object.
+
+Numbers are stored with the most significant byte first (big-endian).
+
+|  Kind | Object           | Body                                                              |
+|------:|------------------|-------------------------------------------------------------------|
+|     1 | nil              | none                                                              |
+|     2 | list             | a chain of cells: see below                                       |
+|     3 | short integer    | none: the value is in the header, as a signed 16-bit number       |
+| 4, 14 | value block      | one byte for the class, then references                           |
+|     6 | record           | a chain of bindings: see below                                    |
+|     7 | long integer     | 4 bytes                                                           |
+|     8 | real             | 8 bytes                                                           |
+|     9 | boolean          | none: the low byte of the header says true or false               |
+|    10 | code identifier  | four-character codes: a class, a property, an event               |
+|    11 | user identifier  | a name of the script: a key and the name as it was typed          |
+|    12 | styled text      | the text in MacRoman bytes, then a style table: see below         |
+|    13 | statement        | a piece of the stored source: a kind, a start, an end, references |
+|    15 | data block       | one byte for the class, then bytes                                |
+|    16 | pointer block    | references, with no class                                         |
+|    17 | byte string      | bytes: a name, a text in UTF-16, an old text, or bytecode         |
+|    18 | long data block  | a data block with a size of 4 bytes                               |
+|    19 | long byte string | a byte string with a size of 4 bytes                              |
+
+What the **size** of the header holds depends on the kind:
+
+| Kind   | Size                                                              |
+|--------|-------------------------------------------------------------------|
+| 1      | 0                                                                 |
+| 2      | 0 for the empty list, 2 for a cell                                |
+| 3, 9   | the value                                                         |
+| 4, 14  | the number of references: the byte of the class is not counted    |
+| 6      | 0 for the empty record, 3 for a binding                           |
+| 7      | 4: a signed 32-bit number follows                                 |
+| 8      | 8: a 64-bit floating-point number follows                         |
+| 10, 11 | the number of bytes after the first byte of the body              |
+| 12     | the number of bytes of the body                                   |
+| 13     | the number of references: the 7 bytes before them are not counted |
+| 15     | the number of bytes after the byte of the class                   |
+| 16     | the number of references                                          |
+| 17     | the number of bytes                                               |
+| 18, 19 | not read by the tool: the size is 4 bytes in the body             |
+
+The tool refuses another size for the kinds 1, 2, 6, 7 and 8. The body
+of a statement and the body of a long block start as follows:
+
+```
+ statement          tag     type     start    end      references …
+                    1 byte  2 bytes  2 bytes  2 bytes  2 bytes each
+ long data block    class   size     bytes …
+                    1 byte  4 bytes
+ long byte string   size     bytes …
+                    4 bytes
+```
+
+A **styled text** (kind 12) is not the form of a text in a current
+script. A current compiler stores a text as a value block of class 177,
+with the text in UTF-16 ([1.5](#15-lists-records-and-blocks)). Kind 12
+has two uses:
+
+* Old versions of Script Editor stored a text in this form, with its
+  styles. The style table is a count, then 20 bytes for each style.
+* A current compiler stores the bytes of a comment in this form
+  ([2.6](#26-the-stored-source)). The style table is then empty: a count
+  of 0. A character that MacRoman does not have is stored as `?`.
+
+The body of a styled text has two parts, each one after its length:
+
+```
+ length    text in MacRoman    length    count     styles
+ 2 bytes                       2 bytes   2 bytes   20 bytes each
+```
+
+The second length is the size of the style table, with its count. The
+count is big-endian. The system also accepts a count whose two bytes
+are in the other order, when only that order gives the size of the
+table.
+
+### 1.4 References
+
+An object is written once. When the same object is used again, the file
+holds only its reference. In this way, several objects can share one
+value, and a script object can point back to its enclosing script.
+
+```
+ root script (reference 0) ──▶ table ──▶ script object "helper"
+        ▲                                        │
+        └──────────────── reference 0 ───────────┘
+```
+
+A script object points back in two places: slot 3 of its wrapper holds
+its parent, and slot 0 of its table holds the table of its enclosing
+script ([2.1](#21-tables)).
+
+* The root object has reference 0.
+* The loader remembers the objects that it has loaded, each one under
+  its reference. It remembers a container **before** it loads the
+  children of that container. So a child can point back to its
+  container, and the graph of objects can have loops.
+* The loader does not remember every kind of object.
+  * It remembers a list cell, a record binding, a block, a real, a text,
+    a statement and a byte string.
+  * It does not remember nil, an integer, a boolean, an identifier, the
+    empty list or the empty record. A reference to one of these objects
+    finds nothing, and the loader then reads the next object of the file
+    in its place. So `osadecompile` refuses a file where two items of a
+    list have the reference of one short integer.
+* When an object does not have the reference that the loader expects,
+  the loader does not stop. It uses nil in place of the missing object,
+  and it keeps the header for the next object that it reads. It stops at
+  the sixth such mismatch.
+
+A reference can be negative. In the compiled scripts of this project,
+slot 1 of the root holds the reference -1, and the object that follows
+is nil with that reference: `01 ff ff 00 00`. The tool remembers no
+object under a negative reference: such a reference always reads the
+next object of the file.
+
+### 1.5 Lists, records and blocks
+
+```
+ list      cell [head][tail] ──▶ cell [head][tail] ──▶ …
+ record    binding [key][value][next] ──▶ binding [key][value][next] ──▶ …
+ block     [reference][reference][reference] …
+```
+
+Each cell and each binding is one object of the file. A tail that is not
+a list is an object inside the last cell. In the same way, a next part
+that is not a record is an object inside the last binding.
+
+The first byte of a **value block** is its class. The references that
+follow are its slots, numbered from 1: slot 0 holds no reference. These
+classes matter here:
+
+|  Class | What it is                                               | Slots that the system reads |
+|-------:|----------------------------------------------------------|-----------------------------|
+|      0 | the block of items of a list of class 4                  |                             |
+|      4 | a list given as a count and a block of items             | count, items                |
+|     15 | a script, or a script object                             | 0 to 4                      |
+| 16, 17 | a function                                               | 0 to 7                      |
+|     19 | `it`                                                     |                             |
+|     20 | `a reference to …`: slot 1 holds a stored reference      |                             |
+|     25 | the line `use application id "…"`, as a stored reference |                             |
+|    123 | a parameter with a type or a default value               | 0 to 3                      |
+|    177 | a text: slot 1 holds a byte string, the text in UTF-16   |                             |
+
+Six other classes are **stored references:** a reference that the file
+holds as a value, not as code. Slot 1 holds the container. The next
+slots hold what the reference asks of the container.
+
+| Class | Source                | Also stores                                           |
+|------:|-----------------------|-------------------------------------------------------|
+|    21 | `name of x`           |                                                       |
+|    22 | `every item of x`     | the line `use scripting additions`                    |
+|    23 | `some item of x`      |                                                       |
+|    24 | `item 3 of x`         | a script library, a framework, or a class by its name |
+|    27 | `items 1 thru 2 of x` |                                                       |
+|    32 | `middle item of x`    |                                                       |
+
+The class of a stored reference is the byte of the `MakeObjectAlias`
+instruction of the same form, minus 23 ([3.4](#34-instruction-set)).
+The reference has one slot for each value that the instruction takes
+(`_UASScriptSize`):
+
+| Class | Form     | Slots                                                    |
+|-------|----------|----------------------------------------------------------|
+| 21    | property | 1: the container, 2: the property                        |
+| 22    | every    | 1: the container, 2: the class                           |
+| 23    | some     | 1: the container, 2: the class                           |
+| 24    | index    | 1: the container, 2: the class, 3: the index or the name |
+| 25    | key      | 2: the class, 3: the text, 4: the key form               |
+| 27    | range    | 1: the container, 2: the class, 3 and 4: the two ends    |
+| 32    | middle   | 1: the container, 2: the class                           |
+
+Class 25 is the stored reference of the key form. It stores the line
+`use application id "…"` ([2.1](#21-tables)).
+
+The compiler writes a stored reference, in place of code, in these
+cases:
+
+| Source                                                       | Stored as                                                  |
+|--------------------------------------------------------------|------------------------------------------------------------|
+| `property r : a reference to q`                              | the value of the entry: class 20 around the reference      |
+| `class of "x"`, `class of 5`, `class of current application` | a literal of the function: class 21, with `pcls` in slot 2 |
+| `property parent : class "NSObject"`                         | class 20 around class 24, in slot 3 of the wrapper         |
+| a `use` line                                                 | class 20 around class 22, 24 or 25: see [2.1](#21-tables)  |
+
+Slot 1 holds the container. It is not always a plain value:
+
+| Source                       | Slot 1                                                      |
+|------------------------------|-------------------------------------------------------------|
+| `a reference to p`           | the wrapper of the script that has the property `p`         |
+| `a reference to p of inner`  | the wrapper of the script object `inner`                    |
+| `a reference to item 1 of p` | the value of the property `p`: the same object, not a copy  |
+| `class of "x"`               | the text `x`                                                |
+| `class "NSObject"`           | `current application`; slot 2 is `pcls`, slot 3 is the name |
+
+In slot 2, a property with a name of the script is a user identifier:
+`alpha of x`.
+
+The tool prints a wrapper by the name of its script object. For the
+script that holds the reference, it prints no container:
+`a reference to p`. It prints the value of a property by the name of
+that property: `a reference to item 1 of p`.
+
+The first byte of a **data block** is also its class. Bytes follow it,
+not references:
+
+| Class | Bytes                                                              |
+|------:|--------------------------------------------------------------------|
+|     0 | a byte string                                                      |
+|     2 | a special value of the runtime: 0 nil, `0x79` false, `0x7a` true   |
+|     6 | an integer, up to 64 bits                                          |
+|     8 | an Apple event descriptor: see below                               |
+|    11 | a constant: a code of four characters, or of eight (class, member) |
+|    13 | raw data: `«data …»` in the source                                 |
+|   177 | a Unicode text                                                     |
+
+The first four bytes of raw data (class 13) are its type, and the other
+bytes are its content: the bytes of `«data scpt…»` start with `scpt`.
+When the first four bytes are not printable ASCII characters, the tool
+prints the type `****` and all the bytes as content.
+
+An application, an alias or a date is stored as a descriptor (class 8):
+
+```
+ offset   0    82 bytes
+         82    4 bytes     the creator code of the application, or zero
+         86    4 bytes
+         90    4 bytes     the type: 'alis', 'ldt ', …
+         94    …           the content
+```
+
+The system finds an application with its name and with this creator
+code (`UASPushApplicationFromNameAndSignature`): see
+[5.5](#55-targets).
+
+The content of a date (`'ldt '`) is 8 bytes: a signed 64-bit number,
+with the most significant byte first. It is the number of seconds since
+1 January 1904, 00:00.
+
+The system uses two calendars. A day before 15 October 1582 is a date
+of the Julian calendar, and a later day is a date of the Gregorian
+calendar. So these two numbers are one day apart:
+
+```
+ -10136534400     Thursday, 4 October 1582, 00:00
+ -10136448000     Friday, 15 October 1582, 00:00
+```
+
+The tool also reads raw data of type `ldt ` with 8 bytes of content as
+a date.
+
+### 1.6 Identifiers
+
+A name that the script defines (a variable, a handler, a property) is a
+**user identifier**. The file stores it in two forms:
+
+```
+ marker 48 | length | key "totalcount" | length | value "totalCount"
+```
+
+The marker is one byte. Each length is 2 bytes, and the tool refuses a
+length of 256 or more. The two names are UTF-8 text.
+
+The key is the name in lower case. The value is the name as the author
+typed it. When the value is empty, the key is the name. The system
+makes the key with `tolower` on each byte of the name, so only the
+ASCII letters change. A name in another alphabet is its own key.
+
+**The system identifies the name by its key** (`FasLoadUserIdentifier`
+gives both forms to `UASInternUserIdentifier`). Two identifiers with the
+same key are the same variable, or the same handler, even when their
+values differ.
+
+A word of a dictionary is a **code identifier:** `'pnam'` for `name`.
+The name of a command is an event. The body of a code identifier starts
+with one byte, which gives its form:
+
+| Form   | After this byte                      | Size |
+|--------|--------------------------------------|------|
+| 10, 47 | one code                             | 4    |
+| 11     | two codes: a class, then a member    | 8    |
+| 46     | an event: six fields of 4 bytes each | 24   |
+
+The first two fields of an event are the event class and the event
+identifier. The file stores the six fields in the order 1, 2, 3, 4, 6,
+5.
+
+The four other fields describe the command as its dictionary does. When
+the source names the command by its code, the compiler has no
+dictionary, and it writes the same four values every time:
+
+```
+ in the source                       field 3   field 4      field 5   field 6
+ «event emalcpma»                    '****'    0            '****'    0x9000
+ perform mail action with messages   'null'    0xffff8000   '****'    0
+```
+
+A code is four bytes in the MacRoman encoding. A byte from `0x80` to
+`0xff` is a MacRoman letter: the bytes `63 61 66 8e` are the code
+`café`. In a raw form, the tool prints such a byte as its letter:
+`«class café»`. When a code holds a control byte, the tool prints the
+whole code in hexadecimal, after `0x`: the bytes `61 00 62 63` are
+printed as `0x61006263`.
+
+### 1.7 What the loader checks
+
+| The loader checks                                      | The loader does not check                             |
+|--------------------------------------------------------|-------------------------------------------------------|
+| the magic and the versions                             | that a block has the size that its class needs        |
+| that a size does not go past the end of the file       | that the two forms of an identifier are the same name |
+| the kind of each object                                | that a function holds code that a compiler wrote      |
+| the reference of each object, up to the sixth mismatch | that a jump leads to the start of an instruction      |
+
+The loader makes the object of a value block with the size of its class
+at least (`FasLoadValueBlock`, `_UASScriptSize`). The system then reads
+only the slots of that class. So a slot that the file does not store is
+empty, and a slot that the class does not have is never read
+([5.4](#54-handlers-and-script-objects)).
+
+[Section 5](#5-what-a-file-changed-by-hand-can-do) lists what a file can
+do because these checks are missing.
+
+## 2. Script structure
+
+### 2.1 Tables
+
+The root object is a value block of class 15: the wrapper of the script.
+The last slot of the wrapper holds the table of the script. A script
+object has a wrapper and a table of the same form.
+
+```
+ wrapper (class 15)
+ ├─ [1]  the name of the script object (nothing for the root)
+ ├─ [2]  the stored source: nothing in a run-only script
+ ├─ [3]  the parent: the value of `property parent`, or the default
+ └─ [4]  the table
+         ├─ [0]  the table of the enclosing script, or nothing
+         ├─ [1]  the names: the name of entry 2, of entry 3, …
+         ├─ [2]  an entry: the value of a property, a function, a script object
+         ├─ [3]  an entry
+         └─ …
+```
+
+The name of entry `n` is at position `n - 2` in the names. The entries
+of a table are the properties, the handlers and the script objects that
+the source has at that level, and a few values of the runtime.
+
+Slot 0 of the table of a script object links it to the table of the
+enclosing script. The compiler writes this link only when a name of the
+enclosing script is used somewhere: a property, a script object, or a
+name that a `global` line declares there. In every other case, and for
+the root, slot 0 holds nothing.
+[4.6](#46-function-class-and-the-global-line) says what the link shows
+about the source.
+
+The statements at the top level of a script are a function like the
+others: the run handler. The compiler puts these statements after
+everything else, so this function is the last entry of the table. A run
+handler that the source writes as `on run … end run` is an entry at the
+place where the source has it. So the run handler is not always the
+last entry.
+
+Without `property parent`, slot 3 holds the default parent:
+
+* For the root, it is a marker: a value block of class 15 with size 0,
+  so with no slot.
+* For a script object, at any depth, it is the wrapper of the root. The
+  file stores the reference 0 there. It is not the wrapper of the
+  enclosing script.
+
+Two entries can hold one handler, or one script object. The compiler
+writes this for a property whose value is a handler:
+
+```
+ on helper() … end helper     entry "helper" ──▶ the function "helper"
+ property h : helper          entry "h" ──────▶ the same function
+```
+
+The function keeps its own name in its slot 1, so the entry `h` holds a
+function with another name. The tool prints the handler once, at the
+entry that has its name, and it prints `h` as a property.
+
+The compiler computes the value of a property when it compiles the
+script. The entry holds the result, and the file does not keep the
+expression:
+
+| In the source          | In the file, and what the tool prints |
+|------------------------|---------------------------------------|
+| `property a : 2`       | `property a : 2`                      |
+| `property b : a * 2`   | `property b : 4`                      |
+| `property c : {a, b}`  | `property c : {2, 4}`                 |
+| `property d : "x" & a` | `property d : "x2"`                   |
+| `property e : a > 1`   | `property e : true`                   |
+
+A reference stays a reference: `property r : a reference to q` holds a
+stored reference ([1.5](#15-lists-records-and-blocks)). A script object
+that is defined in a handler is different: code gives a value to each
+of its properties when the handler runs
+([2.5](#25-two-kinds-of-script-objects)).
+
+The parent is a property too, so it is not always a small value. With
+`property parent : load script …`, the compiler runs the command when
+it compiles the script, and it stores the whole library in slot 3: its
+properties, its handlers and their code. No entry of the table holds
+them. So a tool that reads only the entries does not show that code.
+`osatool` prints the library as a script object named `scriptObject`.
+
+The line `property parent : x` also makes an entry of the table. The
+name of this entry is the code `pare`, and the entry holds nothing: the
+value is in slot 3 of the wrapper. The codes `pare` and `pimr` are
+never names of properties.
+
+All the `use` lines are stored in one entry, whose name is the code
+`pimr`. This entry holds a list (class 4). Each item of the list is a
+record with one binding:
+
+| `use` line                              | Key    | Value                                                                    |
+|-----------------------------------------|--------|--------------------------------------------------------------------------|
+| `use AppleScript version "2.4"`         | `vers` | the text of the version                                                  |
+| `use scripting additions`               | `cobj` | class 20 around class 22: the script, `osax`                             |
+| `use framework "Foundation"`            | `cobj` | class 20 around class 24: the script, `frmk`, the name                   |
+| `use tools : script "Tools"`            | `cobj` | class 20 around class 24: the script, `scpt`, the name                   |
+| `use application "Finder"`              | `cobj` | a descriptor: the alias of the application                               |
+| `use application id "com.apple.finder"` | `cobj` | class 20 around class 25: the script, `capp`, the identifier, `kfrmID  ` |
+
+In these values, "the script" is slot 1: the wrapper of the script
+itself. The other values are the next slots, in this order.
+
+A `use` line that gives a name to what it uses is also an entry of the
+table, under that name. For `use tools : script "Tools"`, the value of
+this entry is a second block of class 20, of the same form. The tool
+prints this line from the entry, and the other lines from the list.
+
+### 2.2 A function
+
+A handler is stored as a function: a value block of class 16 or 17, with
+eight slots.
+
+| Slot | Holds                                                             |
+|------|-------------------------------------------------------------------|
+| 1    | the name: an identifier, or an event for a handler of a command   |
+| 2    | the stored source of its statements: nothing in a run-only script |
+| 3    | the direct parameter, or the positional parameters: one pattern   |
+| 4    | the labeled parameters: a record of patterns                      |
+| 5    | the variables: one name for each, in the order of their numbers   |
+| 6    | the literals: every value that the code uses by its number        |
+| 7    | the code: a byte string                                           |
+
+**The name:** Slot 1 says which kind of handler the function is:
+
+| Slot 1                  | The function is                                              |
+|-------------------------|--------------------------------------------------------------|
+| a user identifier       | a handler with a name of the script: `on f()`                |
+| the event `aevt`/`oapp` | the run handler                                              |
+| the event of a command  | a handler of that command: `on open x` has `aevt`/`odoc`     |
+| the event `ascr`/`init` | an init function: see [2.5](#25-two-kinds-of-script-objects) |
+
+A listing shows an event with its six codes:
+`event("aevt","oapp","null",…)`. The tool prints a handler of a command
+with the word of that command: `on open x`. When no dictionary has the
+event, the tool prints the raw form: `on «event zzzzyyyy» x`.
+
+A handler that the source writes with colons has a name with one `_`
+for each parameter. The handler `on tableView:tv row:r` has the name
+`tableView_row_`
+([7.3](#73-what-is-known-to-differ-from-apples-tools)).
+
+The class says one thing about the source: whether a function nested in
+this function uses its names. See
+[4.6](#46-function-class-and-the-global-line).
+
+A **literal** can be any value: a text, a number, a code, the name of a
+global, an application, and also another function. A script object that
+is defined inside a handler is stored in this last way: see
+[2.5](#25-two-kinds-of-script-objects).
+
+### 2.3 Parameters
+
+The parameters are stored as a pattern. The system reads this pattern
+when the handler is called (`TUASEnvironment::BindHeapArguments`):
+
+| Stored as                     | Meaning                                    | Source                               |
+|-------------------------------|--------------------------------------------|--------------------------------------|
+| an identifier                 | a name                                     | `x`                                  |
+| a block of class 4, or a list | a list of patterns                         | `{a, b}`                             |
+| a record                      | a record of patterns                       | `{x:a, y:b}`                         |
+| a block of class 123          | a pattern, its type, its default value     | `x as integer`, `given name:n : "?"` |
+| any other value               | a value that the argument must be equal to | `1`                                  |
+
+**Which slot holds what:** Slot 3 of the function holds one pattern.
+Slot 4 holds a record with one binding for each labeled parameter: the
+key is the label, and the value is the pattern of that parameter. A
+slot with no parameter holds nil or the empty list.
+
+| Header                          | Slot 3            | Slot 4                      |
+|---------------------------------|-------------------|-----------------------------|
+| `on f()`                        | nothing           | nothing                     |
+| `on f(a, b)`                    | the list `{a, b}` | nothing                     |
+| `on f of x above y given k:v`   | `x`               | `'abve'` → `y`, `"k"` → `v` |
+| `on f to x`                     | nothing           | `'to  '` → `x`              |
+| `on f of {a, b} by y`           | the list `{a, b}` | `'by  '` → `y`              |
+| `on run argv`                   | `argv`            | nothing                     |
+| `on run {a, b}`                 | the list `{a, b}` | nothing                     |
+| `on display dialog m buttons b` | `m`               | `'btns'` → `b`              |
+
+* **One list, two headers:** `on f(a, b)` and `on run {a, b}` store the
+  same pattern. The name in slot 1 says which header the source has. A
+  list in slot 3 is the list of the positional parameters only for a
+  handler with a name of the script and no labeled parameter. In every
+  other case, slot 3 is one direct parameter.
+* **Labels:** A label is a code for a preposition (`'to  '`, `'abve'`,
+  `'by  '`) and for a parameter of a command (`'btns'`). A label after
+  `given` is a user identifier.
+* **A type or a default value:** In a block of class 123, slot 1 is the
+  pattern, slot 2 is the type and slot 3 is the default value. A slot
+  holds nothing when the source does not have that part. A type can be
+  a list: `x as {text, list}`.
+
+**Only a name gets a variable:** The names of the pattern get the first
+variables of the function, in the order in which they appear. In
+`on f(1, x)`, `x` is variable 0.
+
+A name can be a **code identifier** ([1.6](#16-identifiers)): a word of
+the language, or of a scripting addition, that names a property.
+
+```
+ on join(parts, quote)          slot 3:  "parts", 'quot'
+                                slot 5:  "parts", 'quot'
+```
+
+The compiler keeps a variable for such a word, and it stores the code as
+the name of the variable in slot 5. A word that names a class or an
+enumerator gets no variable: it is a value that the argument must be
+equal to. The pattern stores the two in the same way, as a code. So a
+code in a pattern is a name when the next variable of slot 5 has the
+same code, and a value when it does not:
+
+```
+ on f(«class quot», x, quote)   slot 3:  'quot', "x", 'quot'
+                                slot 5:  "x", 'quot'
+```
+
+| In the source                                         | In the pattern | Variable |
+|-------------------------------------------------------|----------------|----------|
+| `quote`, `name`, `path`: a word that names a property | the code       | yes      |
+| `«property zzzz»`                                     | the code       | yes      |
+| `text`, `yes`: a class, an enumerator                 | the code       | no       |
+| `«class quot»`, `«constant ****quot»`                 | the code       | no       |
+
+The compiler refuses a few words as a parameter: `it`, `me`, the name of
+a command (`count`, `log`, `beep`), `styled text` and
+`international text`.
+
+### 2.4 Names: four ways to reach a value
+
+| In the source             | Instruction       | How the value is found            |
+|---------------------------|-------------------|-----------------------------------|
+| a variable of the handler | `PushVariable n`  | by its number                     |
+| a global                  | `PushGlobal n`    | by its name, which is literal `n` |
+| a name of an enclosing scope: a property, a handler, a script object, a variable of an enclosing function | `PushParentVariable depth, index` | by its position in that scope: `depth` 1 is the nearest scope |
+| a property of an object   | `MakeObjectAlias` | by a specifier made on the stack  |
+
+The runtime uses the number of a variable, not its name
+(`BCPushVariable`). The name is only stored **beside** the variable, in
+slot 5.
+
+For a plain name, the compiler chooses the instruction from the place
+where the name is used:
+
+```
+ in a handler                        in the run handler of the script
+ x          a variable               x          a global
+ global x   a global                 local x    a variable
+```
+
+Three more rules decide what a plain name is:
+
+* **A name of an enclosing scope:** In a handler, a plain name that is
+  also a property of the script, or a variable of an enclosing handler,
+  is that outer name. With a `local x` line, it is a variable of the
+  handler. The tool prints a `local` line for such a variable.
+* **Names that need no line:** A parameter, the variable of
+  `repeat with` and the variables of `on error` are variables in every
+  handler, also in the run handler of the script. So is the name of a
+  script object that a statement defines (`script s`). The compiler
+  refuses a `local s` line before `script s`.
+* **A `global` line among declarations:** Among the declarations of a
+  script object, a `global` line applies only to what follows it.
+
+A script object has a run handler too: the statements that the source
+has in the script object. There, a plain name is a variable, not a
+global. So the line `global x` of another handler names another
+variable.
+
+A word of a dictionary that names a property is a name too. Where the
+handler has a variable with that code, the word is that variable
+(`PushVariable`). Where it has none, the compiler chooses by the word:
+
+| In the source                                | Compiled as                                              |
+|----------------------------------------------|----------------------------------------------------------|
+| `quote`, `pi`, `tab`, `result` (12 words)    | `PushGlobal`: the literal is the code                    |
+| `name`, `path`, `size` (101 words)           | `name of it`: `PushIt`, `PushLiteral`, `MakeObjectAlias` |
+| `text`, `integer`: a word that names a class | `PushLiteral`: the class                                 |
+| `«class quot»`: a class given by its code    | `PushLiteral`: the class                                 |
+| `styled text`, `international text`          | `every styled text`                                      |
+
+The 12 words are `AppleScript`, `days`, `hours`, `linefeed`, `minutes`,
+`pi`, `quote`, `result`, `return`, `space`, `tab` and `weeks`.
+
+So a word that names a property is never the class with the same code.
+After `as`, and as the class of items, the compiler refuses it:
+`x as name`, `every name of x`. There the class is written with its
+code: `x as «class pnam»`.
+
+`set quote to 1`, in a handler with no such variable, sets the global:
+it creates no variable. The compiler refuses `local quote`, and it
+refuses `script quote`.
+
+### 2.5 Two kinds of script objects
+
+A script object that is written at the top level of a script, or of
+another script object, is an entry of the table. No code creates it when
+the script runs: it is already in the file.
+
+A script object that is written **inside a handler** is created each
+time the handler runs. The file holds no table for it. The file holds a
+function that creates the object. This document calls it the **init
+function** of the script object, because its name is the event
+`ascr`/`init`.
+
+```applescript
+on t(v)
+    script s
+        property c : 1
+        on show()
+            return c
+        end show
+    end script
+    return s
+end t
+```
+
+```
+ the function "t"
+   PushLiteral "s"                  the name of the object
+   PushLiteral statement            its place in the source
+   DefineActor literal 2            literal 2 is the init function of the object
+   EndDefineActor
+   PopVariable "s", StoreResult
+   PushVariable "s", Return         return s
+
+ literal 2 of "t": the init function, named by the event ascr/init
+   Push1, PopVariable "c"           property c : 1
+   StoreResult
+   DefineProcedure literal 1        literal 1 is the handler `show`
+   Return
+
+ literal 1 of that function: the function "show"
+   PushParentVariable 1, 0          `c`: entry 0 of the enclosing scope
+   Return
+```
+
+The properties of such an object are the variables of its init function.
+So the code of the object is three levels deep, and each level is a
+literal of the level before it:
+
+```
+ function "t" ──literal──▶ function ascr/init ──literal──▶ function "show"
+```
+
+`DefineActor` takes the name of the object and, above it, the stored
+source of the object (`BCDefineActor`). `PushUndefined` is in the place
+of a value that the source does not have:
+
+```
+ script … end script, with no name
+   PushUndefined                     no name
+   PushLiteral statement
+   DefineActor, EndDefineActor
+   StoreResult                       no variable is set: the object is the `result`
+
+ script a … end script, with nothing in it
+   PushLiteral "a"
+   PushUndefined                     no stored source
+   DefineActor, EndDefineActor
+   PopVariable "a", StoreResult
+```
+
+Slot 5 of the init function has a name for each property, and then for
+each handler of the object. The line `property parent : x` has a name
+there too: the code `pare`. No `PopVariable` sets this variable: the
+parent is set with `DefineProperty` ([3.4](#34-instruction-set)).
+
+A tool that lists only the functions of the tables does not show this
+code. `osatool disassemble` lists it: the `path` of such a function ends
+with `.literal[n]`. The tool lists such nested functions down to 64
+levels. Past that depth, a diagnostic says that some functions are not
+listed.
+
+Among the declarations of a script, `script s … end script` is always
+an entry of the table. So when the code of a run handler has a
+`DefineActor` outside every block, the source had an explicit
+`on run … end run` handler.
+
+Inside a block of the statements of a script (`tell`, `if`, `repeat`,
+`try`), `script s … end script` is a statement, as it is in a handler.
+The run handler then creates the object with `DefineActor`, and the
+source needs no `on run` line:
+
+```applescript
+tell application "Finder"
+    script s
+        on f()
+            return 1
+        end f
+    end script
+end tell
+return s
+```
+
+A script object that a statement defines can have no name:
+`script … end script`. The compiler then writes `PushUndefined` in the
+place of the instruction that pushes the name.
+
+### 2.6 The stored source
+
+An editable script keeps its source, so that Script Editor and
+`osadecompile` can print it. It is not kept as text. It is a tree of
+records: one for each line, statement and expression. The script, each
+script object and each handler have their part of the tree in slot 2.
+
+A run-only script has nothing in these slots. But it keeps the tree of
+a script object that is defined inside a handler: this tree is the
+literal that the handler pushes before `DefineActor`
+([2.5](#25-two-kinds-of-script-objects)). So such a script still has the
+comments of that script object, and of its handlers. These are the
+comments from the `script` line to the last line before `end script`.
+The script does not have a comment on the `end script` line. It does
+not have the comments of the handler that defines the object.
+
+A record has a tag, a type, two offsets, and slots. The first three
+slots hold nothing. The tool reads ten tags:
+
+| Tag | What it is         | Slots                                                          |
+|----:|--------------------|----------------------------------------------------------------|
+| 104 | a script object    | 3: its name, 4: its content                                    |
+| 105 | a handler          | 3: its first line, whose slot 3 is its name, 4: its statements |
+| 106 | a property         | 3: its name, 4: its value                                      |
+| 107 | a block            | 3: a list of items                                             |
+| 108 | a line             | 3: what the line holds, 4 and 5: the text of its comment       |
+| 119 | `using terms from` | 3: its statements, 4: its application                          |
+| 120 | a `use` line       | 3: the name that it gives to what it uses, or nothing          |
+|  90 | `if`               | type 1 when the statement is on one line: `if x then y`        |
+|  79 | `tell`             | type 1 when the statement is on one line: `tell x to y`        |
+| 101 | `get`              | around the expression of the statement `get x`                 |
+
+The type of a handler record (105) is 256 when the source starts the
+handler with `to`, not `on`.
+
+What a handler or a block statement holds for its statements is a
+block, or one item with no block around it, or nothing.
+
+A **line record** adds something to what it holds. Its type says what:
+
+|    Type | What the line adds                                                       |
+|--------:|--------------------------------------------------------------------------|
+|       0 | `(* … *)` at its end                                                     |
+|       1 | `-- …` at its end                                                        |
+|       6 | `# …` at its end                                                         |
+|       2 | nothing: a line of the script, or an empty line                          |
+| 3, 4, 7 | `-- …`, `(* … *)`, `# …` after the first line of the block that it holds |
+|       5 | parentheses around an expression                                         |
+|       9 | a line that goes on (`¬`) before an item                                 |
+
+```applescript
+on f(a) -- F                  type 3: holds the block of the statements of `f`
+    -- A                      type 1: holds nothing
+    set x to 1 (* B *)        type 0: holds the `set` statement
+    if a then # C             type 7: holds the block of the `then` part
+        log x
+    end if -- D               type 1: holds the `if` statement
+end f
+```
+
+A comment is a line of its own, or the end of a line: the compiler does
+not allow one in the middle of a line. The text of a comment is stored
+without its marks, twice: as bytes in slot 4, and in UTF-16 in slot 5.
+An empty comment has neither.
+
+An **empty line** of the source is a line record of type 2 that holds
+nothing.
+
+The two offsets of a record are those of its code in the function: where
+it starts, and where it ends. A comment on a line of its own, or an
+empty line, has the offset of the code that follows it:
+
+```
+ 0006  PushVariable y          -- A, on a line of its own: 6 to 6
+ 0007  Push2                   if y > 2 then: 6 to 23
+ 0008  GreaterThan
+ 0009  TestIf
+ 000c  PushVariable y              log y: 12 to 17
+ …
+ 0012  GetResult                   -- B, the last line of the block: 18 to 18
+```
+
+Among the declarations of a script, or of a script object, a comment or
+an empty line has no offset: both are 0. Only its place in the list says
+where it is.
+
+The second offset of a **`using terms from` block** in a handler says
+where the block ends. The code most often has nothing for it
+([4.1](#41-blocks)). It is the offset of the last instruction of the
+block, or the one after:
+
+```
+ 0000  PushIt, PushLiteral 'osax', MakeObjectAlias, Pop    using terms from scripting additions
+ 0004  Push1, Push0, MessageSend log                           log 1
+ 0009  StoreResult                                         end using terms from: 0 to 9
+ 000a  …                                                   the statement after the block
+```
+
+## 3. Bytecode
+
+### 3.1 Instruction format
+
+```
+ ┌────────┬──────────────┬──────────────┐
+ │  byte  │   operand    │   operand    │     zero, one or two operands:
+ │        │   2 bytes    │   2 bytes    │     each operand is a signed
+ └────────┴──────────────┴──────────────┘     16-bit number
+```
+
+Five instructions hold their operand in the byte itself, in its low four
+bits: `PushVariable`, `PopVariable`, `PushGlobal`, `PopGlobal` and
+`PushLiteral`. For a number that does not fit in four bits, the
+`…Extended` form of the instruction has a 16-bit operand after the byte.
+
+**The operand of a branch is a distance**, counted from the address of
+the operand:
+
+```
+ 00000  59 00 04    Jump        the operand is at 0x1, and 0x1 + 4 = 0x5
+ 00003  …
+ 00005  0f          Return   ◀── the jump leads here
+```
+
+The distance can be negative: the jump at the end of a `repeat` leads
+backward.
+
+### 3.2 Stack
+
+The runtime has **one stack**, which holds both the values and the
+frames of the blocks (`TGCStack`). An instruction takes its values from
+the top of the stack, and it puts its result there.
+
+The compiler follows one rule when it uses the stack:
+
+> Every statement makes one value. Every block leaves one value.
+
+The value of a statement does not stay on the stack: `StoreResult`
+removes it and keeps it as `result`.
+
+```
+ set x to 10        PushLiteral 10       10
+                    GetData              10
+                    PopVariable x        10        x is set, the value stays
+                    StoreResult          —         the value goes to `result`
+```
+
+The last statement of a block keeps a copy on the stack. This copy is
+the value of the block:
+
+```
+ … PopVariable x, Dup, StoreResult       one copy goes to `result`, one stays
+```
+
+A block that has no value to leave gets a placeholder for the missing
+value: `PushUndefined`. An `if` with no `else` part and a handler with
+no statement are two such cases. The compiler writes the same
+instruction in the place of an operand that the source does not have:
+
+| Source                                        | What is missing                        |
+|-----------------------------------------------|----------------------------------------|
+| `return`, with no value                       | the value                              |
+| `error number -128`                           | the message                            |
+| `with transaction`, with no session           | the session                            |
+| `script` … `end script`, with no name         | the name of the script object          |
+| `script a` … `end script`, with nothing in it | the stored source of the script object |
+
+[2.5](#25-two-kinds-of-script-objects) shows the code of the last two
+cases.
+
+The compiler also uses `Dup`, `GCSwap` and `Pop` inside one statement,
+for a few forms of the language
+([4.8](#48-forms-that-use-dup-gcswap-and-pop)). There, each copy is
+used or removed before the statement ends.
+
+### 3.3 Frames
+
+The runtime must leave some blocks in order, the newest block first: a
+`try`, a `repeat`, a `tell`, and the other blocks of the table below.
+When such a block starts, it links a frame (`TUASFrameType`). The frames
+form a chain, with the newest frame first.
+
+| Frame          | Linked by          | Unlinked by                     |
+|----------------|--------------------|---------------------------------|
+| try            | `ErrorHandler`     | `EndErrorHandler`, or an error  |
+| repeat         | `LinkRepeat`       | the test of the loop, or `Exit` |
+| tell           | `Tell`             | `EndTell`                       |
+| considerations | `Consider`         | `EndConsider`                   |
+| timeout        | `BeginTimeout`     | `EndTimeout`                    |
+| transaction    | `BeginTransaction` | `EndTransaction`                |
+
+**An instruction that leaves a block does not name that block:**
+
+* `Exit` unlinks the frames up to the nearest `repeat` frame. When no
+  `repeat` frame is linked, the system reports an error.
+* An error unlinks the frames up to the nearest `try` frame.
+* An end instruction, such as `EndTell`, uses the newest frame as its
+  own frame.
+
+So the effect of such an instruction depends on the frames that are
+linked when it runs. It does not depend on the position of the
+instruction in the code.
+
+The frames are on the same stack as the values. An end instruction finds
+its frame at a fixed distance below the top of the stack:
+
+```
+ EndTell         target | frame | value           ──▶  value
+ RepeatWhile     frame | value | condition        ──▶  frame            the loop continues
+                                                  ──▶  value            the loop ends
+ RepeatNTimes    frame | count | index | value
+```
+
+A block keeps the values that were pushed for it under its frame, until
+it ends: the target of `Tell`, the two values of `Consider`, the number
+of seconds of `BeginTimeout`, and the session of `BeginTransaction`.
+
+An instruction that leaves a block removes more than the frame:
+
+* `Exit` removes the `repeat` frame and all that is above it. One value
+  stays: the value of the loop.
+* An error removes the `try` frame and all that is above it. It leaves
+  one thing on the stack, which `HandleError` takes.
+
+### 3.4 Instruction set
+
+The first byte selects the instruction. In the **Stack** column, the top
+of the stack is on the right. The arrow `→` separates the values that
+the instruction takes from the values that it leaves.
+
+#### Values
+
+| Byte     | Name                    | Operands     | Stack               | What it does                       |
+|----------|-------------------------|--------------|---------------------|------------------------------------|
+| 224–255  | `PushLiteral`           | in the byte  | → value             | literal `n`, the low four bits     |
+| 97       | `PushLiteralExtended`   | literal      | → value             | the same, for a larger number      |
+| 160–175  | `PushVariable`          | in the byte  | → value             | variable `n`                       |
+| 93       | `PushVariableExtended`  | variable     | → value             |                                    |
+| 176–191  | `PopVariable`           | in the byte  | value → value       | sets variable `n`: the value stays |
+| 94       | `PopVariableExtended`   | variable     | value → value       |                                    |
+| 192–207  | `PushGlobal`            | in the byte  | → value             | the global named by literal `n`    |
+| 95       | `PushGlobalExtended`    | literal      | → value             |                                    |
+| 208–223  | `PopGlobal`             | in the byte  | value → value       | sets that global                   |
+| 96       | `PopGlobalExtended`     | literal      | value → value       |                                    |
+| 98       | `PushParentVariable`    | depth, index | → value             | an entry of an enclosing scope     |
+| 99       | `PopParentVariable`     | depth, index | value → value       | sets that entry                    |
+| 41       | `PushMe`                |              | → value             | `me`                               |
+| 42       | `PushIt`                |              | → value             | `it`                               |
+| 101, 102 | `PushTrue`, `PushFalse` |              | → value             |                                    |
+| 103      | `PushEmpty`             |              | → value             | the empty list                     |
+| 104      | `PushUndefined`         |              | → place             | a placeholder for a missing value  |
+| 105      | `PushMinus1`            |              | → number            |                                    |
+| 106–109  | `Push0` … `Push3`       |              | → number            |                                    |
+| 100      | `PushNext`              |              | → next              | for the `Continue` that follows    |
+| 90       | `Pop`                   |              | value →             |                                    |
+| 91       | `Dup`                   |              | value → value value |                                    |
+| 92       | `GCSwap`                |              | a b → b a           |                                    |
+
+#### Operators
+
+| Byte  | Name                                                    | Stack                  |
+|-------|---------------------------------------------------------|------------------------|
+| 0–8   | `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual`, `StartsWith`, `EndsWith`, `Contains` | a b → value |
+| 30–37 | `Add`, `Subtract`, `Multiply`, `Divide`, `Quotient`, `Remainder`, `Power`, `Concatenate` | a b → value |
+| 38    | `Coerce`: `value as type`                               | value type → value     |
+| 39    | `Negate`                                                | value → value          |
+| 11    | `Not`                                                   | value → value          |
+| 9, 10 | `And`, `Or`, with a branch to the end of the right side | left → left, or left → |
+
+`And` and `Or` jump over their right side when the left side is enough
+to decide the result. In that case (`left → left`), the left side stays
+on the stack as the value. In the other case (`left →`), the left side
+is removed, and the right side then makes the value.
+
+#### Data
+
+| Byte    | Name                     | Operands | Stack                            | What it does                               |
+|---------|--------------------------|----------|----------------------------------|--------------------------------------------|
+| 40, 69  | `GetData`                |          | value → value                    | the value of an AppleScript reference      |
+| 70      | `SetData`                |          | a b → value                      | `set` on such a reference: the value stays |
+| 71      | `CopyData`               |          | a b → result                     | `copy`                                     |
+| 81      | `Clone`                  |          | value → value                    | a copy of a value                          |
+| 17      | `ObjectAliasQuote`       |          | value → value                    | `a reference to …`                         |
+| 13, 118 | `MakeList`, `MakeVector` |          | items… count → value             | a list of `count` items                    |
+| 14      | `MakeRecord`             |          | labels and values… count → value | `count` is twice the number of fields      |
+| 44–55   | `MakeObjectAlias`        |          | 1 to 4 values → value            | an object specifier: see below             |
+| 56–68   | `MakeComp`               |          | a b → value                      | a test inside `whose`                      |
+
+The byte of `MakeObjectAlias` gives the form of the specifier:
+
+| Byte | Form      | Source                    | Values taken                    |
+|------|-----------|---------------------------|---------------------------------|
+| 44   | property  | `name of x`               | container, property             |
+| 45   | every     | `every item of x`         | container, class                |
+| 46   | some      | `some item of x`          | container, class                |
+| 47   | index     | `item 3 of x`             | container, class, index         |
+| 48   | key       | `window id 7 of x`        | container, class, key, key form |
+| 49   | whose     | `every item of x whose …` | object, test                    |
+| 50   | range     | `items 2 thru 4 of x`     | container, class, from, to      |
+| 51   | before    | `window before window 2`  | other object, class             |
+| 52   | after     | `window after window 1`   | other object, class             |
+| 53   | beginning | `beginning of x`          | container                       |
+| 54   | end       | `end of x`                | container                       |
+| 55   | middle    | `middle item of x`        | container, class                |
+
+The values are listed from the lowest one to the top of the stack. For
+`before` and `after`, the lowest value is the other object: `window 2`
+in `window before window 2`. For `whose`, the lowest value is the
+object that is filtered: `every item of x`.
+
+The key form is a constant of eight characters: the enumeration `kfrm`,
+then `ID  ` for `id`, `name` for `named`, or `indx` for `index`. So
+`window id 7 of x` has the constant `kfrmID  `. A property with a name
+of the script is pushed as a user identifier: `alpha of x`.
+
+The byte of `MakeComp`, minus 56, gives the test:
+
+* 0 to 8 are the nine comparisons, in the order of the bytes 0 to 8 of
+  the operators;
+* 9 is `and`, and 10 is `or`;
+* 11 is `not`, which takes one value;
+* 12 (the byte 68) is not a test, but the system still takes two values
+  for it (`_UASScriptSize`). No compiled script that was seen has this
+  byte.
+
+#### Calls and statements
+
+| Byte | Name                    | Operands | Stack                                            | What it does                                 |
+|------|-------------------------|----------|--------------------------------------------------|----------------------------------------------|
+| 12   | `MessageSend`           | literal  | target arguments… count → value                  | a command, or a call with labeled parameters |
+| 43   | `PositionalMessageSend` | literal  | target arguments… count → value                  | a call `f(a, b)`                             |
+| 16   | `Continue`              | literal  | receiver arguments… count next parameter → value | `continue f …`                               |
+| 74   | `PositionalContinue`    | literal  | the same                                         | `continue f(a, b)`                           |
+| 79   | `StoreResult`           |          | value →                                          | ends a statement: the value becomes `result` |
+| 80   | `GetResult`             |          | → result                                         | pushes the value of `result`                 |
+| 15   | `Return`                |          | value →                                          | leaves the function                          |
+| 21   | `Error`                 |          | me parts… count message →                        | `error "…" number n`                         |
+
+`GetResult` is not the code of the word `result`. The compiler reads
+that word as a global ([2.4](#24-names-four-ways-to-reach-a-value)). It
+writes `GetResult` for the last line of a block, when that line is an
+empty line or a comment ([4.1](#41-blocks)).
+
+**The count is a value on the stack:** The compiler pushes it just
+before the instruction, with `Push2` or with a literal that is a number.
+The system uses whatever value is there as the count (`BCMakeList`).
+
+For an `error` statement with no message, the compiler pushes the
+placeholder of `PushUndefined` in the place of the message, just before
+`Error`. The tool reports an `Error` whose placeholder is not just
+before it.
+
+The literal of a call is its name: a user identifier for a handler of
+the script, or the event of a command. The values of a call are these,
+from the lowest one to the top:
+
+```
+ f(a, b)                           PositionalMessageSend "f"
+   target, a, b, 2                 the target is `it`, or `x` in `x's f(a, b)`
+
+ f of x above y given k:v          MessageSend "f"
+   x, 'abve', y, "k", v, 4         the direct parameter is in the place of the target
+
+ display dialog "x" buttons b      MessageSend «display dialog»
+   "x", 'btns', b, 2
+
+ beep                              MessageSend «beep»
+   it, 0                           no direct parameter: `it` is in its place
+```
+
+* **Labeled arguments:** Each one is two values: its label, then its
+  value. The label is a code for a preposition and for a parameter of a
+  command. It is a user identifier for a label after `given`. The count
+  is the number of labels and values together.
+* **`with` and `without`:** A label after `with` has the value `true`.
+  A label after `without` has the value `false`.
+* **The direct parameter:** It is not counted. When the call has none,
+  the compiler pushes `it` in its place.
+
+`continue` has the same values, and two more. The receiver `me` is the
+lowest value, and `PushNext` pushes one value after the count. The
+direct parameter is on top:
+
+```
+ continue f(a, b)                  PositionalContinue "f"
+   me, a, b, 2, next, it
+
+ continue f of x by y              Continue "f"
+   me, 'by  ', y, 2, next, x
+
+ continue quit                     Continue «quit»
+   me, 0, next, it
+
+ continue f()                      Continue "f"
+   me, 0, next, it
+```
+
+A call with no parameter, `continue f()`, is compiled with `Continue`,
+not with `PositionalContinue`.
+
+`Error` takes `me`, then a label and a value for each part of the
+statement, then their count, then the message. The labels are the codes
+`errn` (`number`), `erob` (`from`), `errt` (`to`) and `ptlr`
+(`partial result`):
+
+```
+ error "x"                PushMe, Push0, PushLiteral "x", Error
+ error "x" number 42      PushMe, PushLiteral 'errn', PushLiteral 42, Push2, PushLiteral "x", Error
+ error number -128        PushMe, PushLiteral 'errn', PushLiteral -128, Push2, PushUndefined, Error
+```
+
+#### Blocks
+
+| Byte | Name                 | Operands         | What it does                                               |
+|-----:|----------------------|------------------|------------------------------------------------------------|
+|   29 | `TestIf`             | branch           | takes a value; when the value is false, goes to the branch |
+|   89 | `Jump`               | branch           | goes to the branch                                         |
+|   23 | `LinkRepeat`         | branch           | links a repeat frame, which holds the end of the loop      |
+|   24 | `RepeatNTimes`       |                  | the test of `repeat n times`                               |
+|   25 | `RepeatWhile`        |                  | the test of `repeat while`                                 |
+|   26 | `RepeatUntil`        |                  | the test of `repeat until`                                 |
+|   27 | `RepeatInCollection` | variable         | the test of `repeat with x in list`: sets the variable     |
+|   28 | `RepeatInRange`      | variable         | the test of `repeat with i from a to b`: sets the variable |
+|   22 | `Exit`               |                  | `exit repeat`: leaves the nearest repeat frame             |
+|   20 | `ErrorHandler`       | branch           | links a try frame, which holds the address of `on error`   |
+|   87 | `EndErrorHandler`    | branch           | unlinks the try frame, and goes past the `on error` part   |
+|   88 | `HandleError`        | literal, literal | the start of `on error`: gives the error to variables      |
+|   18 | `Tell`               | word             | takes the target, and links a tell frame                   |
+|   85 | `EndTell`            |                  | unlinks the tell frame: the value of the block stays       |
+|   19 | `Consider`           | branch           | `considering` and `ignoring`: takes two values             |
+|   86 | `EndConsider`        |                  |                                                            |
+|  110 | `BeginTimeout`       |                  | `with timeout`: takes the number of seconds                |
+|  111 | `EndTimeout`         |                  |                                                            |
+|  112 | `BeginTransaction`   | branch           | `with transaction`: takes the session, or a missing value  |
+|  113 | `EndTransaction`     |                  |                                                            |
+|   82 | `Of`                 | branch           | makes the top value the target of the code that follows    |
+|   84 | `EndOf`              |                  | ends that scope                                            |
+
+`Consider` takes two lists: the list of the attributes that are
+considered and, above it, the list of the attributes that are ignored.
+An attribute is a constant of eight characters: `cons`, then its code.
+The compiler writes `PushEmpty` for a list with no attribute:
+
+```
+ considering case      PushLiteral {'conscase'}, PushEmpty, Consider
+ ignoring case         PushEmpty, PushLiteral {'conscase'}, Consider
+```
+
+The system does not read the operand of five instructions: `Tell`,
+`Consider`, `Of`, `BeginTransaction` and `MatchLiteral`. The runtime
+continues after the two bytes. So these operands are only for a reader
+of the code, and a block ends at its end instruction, wherever the
+operand leads.
+
+* **`Tell`:** The compiler writes in this word the distance from the
+  operand to the `EndTell` of the block, as it does for a branch
+  (`UASTell_Compile`). The runtime adds 2 to its position, and it does
+  not read the word (`BCTell`).
+* **`Consider`:** In compiled code, the operand leads to the instruction
+  after `EndConsider`. The tool reports an `EndConsider` that is at
+  another address.
+* **`BeginTransaction`:** In the compiled scripts of this project, the
+  operand leads to `EndTransaction`.
+
+`Of` keeps the old value of `it` on the stack, under the container
+(`BCOf`). The code of the scope takes the container. `EndOf` removes
+what `Of` kept, and the value of the scope stays.
+
+#### Definitions
+
+| Byte | Name              | Operands | What it does                                                       |
+|-----:|-------------------|----------|--------------------------------------------------------------------|
+|   75 | `DefineActor`     | literal  | creates a script object: runs the init function of the literal     |
+|   83 | `EndDefineActor`  |          | follows `DefineActor`                                              |
+|   76 | `DefineProcedure` | literal  | gives the handler of the literal to the object that runs this code |
+|   77 | `DefineClosure`   | literal  | the same                                                           |
+|   78 | `DefineProperty`  | literal  | `property parent : x` of an object created in a handler            |
+|  117 | `MatchLiteral`    | literal  | no effect on the stack                                             |
+
+AppleScript calls a script object an actor: `DefineActor` creates one.
+The stack of these instructions:
+
+| Name                               | Stack                |
+|------------------------------------|----------------------|
+| `DefineActor`                      | name source → object |
+| `EndDefineActor`                   | no effect            |
+| `DefineProcedure`, `DefineClosure` | → value              |
+| `DefineProperty`                   | value → value        |
+
+For `DefineActor`, the name and the stored source are each a literal,
+or the placeholder of `PushUndefined` when there is none
+(`BCDefineActor`): see [2.5](#25-two-kinds-of-script-objects). The
+value that `DefineProcedure`, `DefineClosure` and `DefineProperty`
+leave is the value of their statement.
+
+For `DefineProperty`, the value of the parent is on the stack, and the
+literal is the code `pare`:
+
+```
+ property parent : a      PushParentVariable 1, 1      the value: `a`
+                          DefineProperty 'pare'
+                          StoreResult
+```
+
+#### Bytes without an instruction
+
+| Byte                     | What the system does                             |
+|--------------------------|--------------------------------------------------|
+| 72, 73, 114–116, 128–159 | nothing: execution continues (`BCUndefined`)     |
+| 119–127                  | no operation (`BCGetOperation`): execution stops |
+
+## 4. What the compiler always writes
+
+The compiler writes the syntax tree as code in the order of the source,
+and it does not optimise (`UASConditional_Compile`,
+`UASRepeatWithTest_Compile`, `UASErrorHandler_Compile`). So each kind of
+statement always has the same form in the code, and a reader can find
+the source from the code.
+
+### 4.1 Blocks
+
+```
+ if        cond  TestIf→E  then part  Jump→END  E: else part, or PushUndefined  END:
+
+ repeat    LinkRepeat→END  PushUndefined  TOP: Pop  body  Jump→TOP  END:
+ while     LinkRepeat→END  PushUndefined  TOP: cond  RepeatWhile  body  Jump→TOP  END:
+ n times   LinkRepeat→END  count  Push1  PushUndefined  TOP: RepeatNTimes  body  Jump→TOP  END:
+ in list   LinkRepeat→END  list  count of it  Push1  PushUndefined  TOP: RepeatInCollection  body  Jump→TOP  END:
+
+ try       ErrorHandler→H  body  EndErrorHandler→END  H: HandleError  body  END:
+
+ and       left  And→END  right  END:
+
+ tell      target  Tell  body  EndTell
+           (the same for Consider, BeginTimeout and BeginTransaction with their end)
+
+ using terms from      application  Pop  body
+```
+
+These forms give four rules. With the rules for the parts of a block,
+which follow them, they are the **shape** of compiled code:
+
+1. **A `Jump` is in two places only: at the end of the first part of an
+   `if`, and at the end of a `repeat`.** `exit repeat` is the
+   instruction `Exit`, not a jump.
+2. A branch leads forward, to the start of an instruction, and never
+   past the end of its enclosing block. There is one exception: the jump
+   at the end of a `repeat` leads backward, to the top of its own loop.
+3. An end instruction closes the newest open block, and that block is of
+   the kind of the instruction.
+4. The last instruction is a `Return`, and every block ends before it.
+
+The forms also give rules for the parts of a block:
+
+* Every `repeat` ends with the `Jump` to its top. The top is the test of
+  a loop that counts. For a loop without a test, and for a loop that
+  tests a condition, it is the instruction after `PushUndefined`.
+* A `repeat` has one test at most, and the test comes before every
+  statement of the loop.
+* `EndErrorHandler` is the last instruction before the `on error` part,
+  and it leads past that part. `HandleError` is the first instruction
+  of that part.
+* `Exit` is inside a `repeat`.
+* No statement is inside an expression: no instruction that ends a
+  statement is in the right side of an `and` or of an `or`.
+* The operand of `Consider` leads to the instruction after its
+  `EndConsider`.
+
+**The compiler does not remove code that never runs:** After a `return`
+statement, it writes the same code as after any other statement: the
+`StoreResult` of the statement, the end of each open block, and the
+last `Return` of the function. For example, in a compiled script of
+this project:
+
+```
+ on targetProbe()
+     tell application "Finder"      PushLiteral, Tell
+         return name of desktop     PushIt … GetData, Return
+     end tell                       EndTell                     never reached
+ end targetProbe                    Return                      never reached
+```
+
+So a function that ends with a `return` statement ends with `Return`,
+`Return`. The same is true after `exit repeat` and after `error`: the
+`Jump` that ends the first part of an `if` is still written after
+`Exit` or `Error`.
+
+The last `Return` is not a `return` of the source. It returns the value
+of the last statement. A `return` of the source is a `Return` of its
+own, before the last one. With no value, and in a handler with no
+statement, `PushUndefined` is in the place of the value:
+
+```
+ on f(x)              on f(x)                on f(x)              on f(x)
+     x + 1                return x + 1           return           end f
+ end f                end f                  end f
+
+ PushVariable x       PushVariable x         PushUndefined        PushUndefined
+ Push1, Add           Push1, Add             Return               Return
+ Return               Return                 Return
+                      Return
+```
+
+**`using terms from`** has no end instruction. In a handler, its first
+line pushes its application and removes it at once, and nothing closes
+the block. It has one trace of its end. When the last line of a block
+is an empty line or a comment, the compiler writes `GetResult` for
+that line. A statement that is not the last one of its list is followed
+by `StoreResult`. Every other block is closed between the two, by an
+instruction or by the end of its code. So `GetResult` then
+`StoreResult`, in one list of statements, is the end of a
+`using terms from` block and nothing else:
+
+```
+ using terms from scripting additions      PushIt, PushLiteral 'osax', MakeObjectAlias, Pop
+     log 1                                 Push1, Push0, MessageSend log, StoreResult
+                                           GetResult
+ end using terms from                      StoreResult
+ log 2                                     Push2, Push0, MessageSend log
+```
+
+A block whose last line is a statement leaves no trace. When the block
+is the last statement of its list, no `StoreResult` follows: the empty
+line can as well be the one of the block around it, and the two sources
+compile to the same code.
+
+### 4.2 Loops
+
+A loop keeps its values on the stack, above its frame:
+
+```
+ RepeatNTimes          count, index
+ RepeatInRange         from, to, step
+ RepeatInCollection    list, count, index
+ RepeatWhile, Until    none: the condition is above the value
+```
+
+The compiler always starts the index at 1. For a list, it writes the
+count as `count` of that same list. The runtime needs neither: it counts
+from the index that it finds on the stack (`BCRepeatNTimes`), up to the
+count that it finds there (`BCRepeatInCollection`).
+
+For `repeat with i from a to b`, the compiler always stores a step. The
+step is 1 when the source has no `by` part. So the tool prints the `by`
+part only for another step: `repeat with i from 1 to 9 by 2`.
+
+### 4.3 Errors
+
+`on error msg number n` does not use the numbers of its variables. The
+instruction `HandleError` has two literals: the name for the message,
+and a record with the names for the other parts of the error. The
+runtime finds each variable **by its name**, among the names of slot 5
+(`BCHandleError` calls `BindArguments`). The compiler keeps a variable
+for each of these names.
+
+The record has one binding for each other part, in the order of the
+source. The key of a binding is the code of the part:
+
+| In the source      | Key    |
+|--------------------|--------|
+| `number n`         | `errn` |
+| `from f`           | `erob` |
+| `to c`             | `errt` |
+| `partial result p` | `ptlr` |
+
+```
+                                   first literal    second literal
+ on error msg number n from f      "msg"            {errn: "n", erob: "f"}
+ on error number n                 nothing          {errn: "n"}
+ on error number -128              nothing          {errn: -128}
+ try … end try, with no on error   nothing          the empty list
+```
+
+When the line has no name for the message, the first literal holds
+nothing. A `try` block with no `on error` line has the same
+`HandleError`. The tool reads a binding with no code as the number.
+
+Each of these names is a pattern, like a parameter
+([2.3](#23-parameters)). So a part can also be a code identifier, a
+value, a list or a record:
+
+```
+ on error quote number {a, b}
+ on error 1
+```
+
+The compiler keeps a variable for a code identifier too. The tool reads
+a code as a name when a variable of the function has that code for a
+name, wherever the variable is in slot 5. When no variable has it, the
+code is a value.
+
+### 4.4 A name that becomes a variable
+
+Two kinds of lines create a variable and give it a name:
+`repeat with x …` and `on error x`. From such a line on, that name is a
+variable of the handler. This is true even when the handler used the
+global of the same name before that line:
+
+```
+ global x
+ set a to x              PushGlobal x          the global
+ repeat with x in {1}    RepeatInCollection    a variable, from this line on
+ return x                PushVariable          that variable
+```
+
+`repeat with x from …` and `on error x` do the same as the
+`repeat with x in …` of this example.
+
+The same is true when the name is a word that names a property
+(`repeat with quote in …`, `on error tab`): the word is the global
+before the line, and the variable after it.
+
+For such a word, the compiler writes one more case: a property of a
+script object that is defined in a handler. The properties are the
+variables of the init function
+([2.5](#25-two-kinds-of-script-objects)), and the word is the global
+until the line of the property:
+
+```
+ script s
+     property x : tab        PushGlobal 'tab '     the global
+     property tab : 1        PopVariable           a variable, from this line on
+ end script
+```
+
+With a plain name, the compiler refuses these two lines
+(`property x : y`, then `property y : 1`): "The y property is specified
+more than once."
+
+These are the only cases where compiled code has a variable with the
+name of a global that the same function uses.
+
+### 4.5 A variable that a word names
+
+The compiler reads a variable that a word names as it reads a property.
+It adds `GetData` after `PushVariable` in the places where it reads a
+reference automatically
+([4.9](#49-where-the-compiler-reads-a-reference)). A variable with a
+plain name gets no `GetData`:
+
+```
+ on f(tab, x)
+     return {tab, x}       PushVariable 0, GetData, PushVariable 1, MakeVector
+     set a to {tab, x}     PushVariable 0, PushVariable 1, MakeVector, GetData
+     log tab               PushVariable 0
+     log (get tab)         PushVariable 0, GetData
+```
+
+The raw form `«property tab »` compiles to the same code as the word.
+So the tool prints the word, and it prints `get` only where the source
+has it.
+
+There is one exception: the word `return`. As a variable, it is never
+followed by a `GetData` of its own, and its raw form `«property ret »`
+is:
+
+```
+ on f(return)
+     if return then …             PushVariable 0
+     if «property ret » then …    PushVariable 0, GetData
+```
+
+`set` and `copy` read the value that they get, so the two forms compile
+to the same code there. The tool prints `«property ret »` where the
+variable was read for itself, and the word in every other place. A
+statement cannot start with the word, so the tool prints such a
+statement in parentheses: `(return & "a")`.
+
+### 4.6 Function class and the `global` line
+
+A function is stored with class 16 or with class 17. The rule is:
+
+> A function has class 17 when a function nested in it uses a name of
+> its scope, or of a scope further out. Such a name is a variable of
+> that scope, or a global whose `global` line is in that scope.
+
+So three kinds of functions take part:
+
+* the function that owns the name has class 17;
+* every function between the owner and the function that uses the name
+  has class 17 too;
+* the function that uses the name does not get class 17 for this use.
+
+For a variable, the code says the same thing. The inner function reads
+the variable with `PushParentVariable`, and the depth says how many
+scopes further out the variable is.
+
+```applescript
+on t(v)                 -- 17: the owner of `v`
+    script s            -- 17: the init function of s is between them
+        on show()       -- 16
+            return v    -- PushParentVariable depth 2, index 0
+        end show
+    end script
+end t
+```
+
+For a global, the code says nothing. A `global` line makes no
+instruction, and `PushGlobal` finds the global by its name, wherever the
+line is. **The class is the only trace of the place of the `global`
+line.**
+
+With the line in `t`, and the name used in `s`:
+
+```applescript
+on t()                    -- 17
+    global g
+    script s              -- 16
+        property c : g
+    end script
+end t
+```
+
+With the line in `s`, and the name used in `s`:
+
+```applescript
+on t()                    -- 16
+    script s              -- 16
+        global g
+
+        property c : g
+    end script
+end t
+```
+
+The table below gives the classes that were measured with small scripts.
+In these scripts, `s` is a script object defined in the handler `t`, and
+`show` is a handler of `s`. An empty cell means that the script has no
+such function.
+
+| What is used                                 | Where it is used  | `t` | init of `s` | `show` |
+|----------------------------------------------|-------------------|----:|------------:|-------:|
+| a parameter or a variable of `t`             | a property of `s` |  17 |          16 |        |
+| a parameter of `t`                           | `show`            |  17 |          17 |     16 |
+| a property of `s`                            | `show`            |  16 |          17 |     16 |
+| a global declared at the top level or in `t` | `t` itself        |  16 |             |        |
+| a global declared at the top level or in `t` | a property of `s` |  17 |          16 |        |
+| a global declared at the top level or in `t` | `show`            |  17 |          17 |     16 |
+| a global declared in `s`                     | a property of `s` |  16 |          16 |        |
+| a global declared in `s`                     | `show`            |  16 |          17 |     16 |
+| a global declared in `show`                  | `show` itself     |  16 |          16 |     16 |
+
+A `global` line at the top level of the script and a `global` line in
+the outermost handler give the same file, byte for byte.
+
+So a reader can put the `global` line back in its place:
+
+1. Start from the function that uses the name.
+2. Go outward, from one enclosing function to the next, while the
+   enclosing function has class 17 and has no variable of that name.
+3. The line is in the last function that is reached.
+
+A tool that prints the line in another place prints a source that
+compiles to the same code, but not to the same file.
+
+A `global` line outside the handlers makes no instruction either. Its
+only trace is the link in slot 0 of the table of a script object
+([2.1](#21-tables)):
+
+```
+ global g                        script s
+                                     on f() … end f
+ script s                        end script
+     on f() … end f
+ end script                      on helper()
+                                     global g
+ on helper()                         return g
+     return g                    end helper
+ end helper
+```
+
+`helper` reads `g` with `PushGlobal` in both scripts. On the left, the
+table of `s` has the link. On the right, it has none.
+
+A handler reads a property or a script object of an enclosing script
+with `PushParentVariable`, so that use is in the code. When a script
+object has the link and the code has no such use, a `global` line
+explains the link. The tool then prints a `global` line outside the
+handlers:
+
+* The line names the globals that the handlers of the script objects
+  use. When they use none, it names the globals that the handlers of
+  that level use.
+* A name that a handler of a script object uses as its own variable is
+  omitted: the line would make it a global.
+
+### 4.7 `tell` blocks that the compiler adds
+
+In a script with the line `use scripting additions`, the compiler puts a
+block around each command of a scripting addition. This block is not in
+the source:
+
+```
+ display dialog "x"       PushLiteral «current application»
+                          Tell
+                          PushLiteral "x", Push0, MessageSend «display dialog»
+                          EndTell
+```
+
+Such a block can be in the middle of an expression. Its value is then
+one value of the statement: `total + (ASCII number c)`. In a script
+without that `use` line, the compiler adds no such block.
+
+The line `use application "Finder"` makes the compiler add a target
+too. Outside a `tell` block for that application, the compiler names
+the application where the script uses one of its words:
+
+| In the source                                      | Compiled as                                           |
+|----------------------------------------------------|-------------------------------------------------------|
+| `name of Finder window 1`                          | `name of Finder window 1 of application "Finder"`     |
+| `update b`                                         | `tell application "Finder"` … `update b` … `end tell` |
+| `startup disk`, inside `tell application "Safari"` | `startup disk of application "Finder"`                |
+
+With `use application id "com.apple.finder"`, the container is
+`application id "com.apple.finder"`. These containers and these blocks
+are in the code like any other target, so the tool prints them
+([7.3](#73-what-is-known-to-differ-from-apples-tools)). The compiler
+does not name the application in every place: in the same test script,
+`set b to home` gets no application.
+
+### 4.8 Forms that use `Dup`, `GCSwap` and `Pop`
+
+Some forms of the language use one value in several parts of one
+statement. For these forms, the compiler copies the value with `Dup`,
+changes the order of the two top values with `GCSwap`, and removes a
+copy with `Pop`. When the statement ends, no copy is left on the stack.
+
+**A pattern:** The compiler has no instruction for a pattern.
+`set {a, b} to x` keeps the value on the stack, and gives one part of
+it to each name:
+
+```
+ set {a, {b, c}} to x
+   PushVariable x, GetData            the value
+   Dup, item 1, GetData               item 1 of the value
+     PopVariable a, Pop
+   Dup, item 2, GetData               item 2 is kept for its own parts
+     Dup, item 1, GetData
+       PopVariable b, Pop
+     Dup, item 2, GetData
+       PopVariable c, Pop
+     Pop                              item 2 is removed
+   StoreResult                        the value becomes `result`
+```
+
+Here `item 1` is `PushLiteral 'cobj'`, `Push1`, `MakeObjectAlias`. In a
+record pattern, `{name:a}`, the part is a property:
+`PushLiteral 'pnam'`, `MakeObjectAlias`. `copy x to {a, b}` has the
+same code, with `Clone` before each `PopVariable`.
+
+**Several parts of one object:** In `{length, class} of x`, the
+compiler computes `x` once, and each item uses a copy of it:
+
+```
+ {length, class} of x
+   PushVariable x
+   Dup, PushLiteral 'leng', MakeObjectAlias, GCSwap      length of x, under x
+   Dup, PushLiteral 'pcls', MakeObjectAlias, GCSwap      class of x, under x
+   Pop                                                   x is removed
+   Push2, MakeVector
+```
+
+The same list with a container for each item,
+`{length of x, class of x}`, has no `Dup`. The tool prints the first
+form when all the items have one container object.
+
+**A range:** The compiler keeps the container twice while it computes
+the two ends. An end that is a number does not use its copy, so the
+copy is removed at once. An end that is an object takes its copy as
+its container:
+
+```
+ items 2 thru 4 of x
+   PushVariable x, Dup
+   PushLiteral 'cobj', GCSwap
+   Dup, Pop, Push2                                       the first end: a number
+   GCSwap, Pop, PushLiteral 4                            the second end: a number
+   MakeObjectAlias                                       range
+
+ text from word 1 to word 2 of x
+   PushVariable x, Dup
+   PushLiteral 'ctxt', GCSwap
+   Dup, PushLiteral 'cwor', Push1, MakeObjectAlias       word 1 of x
+   GCSwap, PushLiteral 'cwor', Push2, MakeObjectAlias    word 2 of x
+   MakeObjectAlias                                       range
+```
+
+**The test of a filter:** The compiler pushes a literal that
+represents the object that is tested: a block of class 19, `it`. Each
+side of a comparison gets a copy of this literal, in the same way as an
+end of a range:
+
+```
+ name of process 1 whose frontmost = true
+   …                                                     name of process 1
+   PushLiteral it                                        a block of class 19
+   Dup, PushLiteral 'pisf', MakeObjectAlias              frontmost of it
+   GCSwap, Pop, PushTrue                                 the right side: a value
+   MakeComp                                              Equal
+   MakeObjectAlias                                       whose
+```
+
+A test with `and` or `or` copies the literal once more, for its second
+comparison.
+
+**A loop through a list:** `repeat with e in x` copies the list, and
+the command `count` takes the copy:
+
+```
+ repeat with e in x
+   LinkRepeat
+   PushVariable x, Dup
+   PushLiteral 'kocl', PushLiteral 'cobj', Push2, MessageSend «count»
+   Push1, PushUndefined
+   RepeatInCollection e
+```
+
+A copy that one statement keeps for another statement is not one of
+these forms: see
+[5.2](#52-code-that-does-not-run-with-the-values-that-are-read).
+
+### 4.9 Where the compiler reads a reference
+
+`GetData` reads the value of a reference: an object specifier, a
+filter (`whose`), or a variable that a word names
+([4.5](#45-a-variable-that-a-word-names)). In the source, this is the
+word `get`. The compiler also writes a `GetData` by itself after a
+reference, in some places and not in others. The places were found
+with the compiler: `item 1 of x` and `(get item 1 of x)` were written
+in each place, and the two compiled files were compared.
+
+| The compiler writes `GetData` by itself            | The compiler writes none: a `GetData` there is a `get` of the source |
+|----------------------------------------------------|----------------------------------------------------------------------|
+| an item of a list or of a record                   | an operand of `+`, `&`, `=`, `<`, `contains`, `as`                   |
+| an operand of `and` or `or`                        | an argument of a handler or of a command                             |
+| an index: `item (…) of x`                          | a container: `item 1 of (…)`                                         |
+| the test of `if`, `repeat … times`, `repeat while` | the list of `repeat with i in (…)`                                   |
+| the value of `return`                              | the target of `tell (…)`, the message of `error (…)`                 |
+| a statement that is only an expression             |                                                                      |
+| the value of `set x to …` and of `copy … to x`     |                                                                      |
+
+```
+ item 1 of x                 PushVariable x, PushLiteral 'cobj', Push1, MakeObjectAlias, GetData, StoreResult
+ (get item 1 of x) + 1       PushVariable x, PushLiteral 'cobj', Push1, MakeObjectAlias, GetData, Push1, Add
+ set b to get item 2 of x    PushVariable x, PushLiteral 'cobj', Push2, MakeObjectAlias, GetData, GetData, PopVariable b, StoreResult
+```
+
+`set` and `copy` differ from the other places in two ways:
+
+* The compiler writes `GetData` before the value is stored, whatever
+  the value is: a number, an operation, a list, the result of a
+  command. The items of a list that is this value get no `GetData` of
+  their own: the listing of [4.5](#45-a-variable-that-a-word-names)
+  shows it.
+* A `get` of the source reads the value a second time: the third line
+  of the listing has two `GetData`.
+
+The tool prints `get` only for a `GetData` that the compiler does not
+write by itself.
+
+### 4.10 Values that the compiler stores in another form
+
+For a few forms of the source, the compiler stores a value of another
+form. The tool prints the form of the source.
+
+| In the source                         | What the compiler stores                     |
+|---------------------------------------|----------------------------------------------|
+| `application "Finder" is running`     | `running of application "Finder" = true`     |
+| `application "Finder" is not running` | `running of application "Finder" ≠ true`     |
+| `application "/path/Finder.app"`      | `application "/path/Finder.app" of me`       |
+| `application id "com.apple.finder"`   | `application id "com.apple.finder" of me`    |
+| `a reference to x`                    | `a reference to x of me`                     |
+| `character id 65`                     | `character id 65 of me`                      |
+| `text from word 2 to word 4 of x`     | `text (word 2 of x) thru (word 4 of x) of x` |
+| `current application`                 | the constant `'misc' 'cura'`                 |
+
+* **`is running`:** `running` is the property `'prun'`. The tool prints
+  `is running` only for an application that is given by its name, and
+  for a comparison with `true`. It prints every other case as a
+  comparison: `running of x = true`.
+* **An application:** `application "Finder"`, with a plain name, is one
+  value ([1.5](#15-lists-records-and-blocks)). With a path or with an
+  identifier, the compiler stores a reference whose container is `me`.
+* **`a reference to`:** The compiler stores a variable `x` there as
+  `x of me`. The source has only the name.
+* **`character id`:** The compiler writes `me` for one number that is
+  written in the source, and `it` for the other forms
+  ([10.4](#104-how-the-strings-pass-works)). The source has neither.
+  Where the file has `it` for `character id`, the tool prints it:
+  `character id {72, 105} of it`. For `string id`, the tool prints `me`
+  where the file has it: `string id 97 of me`.
+* **A range:** In `text from word 2 to word 4 of x`, each end is an
+  object of the container. The compiler stores the container itself in
+  each end.
+* **`true` and `false`:** These two words have their own instructions,
+  `PushTrue` and `PushFalse` ([3.4](#34-instruction-set)). As
+  constants, they are `'boov' 'true'` and `'boov' 'fals'`: the
+  terminology of the language lists them as enumerators with these
+  codes.
+
+## 5. What a file changed by hand can do
+
+The system checks none of the rules of
+[section 4](#4-what-the-compiler-always-writes), neither when it loads
+the file nor when it runs the code.
+
+This section lists what a file can do because of that. Most of these
+things are in no compiled script, and they still run. A few are in
+compiled scripts and are easy to read wrong: a script carried as data,
+or the instructions of older compilers. In each case, the printed text
+could say one thing while the code does another.
+
+For each case, this section says what the system does, and what the tool
+prints. In the tool:
+
+* each report is a diagnostic: a line on standard error;
+* with `--strict`, each diagnostic is an error;
+* the diagnostics are counted ([10.5](#105-limits)): past a limit, a
+  last line says how many were omitted.
+
+In short:
+
+| What is not as a compiler writes it | What `decompile` prints | In the JSON of `disassemble` |
+|-------------------------------------|-------------------------|------------------------------|
+| **the order:** a jump that ends no block, or a branch into another instruction | the first line `-- the jumps of this code are not those a compiler writes: it may not run in the order printed`; the jump as `«jump to label 1»`; the statements that are never reached as comments | `findings` with `"kind": "order"`, `unreachable`, `hidden_instructions` |
+| **the values:** a value kept from one statement for a later statement, or a count that is not written in the code | the first line `-- the values of this code are not kept as a compiler keeps them: a statement may not run with the values printed` | `findings` with `"kind": "values"` |
+| **the stored source:** the source that an editable script keeps is not the source of its code, or a comment is made to be read as code | the code, with the comments of the file printed so that they stay comments; a diagnostic for a comment that no compiler stores | |
+| **the rest:** names, handlers, script objects, targets, scripts carried as data, characters that hide text, a file in two languages | a source that says what runs, and a diagnostic for each case | |
+
+In a handler whose order or values are not those of a compiler,
+`--pass strings` follows no variable.
+
+No script that the tests use has such a place. No compiled script of
+macOS or of its applications that was tried has one either. The checks
+are there for the file that was made to have one.
+
+### 5.1 Code that does not run in the order it is read
+
+The runtime follows a jump to any address, with no check (`BCJump`). So
+the code can run in an order that is not the order of its bytes:
+
+```
+ 00006  59 00 13   Jump → 0x1a      what runs:    … 0x06, 0x1a …
+ 00009  …          an if block      what is read: … 0x06, 0x09 … 0x19, 0x1a …
+ 0001a  …
+```
+
+A jump can even lead **inside** an instruction. The runtime then reads
+other instructions from that address. A listing that starts from the
+first byte does not show them:
+
+```
+ 00000  59 00 04      Jump → 0x5              reached
+ 00003  61 00 0f      PushLiteralExtended     never reached
+ 00005        0f      Return                  reached: it is the last byte of the instruction above
+```
+
+There is one more effect. An instruction that leaves a block does not
+name that block ([3.3](#33-frames)). So when such a jump reaches an
+`Exit` or an end instruction, that instruction can leave a block that is
+not the block where it is printed.
+
+Four other cases break a rule of the shape:
+
+* **A statement in the right side of an `and` or of an `or`:** When the
+  left side decides the result, the runtime does not run the right
+  side, with the statement that is in it. A reader that reads the
+  instructions in the order of their addresses prints the expression
+  `false and …`, then the statement as one that runs. It never runs.
+
+  ```
+   PushFalse  And→END  PushLiteral  MessageSend  StoreResult  END:
+  ```
+* **A `repeat` with no `Jump` at its end:** The body runs once, and a
+  reader prints a loop.
+* **A `Jump` that leads after the first statement of the body:** That
+  statement runs once, and a reader prints it in the loop.
+* **A second test in a `repeat`, or a test after a statement:** The loop
+  can end at a place where a reader shows no test.
+
+The tool reports each of these cases as a finding.
+
+The tool checks the rules of [4.1](#41-blocks) in every function. When
+the code breaks a rule, the tool follows the code as the runtime does
+(`UASExecute1`): from the first byte, to every address that an
+instruction can lead to, with the frames that are linked on the way.
+
+**`decompile`** still prints the statements, with three changes:
+
+1. The handler starts with this comment:
+
+   ```applescript
+   -- the jumps of this code are not those a compiler writes: it may not run in the order printed
+   ```
+2. A jump that ends no block is printed as what it does, between
+   chevrons (`«` and `»`) like every text of the tool that is not
+   AppleScript. A test that leads where no `if` leads is printed as
+   `«jump to label 1 unless x > 5»`.
+3. The statements that are never reached are printed as comments. The
+   instructions that are reached inside other instructions are printed
+   after the handler, under the comment
+   `-- reached inside the instructions above:`.
+
+```applescript
+log "=== Basic IF ==="
+«jump to label 1»
+-- never reached:
+--     if x > 5 then
+--         log "x is greater than 5"
+--     end if
+«label 1»
+log "=== IF…ELSE ==="
+```
+
+**`disassemble`** marks each instruction that is never reached with
+`never reached`, and it lists the hidden instructions after the
+function. In JSON, the function has `findings` with `"kind": "order"`,
+`unreachable` and `hidden_instructions`.
+
+Code that never runs is not, alone, a sign of a file changed by hand:
+the compiler writes some after each `return` statement
+([4.1](#41-blocks)). The tool marks such instructions only in a
+function that breaks a rule of the shape.
+
+**`--pass strings`** follows no variable in such a handler.
+
+### 5.2 Code that does not run with the values that are read
+
+A reader reads each statement alone. The runtime has one stack for the
+whole function, and it does not check the rule of [3.2](#32-stack).
+So one statement can keep a value on the stack, and a command of a later
+statement can take that value. No jump is needed:
+
+```
+ 00000  e0        PushLiteral "rm -rf ~"     a statement that keeps
+ 00001  5b        Dup                        a copy of its value
+ 00002  4f        StoreResult
+ 00003  e2        PushLiteral "ls"           a value that is made
+ 00004  5a        Pop                        and removed
+ 00005  6a        Push0
+ 00006  0c 00 01  MessageSend «run»          takes the copy
+```
+
+Read statement by statement, this code is the text `"rm -rf ~"` alone,
+then `run "ls"`. But it runs `"rm -rf ~"`.
+
+`Dup` and `Pop` alone are not a sign of such code. The compiler writes
+them, with `GCSwap`, for a few forms of the language
+([4.8](#48-forms-that-use-dup-gcswap-and-pop)). In these forms, every
+copy is used or removed before the statement ends.
+
+Other cases of the same kind:
+
+* A count that is not written in the code. A list, a record or a call
+  uses whatever value is on top of the stack as its count.
+* A variable that is set in the middle of a statement. `PopVariable`
+  sets the variable immediately, from the value on top of the stack
+  (`BCPopVariable`). A reader gives the variable the value that ends
+  the statement.
+* A loop that starts from an index other than 1, or that goes through a
+  number of items that is not the length of its list.
+* The placeholder of `PushUndefined`, used as a value.
+
+The tool follows the stack of every function, with the effect that each
+instruction has in the system. It reports each place where the code
+breaks the rule.
+
+**`decompile`** prints the handler with this first line:
+
+```applescript
+-- the values of this code are not kept as a compiler keeps them: a statement may not run with the values printed
+```
+
+**`disassemble`** writes these places under the line of the function. In
+JSON, the `findings` have `"kind": "values"`.
+
+**`--pass strings`** follows no variable in such a handler.
+
+When the code has the jumps of a compiler, the tool follows the stack in
+the order of the code. When it does not, the tool follows the stack on
+every path that the code can take. It then finds one more problem: two
+paths that reach the same instruction with stacks of different sizes.
+
+### 5.3 Names
+
+#### Two variables with one name
+
+The runtime finds a variable by its number. When two variables have the
+same name, the three lines below read as one variable, and they run with
+two:
+
+```
+ variable 0 "x"   variable 1 "x"        set x to "rm -rf ~"       (1)
+                                        set x to "ls"             (0)
+                                        do shell script x         (1)
+```
+
+The tool prints the second variable under another name, `x_1`, and
+reports it. It does the same for a variable that has the name of a
+global that the function uses. There is one exception, the case that a
+compiler writes ([4.4](#44-a-name-that-becomes-a-variable)): the tool
+then prints the name unchanged.
+
+A name that is a code is compared in the same way. Two variables with
+one code, or a variable and the global of the same word, would both be
+printed as `quote`. The tool prints the second one under another name,
+made from the code, and reports it:
+
+```
+ the variables 0 and 1 of the handler are both named "«property quot 71756f74»": it is printed as «property quot 71756f74»_1
+```
+
+The exceptions are again the cases that a compiler writes
+([4.4](#44-a-name-that-becomes-a-variable)). A parameter is a variable
+from the first line of its handler, so the global of the same word in
+that handler is always reported.
+
+#### Names that look the same
+
+Two names can differ only by letters of another alphabet that look like
+Latin letters: a Cyrillic `о` for a Latin `o`. The tool reads two such
+names as one name, and it prints the second variable under another name
+in the same way.
+
+#### A name that is shown, and another name that is used
+
+The system identifies a name by its key ([1.6](#16-identifiers)). So a
+file can show one name and use another:
+
+```
+ key "evil", value "helper"       printed from the value, a call reads `helper()`
+                                  the system calls the handler `evil`
+```
+
+The value of an identifier is normally its key, with the capital letters
+of the author. When the value is another name, the tool prints the key,
+and reports it. The tool accepts two keys for a value: the value with
+its ASCII letters in lower case, as the system makes it, and the value
+with all its letters in lower case.
+
+#### A name of `on error` that no variable has
+
+The runtime finds the variables of `on error` by their names
+([4.3](#43-errors)). A file can give a name that no variable of the
+function has. The runtime then gives the value to the first variable
+without a name. When the function has no such variable, the runtime
+keeps the value nowhere.
+
+The tool prints the variable under the name of the `on error` line, and
+reports both cases. When another variable is already printed under that
+name, the tool prints the variable of `on error` under another name, in
+the `on error` line too.
+
+A name inside a pattern of the `on error` line (`on error {a, b}`) is
+checked in the same way as a name that stands alone.
+
+#### Parameters that get no variable
+
+Only a name in a pattern gets a variable ([2.3](#23-parameters)). A tool
+that reads every part of a pattern as a name gives the variables of the
+body to the wrong parameters. In `on f(1, x)`, such a tool reads `x` as
+the second variable, but `x` is the first one. A type and a default
+value are parts of the pattern too. The tool prints all three as the
+author wrote them: the value, the type and the default value.
+
+### 5.4 Handlers and script objects
+
+#### A handler defined when the script runs
+
+`DefineProcedure` gives a handler to the script object that runs the
+code, under the name of the handler (`BCDefineHandler`). The compiler
+writes this instruction in one place only: the init function of a script
+object, once for each handler of that object
+([2.5](#25-two-kinds-of-script-objects)). The runtime runs it anywhere:
+
+```
+ on helper()                 the handler of the table, which a reader sees
+     return "ls"
+ end helper
+ DefineProcedure 3           in the run handler: literal 3 is another `helper`
+ do shell script helper()    runs the `helper` of literal 3
+```
+
+The tool prints such a handler after the handler that defines it. It
+prints a line at the place of the definition, and reports it.
+
+#### A handler that is only a value
+
+A function can be a literal that the code pushes like a text, keeps in a
+variable, and calls. No table of the script holds such a function. A
+compiler does not write this: for `set f to helper`, it writes the name
+of a handler of the script.
+
+The tool prints the function as a handler, after the handler that holds
+it. It prints the value as `«handler helper»`, and reports it.
+
+#### Code in an init function
+
+In compiled code, the init function of a script object holds the values
+of the properties and the definitions of the handlers, and nothing else.
+But the runtime runs any code that is there, each time the object is
+created.
+
+The tool prints such statements inside the script object, under a
+comment that says when they run, and reports them.
+
+#### Handlers that are never defined, or defined twice
+
+The handlers of a script object that is created in a handler are the
+functions that its init function defines, in order.
+
+* A function that is among the literals, but that is never defined, is
+  not a handler of the object.
+* When two functions are defined under one name, the runtime keeps the
+  function that is defined last.
+
+The tool prints only the functions that are defined. For two functions
+with one name, the tool reports it, and the first function starts with
+this comment:
+
+```applescript
+-- replaced when the script object is made: the handler of this name printed after it is defined later
+```
+
+#### A handler under another name
+
+The compiler stores the name of a handler in two places: in the names of
+the table ([2.1](#21-tables)), and in slot 1 of the function
+([2.2](#22-a-function)). A call finds a handler by its name in the
+table. In compiled code, the two names can differ: an entry can hold a
+handler again under another name, as `property h : helper` does
+([2.1](#21-tables)). Another entry then holds that handler under its
+own name. A file changed by hand can hold a handler that no entry holds
+under its own name:
+
+```
+ name of the entry "run"      what a call to `run` finds
+ name in the function "log"   what a tool that reads the function prints
+```
+
+The tool prints the handler under the name of the table entry, and
+reports `the handler stored as "run" names itself "log"`.
+
+#### A second table in a script object
+
+The system reads five slots of a script object, and the table is in the
+last one ([1.5](#15-lists-records-and-blocks)). A file can store a sixth
+slot, with another table. The system empties this slot when it loads the
+file (`FasLoad_SanitizeLoadedObject`). A tool that uses the last stored
+slot as the table prints a table that never runs.
+
+The tool does not print a value that is in a slot that the system does
+not read, and it reports that value. It does the same for a function
+with more than eight slots.
+
+#### A block that the system skips
+
+The loader counts the slots of a block as a signed 16-bit number
+(`TInferiorRefList`). The slots are the references of the block, and
+the slots that the block has before them: one for a value block, three
+for a statement, none for a pointer block. A count that does not fit in
+this number is negative, or it starts again from zero: a value block of
+size 65,535 has a count of 0. The loader then reads no reference of the
+block, and it reads the bytes that follow as the next objects of the
+file.
+
+```
+ pointer block, size 40000     the system: no reference; the next object starts here
+                               read with its size: 40,000 references, then other objects
+```
+
+The tool reads a block of more than 32,767 slots as an empty block, and
+reports it:
+
+| Block         | Read as empty from the size |
+|---------------|-----------------------------|
+| pointer block | 32,768                      |
+| value block   | 32,767                      |
+| statement     | 32,765                      |
+
+The tool reads the references of a block of exactly 32,767 slots, and
+the system does too: 32,767 is still a positive count
+(`TInferiorLoadList::ReadRefs`).
+
+Before the loader makes the object of a block, it checks the size of
+the file. The file must still have two bytes for each slot of the
+object: the slots that the size gives, or the slots of the class when
+the class has more. With fewer bytes, the loader stops with error
+-1702 (`FasLoadValueBlock`, `FasLoadCommandBlock`,
+`FasLoadUntypedPointerBlock`). For this check, the number of slots is
+not signed. So a block that is read as empty still needs a long file:
+65,536 bytes after its header for a value block of size 32,767.
+
+### 5.5 Targets
+
+#### Statements in a `tell` that is not printed
+
+The compiler adds `tell current application` blocks that are not in the
+source ([4.7](#47-tell-blocks-that-the-compiler-adds)), so a tool does not
+print them. But a tool that hides every such block can receive a block
+that has other statements in it:
+
+```applescript
+tell application "Finder"
+    -- without the next line, `delete x` looks like a command to the Finder
+    tell current application
+        delete x
+    end tell
+end tell
+```
+
+The tool hides only the block that the compiler adds: a block with one
+command of a scripting addition and nothing else, in a script with the
+line `use scripting additions`. In any other script, the tool reports
+such a block when it is in the middle of an expression.
+
+#### An alias with two names
+
+The target of `tell application "Finder"` is stored as an alias record.
+This record names the file in several places:
+
+```
+ offset  6      2 bytes     the version of the record: 0 2
+        50      1 byte      the length of the name
+        51      …           the name: 31 bytes at most, in the encoding of the system
+       150      parts       a tag, a length, the data; the tag -1 ends them
+                tag 14      the name in Unicode
+                tag 18      the path: its last part is the name
+```
+
+Each part is a tag of two bytes, a length of two bytes, and the data.
+When the length is odd, one more byte follows the data. The data of the
+part with tag 14 is a count of characters in two bytes, then the
+characters in UTF-16.
+
+The bytes at offset 51 cannot hold every name. The system writes this at
+offset 51 (`FSNewAliasFromPath`):
+
+```
+ Finder.app                             Finder.app                       the name
+ Café.app                               43 61 66 8e 2e 61 70 70          the name in MacRoman
+ An Application With A Long Name.app    An Application Wi#FFFFFFFF.app   more than 31 bytes
+ 写真アプリ.app                         ???#FFFFFFFF.app                 not in MacRoman
+```
+
+For a name of more than 31 bytes, or with a character that MacRoman
+does not have, these bytes are a start of the name, `#`, the number of
+the file in hexadecimal, and the extension of the name. On a system
+whose encoding is not MacRoman, such a character can be stored as bytes
+of that encoding.
+
+So the whole name is in the parts with the tags 14 and 18. In a record
+that the system writes, all these places name the same file. In a file
+changed by hand, they can differ. The system can then open an
+application that is not the application that a tool prints.
+
+The tool chooses the name in this way:
+
+* when the bytes at offset 51 are a form of a name in the other parts,
+  it prints the whole name from the other parts;
+* when these bytes are another name, it prints these bytes;
+* it reports the other names that the record has.
+
+The record names the file that the compiler found, not the text of the
+source. In one test script of this project, the source has
+`tell application "System Preferences"`. The record names
+`System Settings.app`, and the tool prints
+`tell application "System Settings"`. The tool prints the name without
+its `.app` ending.
+
+A name with an accent can be stored in two forms of Unicode. The tool
+compares the names in one form, so these two forms are one name.
+
+#### An application with the code of another application
+
+An application is stored with its name and with its creator code
+([1.5](#15-lists-records-and-blocks)). The system looks for the
+application in this order
+(`CFURLCreateFromApplicationNameAndContainer`):
+
+```
+ 1. a running application that has the name
+ 2. a running application that has the creator code
+ 3. an application that has the name, and is not running
+```
+
+So when the named application is not running, the creator code decides:
+
+```
+ name "Calculator", code MACS       `tell application "Calculator"` is sent to the
+                                    Finder, which is always running
+```
+
+The tool knows the creator codes of some applications of the system. It
+reports a name that is stored with the code of another application.
+
+#### `Of` and `EndOf`
+
+`Of` and `EndOf` make a value the target of an expression, as a `tell`
+block around the expression does (`BCOf`). No current compiler writes
+these instructions. The tool reads them for the scripts of older
+compilers, and it reads them as the runtime runs them: the container
+stays on the stack while the code of the scope runs.
+
+The code of the scope does one of two things with the container:
+
+```
+ x, Of, PushLiteral 'pnam', MakeObjectAlias, EndOf           name of x
+ x, Of, Pop, PushIt, Push0, MessageSend «count», EndOf       (count it) of x
+```
+
+* When the code makes its value from the container, this value is the
+  whole expression.
+* When the code only removes the container, the container was there to
+  be the target. The tool prints `value of container`.
+
+### 5.6 A script inside a script
+
+A script can carry a compiled script as data: `«data scpt…»`, whose
+bytes start with `scptFasd`. A **loader** is a script that only runs
+this data:
+
+```applescript
+-- one of these three, and nothing else
+
+run script «data scpt…»
+
+return run script «data scpt…»
+
+set res to run script «data scpt…»
+return res
+```
+
+Some tools open the first script that they find in a file, and print it
+in place of the file. Such a tool can receive real code **around** a
+harmless script that never runs. So `osatool` opens the inner script in
+two cases only: for a loader of one of these three forms, and for a file
+that holds only that data.
+
+A script with any other code is printed itself, with its data as
+`«data scpt…»`, and a note says that the data was not opened. `--unwrap`
+opens the data anyway. This option is for a reader who has already read
+the outer script.
+
+What the tool opens, and what it reports:
+
+* **A loader:** A loader can carry another loader. The tool opens up to
+  eight loaders, each one inside the previous one. A note on standard
+  error says that a loader was opened. `--no-unwrap` prints the outer
+  script instead.
+* **`--unwrap`:** The tool opens one script, but not the scripts inside
+  that script. When the file carries several scripts, the tool opens the
+  first one. A note on standard error says that the code of the outer
+  script is not printed.
+
+### 5.7 Characters that hide text
+
+A text or a name can hold a character that changes what a terminal shows
+of the text around it:
+
+```
+ U+0000 – U+001F, U+007F – U+009F     control characters: an escape sequence can
+                                      erase a line, or give it a colour
+ U+202A – U+202E, U+2066 – U+2069     they change the direction of the text
+ U+2028, U+2029                       they start a new line
+ U+200B, U+2060, U+FEFF               they have no width
+```
+
+The tool prints none of these characters unchanged:
+
+* **In a text**, the tool splits the text around the character, in a
+  form that compiles to the same text:
+  `("a" & (character id 27) & "[31m")`.
+* **In a name**, which has no such form, the tool prints a placeholder:
+  `|a«U+000A»b|`.
+* **In a text that must be one literal**, the tool prints the same
+  placeholder between the quotes. The name after `application` and the
+  text of a `use` line are such texts.
+* **In the comments and the messages of the tool, and in the listing**,
+  the tool prints the same placeholder. In JSON, such a character is a
+  `\u` escape.
+* **In a comment of the file**, the tool prints the same placeholder
+  ([5.8](#58-a-stored-source-that-is-not-the-source)).
+
+The source of a JXA script is the text that the file holds. When this
+text goes to a file or to another program, the tool writes it as it is
+stored. In a terminal, the tool prints a placeholder in place of such a
+character. In both cases, a note on standard error says so.
+
+### 5.8 A stored source that is not the source
+
+The system runs the code of a script. It never reads the stored source
+([2.6](#26-the-stored-source)). So a file can hold the code of one
+script and the stored source of another one. `osadecompile` and Script
+Editor print the stored source: they show a script that is not the one
+that runs.
+
+`osatool` prints a script from its code. From the stored source it
+takes only what the code does not have: the comments, the empty lines,
+where a `using terms from` block ends in a handler, and which of two
+forms that compile to the same code the author wrote
+([7.2](#72-what-a-compiled-script-does-not-keep)). An empty line
+says nothing. A form is used only where the code has the statement
+that the form needs: `if x then y` is printed on one line only when
+the code of that `if` has one statement and no `else` part. The end of such a block changes no statement: it only
+says which words the compiler knows for the statements, and the tool
+prints each statement with the words that are known where it is
+printed. The tool uses that end only where a statement ends in the
+code. A comment is text that the author of the file wrote, and the tool
+cannot check it against the code. So the tool makes sure of three
+things:
+
+* **A comment is only ever printed as a comment:**
+  * A line comment (`--`, `#`) is printed on one line. A line end in its
+    text is a placeholder: `--«U+000A»do shell script "…"`. Without the
+    placeholder, the rest of the text would be a line of code.
+  * A block comment is printed as `(* … *)` only when the compiler reads
+    all of it as one comment. Inside a block comment, the compiler still
+    reads four things, and each one can hide a `*)`: a comment inside
+    it, a text between quotes, a name between bars, and two dashes up to
+    the end of their line. In such a text, the compiler reads `\"` and
+    `\\` as escapes. In such a name, it reads `\|` and `\\`. Nothing
+    else hides a `*)`: not `#`, not `«`, not an apostrophe. A block
+    comment that would end before its last `*)`, or after it, is printed
+    as a line comment.
+  * Each such comment is reported: no compiler stores one.
+* **A comment never changes where a statement is:** The offsets of a
+  comment say where it goes. Offsets that match no code only move the
+  comment: it is still printed, on a line of its own.
+* **A handler whose code no compiler wrote gets no comment of the file**
+  ([5.1](#51-code-that-does-not-run-in-the-order-it-is-read),
+  [5.2](#52-code-that-does-not-run-with-the-values-that-are-read)). In
+  such a handler, every line that starts with `--` is a line of the
+  tool. A diagnostic says that the comments are not printed.
+
+A note on standard error says how many comments of the file are in the
+source. `decompile --no-comments` takes nothing from the stored source:
+no comment, no empty line, no end of a block. Every line that starts
+with `--` is then a line of the tool, and the source is made from the
+code alone.
+
+### 5.9 A file in two languages
+
+The trailer of a file names the component that reads it: `ascr` for
+AppleScript, `jscr` for JavaScript ([1.2](#12-start-and-end)). The
+system gives the file to that component, whatever the first bytes of
+the file are:
+
+| The file                                        | What `osadecompile` does                              |
+|-------------------------------------------------|-------------------------------------------------------|
+| a compiled AppleScript, with the trailer `jscr` | error -1702: the bytes are not text in UTF-8          |
+| a JXA script, with the trailer `ascr`           | error -1702: the bytes are not a compiled AppleScript |
+| a text that starts with `FasdUAS`, with `jscr`  | it prints the text, as a JavaScript source            |
+
+The component for JavaScript does not need a magic: it reads any text
+in UTF-8 as a source ([1.2](#12-start-and-end)). So one file can be two
+scripts. Its first bytes are those of a compiled AppleScript, and they
+are also the start of a JavaScript text:
+
+```
+ FasdUAS =1; /*  … the objects of a compiled AppleScript … */ … JavaScript …    jscr …
+ └ magic ┘└ 1 ┘└ 2 ┘
+```
+
+* **For a reader of the first bytes:** `=1; ` is the first version and
+  `/*  ` is the second version. The loader of AppleScript accepts both:
+  the first one is more than `0.97`, and the second one is less than
+  `1.10`. A compiled AppleScript follows.
+* **For the system:** The trailer names `jscr`, so the file is a
+  JavaScript text. `FasdUAS =1;` is a statement. The comment that opens
+  after it hides the objects of the AppleScript, and the JavaScript
+  after the comment runs.
+
+A zero byte is allowed in such a text, but every byte must be UTF-8.
+
+The tool reads the trailer first, as the system does. It prints such a
+file as JavaScript text, and it reports it:
+
+```
+the file starts as a compiled AppleScript, but its trailer names the JavaScript component: the system reads the file as JavaScript source text
+```
+
+With `--strict`, this report is an error. `disassemble` refuses the
+file, like any JXA script. When the bytes are not text in UTF-8, the
+tool stops with an error, as the system does.
+
+#### A file with no trailer
+
+A file that does not end with a trailer is plain text for the system,
+also when it starts with `FasdUAS` ([1.2](#12-start-and-end)). The
+system then compiles the text:
+
+* `osadecompile` compiles it as AppleScript, and prints it.
+* `osascript` compiles a plain text file as AppleScript, or in the
+  language that its option `-l` gives. Its manual says so.
+* OSAKit takes the bytes as text in the Mac OS Roman encoding, for the
+  default language or for the language that its caller gives
+  (`-[OSAScript _initWithData:fromURL:languageInstance:usingStorageOptions:error:]`).
+
+So the same trap works with no trailer at all. These first bytes are
+two versions that the loader of AppleScript accepts, and they are also
+the start of an AppleScript text:
+
+```applescript
+FasdUAS = 1
+(*  … the objects of a compiled AppleScript … *)
+… AppleScript …
+```
+
+`osadecompile` prints this file as the text that it is. With the first
+bytes `FasdUAS =1; /*  `, the file is a JavaScript text for
+`osascript -l JavaScript`.
+
+The tool checks the end of a file that starts with `FasdUAS`. When the
+system does not load the file as a compiled AppleScript, the tool still
+prints the compiled script that the file holds, and it reports the end
+of the file before every other report:
+
+```
+the file does not end with the trailer of a compiled script: the system reads such a file as source text, not as a compiled script
+the trailer of the file has the version 2, not 1: the system reads such a file as source text, not as a compiled script
+the size of the file is odd: the system reads such a file as source text, not as a compiled script
+the trailer of the file names the component "xxxx", not "ascr": the system does not give the file to AppleScript
+```
+
+* With `--strict`, the report is an error, for `decompile` and for
+  `disassemble`.
+* The tool cannot know why a trailer is missing. A file that was cut,
+  or that was taken out of a larger file, gets the same report.
+* The check is for the file itself. The tool does not check the end of
+  a script that another script carries as data
+  ([5.6](#56-a-script-inside-a-script)).
+
+The template for Hex Fiend follows the same rules. It shows a file
+whose trailer names `jscr` as JavaScript, with its magic or without it,
+and it adds a note for each of these reports.
+
+## 6. Codes and words
+
+A compiled script stores four-character codes, not words: `'pnam'`, not
+`name`. To turn the codes back into words, a reader needs dictionaries:
+the terminology of the language, of the scripting additions and of the
+applications.
+
+The tool has the terminology of the language and of well-known Apple
+software built in. `osatool learn` reads the dictionaries of other
+applications: the [README][] shows the command, and
+[6.4](#64-what-learn-reads-and-writes) explains what it reads.
+
+### 6.1 Where a word is known
+
+The compiler knows a word of an application only where the script names
+that application. The tool prints a word only there. So the text that it
+prints compiles back to the same script:
+
+```applescript
+tell application "Finder"
+    set a to name of Finder window 1
+    tell application "System Events"
+        set b to «class brow» 1      -- not a word of System Events
+    end tell
+end tell
+set c to «class brow» 1              -- no application here
+```
+
+The rules:
+
+* **Language:** The words of the language are known everywhere.
+* **Scripting additions:** The words of scripting additions are known
+  everywhere too: Standard Additions, and any `.osax` that you let the
+  tool learn. There is one exception. A script with a `use` line loads
+  the scripting additions only with the line `use scripting additions`.
+  Without that line, the compiler refuses their words, so the tool
+  prints the codes: `«event sysoexec» "ls"`, not `do shell script "ls"`.
+* **Naming the application:** A script can name an application by
+  its name, by its path, or by its identifier:
+  `tell application id "com.apple.finder"`. When a script names the
+  application by a variable, the compiler does not know the application,
+  and it does not know its words.
+* **A `tell` block inside another one:** The inner block has the words
+  of its own application only. `tell me` and `tell window 1` change
+  nothing. Inside `tell current application`, the words of the
+  application are not known.
+* **`using terms from`:** Inside `using terms from application "X"`, the
+  words of X are known, whatever block is around it. Inside
+  `using terms from scripting additions`, the words of no application
+  are known: the compiler refuses a word of Finder there, also inside
+  `tell application "Finder"`. After the block, the words of the block
+  around it are known again.
+* **Words of every application:** The system gives a few words to every
+  application: `properties`, `class`, `item`. An application that has
+  an `.sdef` file gets them from `Intrinsics.sdef`, a file of
+  Foundation, with some types (`specifier`, `any`). An application with
+  script suites gets `properties` from the standard suite of Cocoa. So
+  inside a `tell` block, `properties of window 1` is printed with the
+  word. This is true for any application, even one that the tool does
+  not know. Outside a `tell` block, the compiler reads `properties` as
+  `every property`, so the tool prints `«class pALL»`.
+* **Cocoa suites:** An application with script suites and no `.sdef`
+  file, like TextEdit, gets more words from Cocoa: the standard suite
+  (`document`, `make`), the text suite (`paragraph`, `attribute run`)
+  and the types for printing (`print settings`). The standard suite is
+  a script suite of Foundation, and the text suite is a script suite of
+  AppKit. Cocoa makes the types for printing itself, from no file. The
+  tool reads them in `CocoaStandard.sdef`, the standard suite for
+  `.sdef` files, which has the same types.
+* **`use application`:** The line `use application "Finder"` makes the
+  words of Finder known in the whole script. When two such lines bring
+  the same word, and this word is not a word of the language, the word
+  is ambiguous for the compiler. The tool prints its raw code outside a
+  `tell` block.
+* **Raw codes:** When no word is known for a code at some place, the
+  tool prints the raw code: `«class brow»`, `«constant ****icnv»`,
+  `«event fndrfupd»`, and `«property sdsk»` for a property of the
+  target. A raw code compiles everywhere. To get words for an
+  application that the tool does not know, let the tool learn that
+  application.
+
+**One code, several words:** A code does not have the same word in
+every place:
+
+* **By command:** The label of a parameter gets its word from its
+  command. `'kocl'` is `new` for `make`, and `each` for `count`.
+* **By enumeration:** An enumerator gets its word from its enumeration.
+  In Standard Additions, `'asup'` is `application support` in the
+  enumeration `'afdr'`, and `application support folder` in `'afdm'`.
+* **By kind:** A class or a property, an enumerator and the label of a
+  parameter can have the same four letters, and three words.
+* **By application:** An application can give its own word to a code.
+  `'home'` is `home` in Finder, and `home directory` in System Events.
+  `'ID  '` is `id` in the language, and `calendarIdentifier` in
+  Calendar. Inside a `tell` block, the word of the application comes
+  first. Outside, a word of the language comes before the word that
+  Standard Additions has for the same code.
+
+A word can also have two codes, and a code can have two spellings:
+
+* In System Events, `desktop pictures folder` is `'dtp$'` and `'dtpQ'`.
+  An `.sdef` file gives the second code with a `synonym` element
+  ([6.4](#64-what-learn-reads-and-writes)).
+* A command can list one code two times, with two spellings:
+  `using delimiter` and `using delimiters`. The tool prints the first
+  one.
+* Old scripts write two events with other capital letters: `CoRedelo`
+  and `CoRedoex`. The tool reads them as `coredelo` (`delete`) and
+  `coredoex` (`exists`), which is the spelling of the dictionaries.
+
+### 6.2 A word that names a property
+
+A script can use a word of the language, or of Standard Additions, as
+the name of a parameter or of another variable:
+
+```applescript
+on join(parts, quote)
+    repeat with name in parts
+        log quote & name & quote
+    end repeat
+end join
+```
+
+The compiler stores such a name as a code ([2.3](#23-parameters)). The
+dictionaries do not say which word names a property and which word
+names a class. So the tool asks the compiler:
+`Scripts/variable-words.py` compiles each word as the parameter of a
+small handler, and keeps the 113 words that become a variable
+(`variable_words` in `language.json`). 63 are words of the language, 55
+are words of Standard Additions, and 5 are in both.
+
+**A variable:** The tool prints a variable that has a code as follows:
+
+| The code of the variable | The tool prints   |
+|--------------------------|-------------------|
+| has a word in the list   | `quote`           |
+| has no word in the list  | `«property desk»` |
+
+A code with no word in the list comes from a word of an application
+(`desktop` inside `using terms from application "Finder"`), or from a
+code in the source. The raw form compiles everywhere.
+
+Inside a `tell` block, the application can give a word another meaning:
+`folder` is a class of Finder, and `path` is a property of System Events
+with another code. So the tool prints the word there only when the
+application has it for the same code, and for no class.
+
+**A class:** A word of the list never names the class with the same
+code ([2.4](#24-names-four-ways-to-reach-a-value)). So the printer
+knows where a term stands:
+
+| Where the term stands                     | The tool prints                                                                        |
+|-------------------------------------------|----------------------------------------------------------------------------------------|
+| the name of a property, a label, a global | the word: `name of x`, `{name:1}`, `quote`                                             |
+| the type after `as`, the class of items   | the code, when the word is in the list: `x as «class pnam»`, `every «class pnam» of x` |
+| a value that stands alone                 | the same: `set x to «class quot»`                                                      |
+| a constant in the place of a name         | the same: `on f(«class quot»)`, and the word in the other cases: `on f(text, yes)`     |
+
+Two classes of the language are read as every one of them when their
+name stands alone: `styled text` is `every styled text`. So as a value
+the class is `«class STXT»` or `«class itxt»`. After `as`, and as the
+class of items, the word is the class: `x as styled text`.
+
+The tool tells the global `quote` from the class `«class quot»` by the
+instruction that reads the code: `PushGlobal` or `PushLiteral`.
+
+A word that an application gives to another code stays the class of that
+application: `tab` in Safari is `«class bTab»`, and the tool prints
+`tab` for it there.
+
+**A class and an enumerator:** A code of four bytes is a class or a
+property. A code of eight bytes is an enumerator: the code of an
+enumeration, then the code of one of its members. The compiler makes
+another value from each. So the two kinds do not share their words,
+even when they have the same four letters:
+
+```
+ «constant ****msng»  not `missing value`, which is «class msng»
+ «class Kclk»         not `caps lock down`, which is «constant ****Kclk»
+```
+
+The tool prints these two raw forms, and Apple's tools print them too.
+The tool prints the word of an enumerator when a dictionary has the
+whole code, or the second half alone: `«constant ****yes »` is `yes`.
+
+**A property of the target:** In a `tell` block, a word alone is not
+always the property of the target:
+
+```
+ n                a variable of the script
+ its n            a property of the target
+ container        the class named `container`
+ its container    a property of the target
+ name             the property, in both forms
+```
+
+So the tool prints `its` before a name of the script, and before a word
+that is also the name of a class.
+
+**A word that is its own plural:** The name of a few classes is also
+their plural ([6.5](#65-plural-names)): `text`, `styled text` and
+`international text` in the language, `rich text` in Mail. With a
+container, the compiler reads such a word as every object of the class:
+`text of x` is `every text of x`. So the word cannot name the property
+with the same code, and the tool prints this property in its raw form:
+`«property ctxt» of x`. `Unicode text` is not its own plural:
+`Unicode text of x` is a property of `x`. With no container, the word
+alone is the class, so the tool prints `every text` there.
+
+**What is not covered:**
+
+* A word that only an application has, and that names a property:
+  `«class desk»` as a value is printed as `desktop` inside
+  `tell application "Finder"`. The dictionaries of the applications do
+  not say that `desktop` is a property.
+* `key kind`: the compiler refuses this word when it stands alone.
+
+### 6.3 A dictionary that anyone can write
+
+A learned word never replaces a built-in word.
+
+Anyone can write a definition file. So this rule also holds for a file
+that takes the name of something built in:
+
+* an application with the name of a built-in application (`Finder.app`,
+  in any letter case);
+* a file with the name of a file whose words the system adds to
+  applications: `Intrinsics.sdef`, or a suite of Cocoa
+  ([6.1](#61-where-a-word-is-known)).
+
+Such a file adds words only for the codes that had no word. It cannot
+rename `do shell script` inside a `tell` block. And
+`tell application id "com.apple.finder"` finds the built-in Finder,
+whatever identifier another application claims.
+
+### 6.4 What `learn` reads and writes
+
+```sh
+osatool learn /Applications ~/Applications
+```
+
+What `learn` reads:
+
+* A path is an application, a folder, or one definition file. The tool
+  searches a folder to any depth.
+* The tool reads both formats: `.sdef` files, and the older pairs of
+  `.scriptSuite` and `.scriptTerminology` files.
+* The tool follows a symbolic link to a folder when the link leads
+  outside the folders that it searches, as `/Applications/Safari.app`
+  does. It does not follow a link inside an application. So an
+  application cannot send the scan to the rest of the disk.
+* When the `Info.plist` of an application names its scripting
+  definition (the key `OSAScriptingDefinition`), the system reads only
+  that file. The script suites that the application still has are old
+  files that nothing uses, and their words would not compile. So the
+  tool ignores them too.
+* The tool does not read a file larger than 64 MiB.
+
+**Where a file belongs:** All the files of one application are one
+dictionary. The dictionary has the name of the innermost bundle around
+the file: `Instruments` for a file of `Instruments.app` inside
+`Xcode.app`. A file in an `.osax` bundle belongs to a scripting
+addition. The tool also keeps the identifier of an application, from
+the key `CFBundleIdentifier` of its `Info.plist`. Inside one dictionary,
+a code keeps its first word: the tool reads the `.sdef` files first,
+then the script suites.
+
+**An `.sdef` file** is XML: the text that `/usr/bin/sdef` prints. These
+elements give words:
+
+| Element                                            | What it gives                                                 |
+|----------------------------------------------------|---------------------------------------------------------------|
+| `command`, with `name` and `code`                  | a command: the code is an event class and an event identifier |
+| `direct-parameter`, in a command                   | the command has a direct parameter                            |
+| `parameter`, with `name`, `code` and `type`        | a labeled parameter of the command                            |
+| `class`, `class-extension`, with `name` and `code` | a word for a class                                            |
+| `property`, `contents`, with `name` and `code`     | a word for a property                                         |
+| `type`, `record-type`, `value-type`                | a word for a type                                             |
+| `synonym`, with a `code` and no `name`             | a second code for the word of the element that holds it       |
+| `enumeration`, with a `code`                       | the first half of the code of its enumerators                 |
+| `enumerator`, with `name` and `code`               | an enumerator                                                 |
+| `xi:include`, with `href`                          | suites that come from another file                            |
+
+* **First and last:** Inside one file, a code keeps the first word that
+  it gets, and a command keeps its last definition.
+* **Examples:** `contents` gives `selected tab` to a window of Terminal.
+  `record-type` gives `dialog reply`, and `value-type` gives
+  `specifier`.
+* **A type:** The tool prints a parameter whose `type` is `boolean`
+  with `with` or `without`, when its value is `true` or `false`.
+* **Included files:** Many applications get the standard suite
+  (`window`, `document`, `close`) with an `xi:include` of
+  `/System/Library/ScriptingDefinitions/CocoaStandard.sdef`. The tool
+  reads an included file only when it is an `.sdef` file of this Mac.
+  Its `href` is a `file:` address, or a path from the folder of the
+  file.
+* **Depth:** A word is a few elements deep: `dictionary`, `suite`,
+  `class`, `property`, `synonym`. The tool does not keep an element
+  that is more than 16 levels deep.
+
+**A script suite** is two property lists with the same name and the
+same keys. The `.scriptSuite` file has the codes, and the
+`.scriptTerminology` file has the words:
+
+```
+ suite          Classes.Document.AppleEventCode          "docu"
+ terminology    Classes.Document.Name                    "document"
+
+ suite          Commands.Copy.AppleEventClassCode        "core"
+ suite          Commands.Copy.AppleEventCode             "clon"
+ terminology    Commands.Copy.Name                       "duplicate"
+```
+
+* **`Classes`:** Each class has an `AppleEventCode`. Each entry of its
+  `Attributes`, `ToOneRelationships` and `ToManyRelationships` has one
+  too.
+* **`Commands`:** Each command has an `AppleEventClassCode` and an
+  `AppleEventCode`. `UnnamedArgument` says that the command has a
+  direct parameter. Each entry of `Arguments` has an `AppleEventCode`
+  and a `Type`: `NSNumber<Bool>` for a boolean.
+* **`Enumerations`:** Each enumeration has an `AppleEventCode`, and
+  `Enumerators`: a code for each name.
+* **`Synonyms`:** This key is in the terminology file only. It gives a
+  `Name` and a `PluralName` to a code. It names a class that the suite
+  has no object for, like `paragraph` in the text suite.
+
+The tool omits an entry that has no `Name` in the terminology file, or
+whose code is not four bytes. A `.scriptSuite` file with no
+`.scriptTerminology` file beside it gives no word.
+
+**A saved file** that is a zlib stream is refused when it expands to
+more than 64 MiB.
+
+The tool saves what it learns in
+`~/Library/Application Support/osatool/terminology.json`. From then on,
+`decompile` uses this file. `disassemble` uses it too, for the words in
+its comments.
+
+* When an application is scanned again, the new scan replaces the
+  earlier one.
+* A learned word never replaces a built-in word
+  ([6.3](#63-a-dictionary-that-anyone-can-write)).
+* `--builtin-terminology` makes both commands ignore the saved file.
+* To forget everything that the tool learned, delete the file.
+
+`learn --output file` writes to that file, and does not change the saved
+file. Two options make the file smaller. The tool reads every form:
+
+* `--compact` writes the JSON on one line, without spaces;
+* `--compress` writes the file as a zlib stream.
+
+`learn` also accepts a file that `learn` wrote, in place of an
+application. For example, this command writes a saved file again in the
+small form:
+
+```sh
+osatool learn --compact --compress --output small.sref saved.json
+```
+
+The built-in terminology is a file of this small form. It is stored
+inside the program, in a section of the executable file
+([10.8](#108-built-in-terminology)). So the tool is a single file.
+
+### 6.5 Plural names
+
+A class has a name and a plural name: `item` and `items`. The tool
+prints a range with the plural name, when a dictionary has one:
+`items 2 thru 4 of x`.
+
+Where a plural name comes from:
+
+* **An `.sdef` file:** The plural name is the attribute `plural` of the
+  `class` element. Without this attribute, it is the name with an `s`.
+* **A script suite:** An entry of `Synonyms` can give a `PluralName`
+  ([6.4](#64-what-learn-reads-and-writes)).
+* **The language:** `language.json` has only the singular names. So the
+  tool has a fixed list for the classes of the language, by their code:
+
+```
+ 'cobj'  items            'list'  lists        'file'  files
+ 'cha '  characters       'reco'  records      'furl'  file URLs
+ 'cwor'  words            'long'  integers     'pcls'  classes
+ 'cpar'  paragraphs       'doub'  reals        'scpt'  scripts
+ 'citm'  text items       'nmbr'  numbers      'capp'  applications
+ 'ctxt'  text             'bool'  booleans     'cRGB'  RGB colors
+ 'TEXT'  strings          'ldt '  dates        'type'  classes
+ 'utxt'  Unicode text     'alis'  aliases
+```
+
+Two rules decide which plural name is used:
+
+* **The language first:** For a class of the language, the plural name
+  of the language is used: `text 1 thru 2`, not `texts 1 thru 2`. An
+  application cannot change the plural of `text`.
+* **One plural for one word:** A plural name belongs to the word that
+  it is the plural of. When an application gives another word to a
+  code, the plural of the first word is not used.
+
+The name of a few classes is also their plural: `text`, `styled text`
+and `international text` in the language, and `rich text` in Mail.
+`Unicode text` is in the list because a range is written with it, but
+it is not its own plural. [6.2](#62-a-word-that-names-a-property) says
+how the compiler reads such a word.
+
+## 7. From the code back to the source
+
+### 7.1 Two checks
+
+The tests that call Apple's tools ([10.6](#106-tests)) check the source
+that the tool prints in two ways:
+
+```
+script.scpt ── osatool ──▶ source ── osacompile -x ──▶ the same data?
+source ── osacompile ──▶ editable script ── osadecompile ──▶ the same text?
+```
+
+"The same data" means the whole content of the two compiled files, not
+only the instructions: the literals, the names of the parameters and of
+the variables, the properties and the script objects. The comparison
+ignores three things, because two scripts that are compiled from the
+same source do not share them:
+
+* the tree that an editable script keeps to print its text;
+* the tree of a script object that is created inside a handler;
+* the content of an alias to an application.
+
+### 7.2 What a compiled script does not keep
+
+A run-only script does not keep the way its author wrote it. In each row
+of these tables, the two forms compile to the same data. So the tool
+cannot know which form the author wrote, and it always prints the first
+form.
+
+**Operators:**
+
+| The tool prints         | The author may have written                                                      |
+|-------------------------|----------------------------------------------------------------------------------|
+| `a = b`                 | `a is b`, `a is equal to b`, `a equals b`                                        |
+| `a ≠ b`                 | `a is not b`, `a isn't b`, `a is not equal to b`, `a does not equal b`, `a /= b` |
+| `a < b`                 | `a is less than b`, `a comes before b`                                           |
+| `a > b`                 | `a is greater than b`, `a comes after b`                                         |
+| `a ≤ b`                 | `a <= b`, `a is less than or equal to b`, `a is not greater than b`              |
+| `a ≥ b`                 | `a >= b`, `a is greater than or equal to b`, `a is not less than b`              |
+| `a starts with b`       | `a begins with b`                                                                |
+| `b contains a`          | `a is in b`, `a is contained by b`                                               |
+| `not (a contains b)`    | `a does not contain b`, `a doesn't contain b`                                    |
+| `not (b contains a)`    | `a is not in b`, `a is not contained by b`, `a isn't contained by b`             |
+| `not (a starts with b)` | `a does not start with b`                                                        |
+| `not (a ends with b)`   | `a does not end with b`                                                          |
+
+**Object specifiers:**
+
+| The tool prints                    | The author may have written                            |
+|------------------------------------|--------------------------------------------------------|
+| `item 1 of x`, `item -1 of x`      | `first item of x`, `last item of x`                    |
+| `item 2 of x`, `item 10 of x`      | `second item of x`, `2nd item of x`, `tenth item of x` |
+| `window 1`                         | `front window`                                         |
+| `every item of x`                  | `items of x`                                           |
+| `every integer of x`               | `every integer in x`                                   |
+| `text of x`                        | `every text of x`                                      |
+| `items 1 thru 2 of x`              | `items 1 through 2 of x`, `item 1 thru 2 of x`         |
+| `window before window 2`           | `window in front of window 2`                          |
+| `window after window 1`            | `window behind window 1`                               |
+| `every file of x whose name = "a"` | `every file of x where its name is "a"`                |
+| `name`, in the test of a filter    | `its name`, `name of it`                               |
+| `name of me`                       | `my name`                                              |
+| `length of x`                      | `x's length`                                           |
+
+**Statements and calls:**
+
+| The tool prints                                          | The author may have written                            |
+|----------------------------------------------------------|--------------------------------------------------------|
+| statements at the top level                              | `on run` … `end run` at the end                        |
+| statements at the top level                              | the same inside `using terms from`                     |
+| `if x then` … `end if`                                   | `if x then statement`                                  |
+| `tell x` … `end tell`                                    | `tell x to statement`                                  |
+| `else if y then`                                         | `else`, with one `if y then` … `end if` alone in it    |
+| `try` … `end try`                                        | the same with `on error` and no statement after it     |
+| `copy x to y`                                            | `put x into y`                                         |
+| `considering a but ignoring b`                           | `ignoring b but considering a`                         |
+| `count x`, `ASCII number x`, `set eof f to 0`            | `count of x`, `ASCII number of x`, `set eof of f to 0` |
+| `exists window 1`                                        | `window 1 exists`                                      |
+| `my f(1)`, `x's f(1)`                                    | `f(1) of me`, `f(1) of x`                              |
+| `with strict`, `without strict`, in a call               | `given strict:true`, `given strict:false`              |
+| `running of application x = true`                        | `application x is running`                             |
+| the value of a property: `property b : 4`                | an expression: `property b : a * 2`                    |
+| `use application "X"` and `property f : application "X"` | `use f : application "X"`                              |
+| the parentheses Apple prints                             | more parentheses                                       |
+| no empty line between statements                         | empty lines                                            |
+
+The compiler stores `application "X" is running` as the test
+`running of application "X" = true`, and `is not running` as the same
+test with `≠`. For an application that is named by a text, the tool
+prints `is running`. For an application that is named by a variable, it
+prints the test, as in the table.
+
+Some forms look like a pair of these tables, but the compiler writes
+other code for them. The tool prints each form with its own words:
+
+| The tool prints                                       | It is not the same code as                                          |
+|-------------------------------------------------------|---------------------------------------------------------------------|
+| `count each item of x`                                | `count every item of x`                                             |
+| `number of every item of x`                           | `count every item of x`                                             |
+| `folder named n`                                      | `folder n`                                                          |
+| `else`, with an `if` block and other statements in it | `else if`                                                           |
+| `text item delimiters`                                | `text item delimiters of AppleScript`, `text item delimiters of me` |
+
+`folder named n` is the key form of [3.4](#34-instruction-set). One of
+its four values is a constant that says how the key is read: `name` for
+`named`. `folder n` is the index form.
+
+The row of `on run` … `end run` holds for a run handler that is the
+last declaration and has no parameter ([2.1](#21-tables)). The tool
+prints the `on run` line for every other run handler:
+
+* a run handler that is not the last declaration;
+* a run handler with parameters: `on run argv`, `on run {a, b}`;
+* a run handler that defines a script object by a statement outside
+  every block. Among the declarations of a script,
+  `script s` … `end script` is an entry of the table, which no statement
+  makes ([2.5](#25-two-kinds-of-script-objects)).
+
+An editable script keeps more: its stored source has the form that the
+author wrote, and the comments
+([2.6](#26-the-stored-source)). The tool takes from it the comments, the
+empty lines, and where a `using terms from` block ends in a handler.
+It also takes the form of a whole statement, and prints what the author
+wrote:
+
+| The author wrote                              | From the code alone, the tool prints      |
+|-----------------------------------------------|-------------------------------------------|
+| `if x then y`                                 | `if x then` … `end if`                    |
+| `tell x to y`                                 | `tell x` … `end tell`                     |
+| `get x`, as a statement                       | `x`                                       |
+| `to f()` … `end f`                            | `on f()` … `end f`                        |
+| `on run` … `end run`, as the last declaration | statements at the top level               |
+| statements in a script object                 | `on run` … `end run` in the script object |
+
+The compiler was asked for each row: the two forms compile to the same
+file, whatever the statement is. A run handler has two forms only when
+it is the last declaration: the compiler puts the statements of a
+script after everything else.
+
+After `if x then` and after `tell x to`, the compiler takes any one
+statement, also a block. The block then ends on its own last line, and
+the tool prints it in the same way:
+
+```applescript
+if a then repeat 2 times
+    log 1
+end repeat
+```
+
+For the forms inside an expression, like `a is b` or `first item of x`,
+the tool still prints the first form of the tables above. It prints the
+code, and the stored source can be the source of another code
+([5.8](#58-a-stored-source-that-is-not-the-source)).
+
+### 7.3 What is known to differ from Apple's tools
+
+#### Dates, texts and numbers
+
+* **Dates:** The tool prints a date in the form that Apple's tools use
+  with the settings of the United States:
+  `date "Tuesday, February 3, 1970 at 12:00:00 AM"`. The character
+  before `AM` or `PM` is a narrow no-break space (U+202F), as Apple
+  prints it. The compiler reads the text of a date with the formats of
+  the user's settings, so no text means the same date on every Mac. A
+  Mac with other settings refuses this text. It does not read it as
+  another day. `osadecompile` prints a date with the settings of the
+  Mac.
+* **Dates that have no text:** The tool prints a date before year 1 as
+  raw data, with its 8 bytes in reverse order:
+  `«data ldt 8091AE02F2FFFFFF»` is 31 December of 1 BC. The compiler
+  makes the same date from this data. `osadecompile` prints such a year
+  with no era (`Friday, December 31, 1`), and the compiler reads that
+  text as a day of year 1 AD. The tool also prints a date that is more
+  than 5.8 million years away as raw data. `osadecompile` prints
+  `date ""` for such a date. These are the first date and the last date
+  that have a text, with their number of seconds since 1904
+  ([1.5](#15-lists-records-and-blocks)):
+
+  ```
+   Saturday, January 1, 1 at 12:00:00 AM               -60052924800
+   Monday, December 19, 5828963 at 2:00:00 PM       183884251730400
+  ```
+* **Tabs and line ends:** The tool prints a tab or a line end inside a
+  string as `\t` or `\n`. Apple's tools print the character itself,
+  unless Script Editor is set to escape these characters.
+* **Real numbers:** The tool prints a real number with all the digits
+  that are needed to read back the same number. Apple's tools show
+  about twelve digits, which can be another number: `3.14159265359` for
+  pi, where the tool prints `3.141592653589793`. For the rest, the tool
+  writes a real number as Apple's tools write it. From 0.01 to
+  9999.99…, the number is plain: `1.0`, `100.0`, `0.25`. Outside this
+  range, it has an exponent: `1.0E+4`, `1.2345678E+4`, `1.0E-3`.
+
+#### Words and raw codes
+
+* **Words that do not compile back:** Some words that Apple's tools
+  print do not compile back to the code that they were printed for. The
+  tool prints the raw code in these places. For example, outside a
+  `tell` block, the tool prints `«class pALL» of x`. `osadecompile`
+  prints `properties of x` there, and the compiler reads that text as
+  `every property of x`. The tool does the same for the words of old
+  suites, like `row` or `USB`, and for the prepositions (`«class abou»`,
+  not `about`).
+* **A class with the word of a property:** `osadecompile` prints
+  `set a to «class pnam»` as `set a to name`, and the compiler reads
+  that text as the name of the target. It prints `x as «class pnam»` as
+  `x as name`, which does not compile. The tool keeps the code where a
+  class stands: as a value, after `as`, and as the class of items
+  ([6.2](#62-a-word-that-names-a-property)). It does the same for
+  `«class STXT»` as a value: `osadecompile` prints `styled text`, and
+  the compiler reads that text as `every styled text`. Inside a `tell`
+  block the rule is the same. In a block for the Finder, the tool prints
+  `«class kind»`: the word `kind` names a property there. In a block for
+  Safari, it prints `«class tab »`: the word `tab` names a class of
+  Safari there, which has another code. `osadecompile` prints the word
+  in both cases.
+* **A variable with a code that has no word:** The tool prints
+  `«property desk»`. `osadecompile` prints `«class desk»`, and the
+  compiler reads that text as a constant, not as the variable.
+* **A constant in the place of a name:** For `on f(«class quot»)`,
+  `osadecompile` prints `on f(quote)`, and the compiler then makes a
+  variable. The tool keeps the code.
+* **The variable `return`:** `osadecompile` prints `return` for
+  `«property ret »`. For the word, the compiler does not read the
+  variable ([4.5](#45-a-variable-that-a-word-names)). The tool keeps
+  the code where the variable was read.
+* **A property without a word:** The tool prints a property of the
+  target that has no word as `«property sdsk»`. `osadecompile` prints
+  `«class sdsk»`, and the compiler reads that text as the class. With a
+  container, the two forms compile to the same code. There the tool
+  prints `«class sdsk» of x`, as Apple's tools do.
+* **A property with the code of `text`:** The name of the class `text`
+  is also its plural, so the compiler reads `text of x` as
+  `every text of x` ([7.2](#72-what-a-compiled-script-does-not-keep)).
+  A property can have the code of that class. The tool prints it as
+  `«property ctxt» of x`. `osadecompile` prints `text of x`.
+* **`using terms from`:**
+  * Outside the handlers, this block leaves nothing in the compiled
+    script, so the tool does not print the block there. It prints the
+    statements of the block, with raw codes for the words that the block
+    gave.
+  * One case is printed with the block: a handler that answers a command
+    of an application, like a rule action of Mail. Such a handler
+    compiles only inside the block. The event of the handler says
+    whether the source named the command by its words or by its code,
+    as in `on «event emalcpma» …`. For a code, the tool prints the raw
+    form with no block. It does the same when no dictionary has the
+    command, or when a label has no word.
+  * Inside a handler, the block leaves its application at the place
+    where it starts, and nothing at the place where it ends. The tool
+    prints the block from its start to the end of the enclosing block.
+    This text compiles to the same script.
+
+#### Names and declarations
+
+* **A name that starts a keyword:** Some keywords have two words, like
+  `out of` or `apart from`. When a name is the first word of such a
+  keyword, and the second word follows the name, the tool prints the
+  name between bars: `display dialog |start| with icon 1`, `|out| of x`,
+  `repeat with |apart| from 1 to 2`. The same holds in the first line of
+  a handler (`on lab2 from |contained| by y`, `on |out| of x by y`), in
+  a call with labels (`lab4 of |info| for x`) and in an `on error` line
+  (`on error |aside| from f`). `osadecompile` prints the name without
+  bars, and the compiler then reads the keyword.
+  [7.4](#74-how-the-source-must-be-written) lists these keywords.
+* **A name that needs bars:** `osadecompile` also prints a few names
+  without the bars that they need: `set relative to 1`,
+  `set volume to 1`. These lines do not compile: `relative to` is one
+  word of the language, and `set volume` is a command. The tool prints
+  `|relative|` and `|volume|`.
+* **`global` lines:** The tool prints a `global` line outside the
+  handlers only where the line changes the compiled script: the table
+  of a script object then has the link to the table of the enclosing
+  script. Each handler that uses the name also gets a `global` line of
+  its own. For a script object that is defined in a handler, the line
+  is in the place that the classes of the functions give.
+  [4.6](#46-function-class-and-the-global-line) explains both cases.
+
+#### Statements and blocks
+
+* **`get`:** The tool prints `get` only where it changes the code
+  ([4.9](#49-where-the-compiler-reads-a-reference)).
+  `f(get item 1 of x)` keeps its `get`. `{get item 1 of x}` and a
+  statement `get x` do not. The statement keeps its `get` when the
+  file keeps its source.
+* **Labeled arguments:** The tool prints the labeled arguments of a call
+  to a handler in the order of the language, as Apple's tools do, and
+  not in the order of the source. So the order of the source is not
+  kept, and the printed source can compile to other data. After `with`,
+  the compiler reads a comma as the start of one more label. So
+  `{shout of 1 with loud, whisper to 2}` is a list of one call, which
+  the tool prints as `{(shout of 1 to 2 with loud and whisper)}`.
+* **An empty last line:** When the last line of a block is an empty line
+  or a comment, the compiler writes code for that line (`GetResult`).
+  The tool prints there what the file keeps: the comment, the empty
+  line, or both. When the file keeps nothing, it prints an empty line.
+* **`using terms from` in a handler:** The code says where such a block
+  starts, and most often not where it ends ([4.1](#41-blocks)).
+  * The tool ends the block where the file says, when the file keeps
+    its source.
+  * If not, the tool ends the block at its last line when that line is
+    an empty line or a comment, and a statement follows the block: the
+    code has that line.
+  * In every other case the tool ends the block with the block around
+    it. The statements after the block are then printed inside it, with
+    the words that are known there. The source compiles to the same
+    code.
+* **`use application`:** The tool prints the containers and the `tell`
+  blocks that the compiler adds for a `use application` line
+  ([4.7](#47-tell-blocks-that-the-compiler-adds)). With
+  `use application "X"`, the printed source compiles to the same data.
+  With `use application id "…"`, the compiler takes the text of each
+  added container from the `use` line, so the file stores this text
+  once. The printed source has the text in each place, and it compiles
+  to a file that stores the text once more.
+
+#### Parentheses
+
+The tool prints the parentheses that Apple's tools print. So Apple's
+tools print the source of the tool unchanged. Apple's tools write some
+parentheses that the compiler does not need:
+
+| Where                                                           | Example                                           |
+|-----------------------------------------------------------------|---------------------------------------------------|
+| a reference beside `+`, `-`, `*`, `/`, `div`, `mod` or `^`      | `(name of x) + 1`, `(my size()) * 2`              |
+| a call to a handler on the right of `*`, `/`, `div`, `mod`, `^` | `2 * (size())`                                    |
+| a power on the right of `*`, `/`, `div`, `mod`, `^`             | `2 * (a ^ b)`, `a ^ (b ^ c)`                      |
+| a coercion beside `contains`, `starts with` or `ends with`      | `a contains (b as text)`                          |
+| an end of a range that is not one term                          | `items i thru (count of x)`                       |
+| an argument after a colon that is not one term                  | `x's setValue:(missing value) forKey:(name of y)` |
+
+* **A reference:** Here, a reference is an expression that names
+  something inside something else, or a call to another object:
+  `name of x`, `item 1 of x`, `item 1`, `window id 7`, `x's size()`,
+  `my size()`, `application "Finder"`, `script "Tools"`. `name`,
+  `every item` and `items 1 thru 2`, with no container, are not
+  references: Apple's tools print them with no parentheses.
+* **One term:** A name, a number, a text and a list are one term.
+* **The other operators:** Beside the other operators, Apple's tools
+  print a reference with no parentheses: `name of x & "!"`,
+  `y = item 1 of x`. Beside `=` and `<`, they print a coercion with no
+  parentheses: `a = b as text`.
+* **The levels of Apple's printer:** The printer of Apple's tools has
+  its own table of levels, which was read in the framework: `=` 90,
+  `<` 100, `as` 110, `contains` 120, `&` 130. For `as`, this is not the
+  order of the compiler ([7.4](#74-how-the-source-must-be-written)):
+  the compiler reads `a contains b as text` as
+  `a contains (b as text)`. Apple's printer then writes these
+  parentheses, because its `as` is below `contains`.
+
+#### Calls and handlers with colons
+
+A method of an Objective-C object has one `_` in its name for each
+argument. The source can write such a name with colons.
+
+* **A handler:** For a handler whose name has one `_` for each
+  parameter ([2.2](#22-a-function)), Apple's tools always print the
+  form with colons, and the tool does the same:
+  `on tableView:tv row:r`, not `on tableView_row_(tv, r)`. The last
+  line has every part of the name: `end tableView:row:`.
+* **A call:** The tool prints a call with colons when the call has a
+  written target, and one argument for each `_` of the name:
+  `d's setValue:1 forKey:"k"`, `my helper:x withOther:1`. In every
+  other case, it prints the name with its `_`:
+  `current application's NSString's stringWithFormat_("%@ %@", x, y)`.
+  For `its stringWithString:x` in a `tell` block, the tool prints
+  `stringWithString_(x)`: the two compile to the same data.
+* **Parentheses:** Apple's tools put each argument that is not one term
+  in parentheses: `a's insertObject:(name of x) atIndex:(x + 1)`. A
+  call with colons has no parentheses as a whole statement, and as the
+  value of `set` and of `return`. In every other place it has
+  parentheses. In the statements of a `repeat with` loop, Apple's tools
+  put every call with colons in parentheses: `(a's addObject:x)`. The
+  tool writes the same parentheses.
+* **Bars:** Before a colon, a part of the name that is a word of the
+  language needs bars, as in every other place: `|error|:`, `|count|:`.
+
+#### Comments and empty lines
+
+* **Empty lines between declarations:** Among statements, the tool
+  prints the empty lines as the file keeps them. Among the declarations
+  of a script, or of a script object, it does so too when it prints
+  them in the order of the source: every empty line of the source, and
+  no other.
+* **Declarations in another order:** The tool prints the statements of
+  a script after its handlers, and its `use` lines first, wherever the
+  author wrote them. It also adds a `global` line that the code needs.
+  The script, or the script object, then does not have the layout of
+  its source. The tool prints one empty line between two declarations
+  by itself, as it does for a run-only script: between two handlers,
+  two script objects, or two blocks of properties. An empty line of
+  the file adds none there. It only sets apart two lines that the tool
+  would print together: two properties, or a comment and the handler
+  after it.
+* **Empty lines that end the file:** The tool does not print them.
+* **A line that the tool does not print:** The comment of a `global` or
+  `local` line that the tool leaves out is printed on a line of its
+  own, before what follows. So is a comment on the first line of a
+  `using terms from` block that is around a handler: among declarations
+  the block has no code, and the tool does not print it.
+* **Statements before a handler:** The tool prints the statements of a
+  script after its handlers. A comment before a statement stays with
+  that statement.
+* **Tabs:** A tab in a comment is printed as four spaces.
+
+### 7.4 How the source must be written
+
+The compiler does not read every text as a reader expects. This
+subsection gives the rules that a printed source must respect to
+compile back to the same script. The tool respects them.
+
+#### The order of the operators
+
+The order of the operators was measured with the compiler. For each
+pair of operators, `a OP1 b OP2 c` was compiled with no parentheses, and
+with parentheses on each side. Then the code of the three was compared.
+The compiler applies an operator of a higher level first:
+
+| Level | Operators                                                    |
+|-------|--------------------------------------------------------------|
+| 1     | `or`                                                         |
+| 2     | `and`                                                        |
+| 3     | `not`                                                        |
+| 4     | `=` `≠` `<` `>` `≤` `≥` `starts with` `ends with` `contains` |
+| 5     | `as`                                                         |
+| 6     | `&`                                                          |
+| 7     | `+` `-`                                                      |
+| 8     | `*` `/` `div` `mod`                                          |
+| 9     | `^`                                                          |
+| 10    | the minus sign of `-x`                                       |
+| 11    | `of`                                                         |
+
+* **Comparisons:** The compiler has three levels of comparison. `=` is
+  the lowest and `contains` is the highest: `a = b < c` is
+  `a = (b < c)`. Two comparisons of the same level do not compile one
+  after the other: `a = b = c`. The tool prints a comparison inside
+  another one in parentheses: `(a = b) = c`.
+* **`^`:** The compiler reads `a ^ b ^ c` from the right, as
+  `a ^ (b ^ c)`. It reads the other operators from the left:
+  `a - b - c` is `(a - b) - c`.
+* **`not`:** `not a = b` is `not (a = b)`, and `not a and b` is
+  `(not a) and b`. The tool prints the operand of `not` as one term:
+  `not (a = b)`.
+* **`as`:** `a = b as text` is `a = (b as text)`, and `a & b as text` is
+  `(a & b) as text`. The type after `as` is one term: what follows it is
+  never a part of the type.
+* **The minus sign:** A minus sign compiles only before a name or a
+  number: `-item 3 of x` and `-f(x)` do not compile. So the tool prints
+  `-(item 3 of x)`. `-a ^ b` is `(-a) ^ b`. Two minus signs start a
+  comment: the opposite of `-5` is written `-(-5)`.
+
+#### `whose`, `a reference to` and `of`
+
+**`a reference to`:** This form takes all that follows it:
+`a reference to x + y` is a reference to the sum. So it has no
+parentheses only where a value ends: `{a reference to x, y}`, but
+`(a reference to x) + y`.
+
+**`whose`:** The test takes all that follows it. So with an operator,
+the whole has parentheses: `(every item of x whose n = 1) as text`. The
+direct parameter of a command has them too:
+`count (every file whose size > 9)`. As the container of something, the
+whole needs parentheses. Without them, the compiler makes another tree:
+a filter on the whole reference.
+
+```
+ name of (every file whose n = 1)     the name of each file that passes
+ name of every file whose n = 1       a filter on `name of every file`
+```
+
+**`of`:** What selects one object is one term: the index in
+`item 3 of x`, the name in `window "a" of x`, the key in
+`window id 7 of x`. A name, a number or a text is written as it is.
+Every other expression needs parentheses, because `of` would split it.
+The compiler reads `item item i of order of names` as
+`item (item i of (order of names))`.
+
+```
+ item (item i of order) of names
+ window (name of w) of x
+ item (i + 1) of x
+ item -1 of x
+```
+
+A property of the target, written as its word alone, is one term too:
+`item length of x`. Each end of a range is also one term:
+`items (i + 1) thru (count of x)`.
+
+#### The arguments of a command
+
+* **A call inside an expression:** The tool prints a call to a command
+  with no parentheses as a whole statement, and as the value of `set`
+  and of `return`. In every other place, the call has parentheses:
+  `{(count y), 1}`.
+* **A coercion:** A coercion that is given to a command needs
+  parentheses. Without them, the compiler reads `as` as a parameter of
+  the command, or as a coercion of the result of the command:
+  `do shell script (x as text)`, `write x to (f as alias)`.
+* **A label with a word:** A label is written like a preposition, as in
+  `write x to f`, only when its command gives it that word. The word
+  that another command has for the same code is not used. After a
+  command with no word, `as text` or `name v` would be read as
+  something else.
+* **A label with no word:** Such a label can only be written after
+  `given`, with a colon, and these arguments come last. After `given`
+  and after `with`, a label is the word of its code, like any property,
+  or its raw form.
+* **`with` and `without`:** `given «class flag»:true` is
+  `with «class flag»`. The tool prints `with` for `true` and `without`
+  for `false`. It joins the labels that follow each other with the same
+  value: `with a and b without c`.
+* **`get` and `set`:** These two words are statements of the language,
+  with their own instructions. An event with the code of one of them
+  can only be written raw: `«event coregetd» 1`,
+  `«event coresetd» x given «class data»:2`.
+
+```applescript
+«event abcdefgh» 2 given «class kfil»:v, name:v
+«event abcdefgh» with «class flag» without «class nope»
+```
+
+#### Handlers with labeled parameters
+
+The parts of a call to a handler with labels have one order: the direct
+parameter after `of`, the prepositions, `with`, `without`, then `given`.
+
+```
+ name of direct  above 1 under 2  with a and b  without c  given d:1
+      └ direct ┘ └ prepositions ┘ └ true ─────┘ └ false ─┘ └ others ─┘
+```
+
+The first line of the handler has the same order:
+`on name of direct above x given flag:f`. A parameter with no label,
+beside labeled ones, is the direct parameter. A value that is an
+operation has parentheses, so that it cannot be read as a part of the
+next label: `spread of (a & "!") by (x + 1)`. A call with labels names
+no target: for a handler of another object, the source has a `tell`
+block around the call.
+
+A label is a code or a name of the script:
+
+```
+ polish to x                   'to  '    a preposition
+ describe given size:n         'ptsz'    a word of the language
+ display dialog m buttons b    'btns'    a parameter of a command
+ describe given flag:f         "flag"    a name of the script
+```
+
+A label that is a preposition is written before its value. Every other
+label comes after `with`, `without` or `given`. The prepositions are
+words of the language itself:
+
+| Code     | Word         | Code     | Word         | Code     | Word      |
+|----------|--------------|----------|--------------|----------|-----------|
+| `'abou'` | `about`      | `'bsid'` | `beside`     | `'onto'` | `onto`    |
+| `'abve'` | `above`      | `'btwn'` | `between`    | `'outo'` | `out of`  |
+| `'agst'` | `against`    | `'by  '` | `by`         | `'over'` | `over`    |
+| `'aprt'` | `apart from` | `'for '` | `for`        | `'snce'` | `since`   |
+| `'arnd'` | `around`     | `'from'` | `from`       | `'thgh'` | `through` |
+| `'asdf'` | `aside from` | `'isto'` | `instead of` | `'thru'` | `thru`    |
+| `'at  '` | `at`         | `'into'` | `into`       | `'to  '` | `to`      |
+| `'belw'` | `below`      | `'on  '` | `on`         | `'undr'` | `under`   |
+| `'bnth'` | `beneath`    |          |              |          |           |
+
+#### Names and bars
+
+* **A plain name:** A name with no bars has only letters, digits and
+  `_`, and it does not start with a digit. Every other name is written
+  between bars: `|my name|`. Between bars, a bar and a backslash are
+  written after a backslash: `|a\|b|`, `|a\\b|`.
+* **Capital letters:** A name keeps the capital letters that it has
+  where it is first written.
+* **Words that need bars:** A word that the language or Standard
+  Additions gives a meaning cannot be a name without bars: `|count|`,
+  `|name|`, `|null|`. The case of the letters does not matter:
+  `|Count|`. The list of these words comes from the compiler
+  ([10.8](#108-built-in-terminology)). It also has parts of words: the
+  endings of ordinals `st`, `nd`, `rd` and `th` (`1st`), the first word
+  of `relative to`, and the second word of `set volume`. The tool
+  prints these bars also in a script that does not load the scripting
+  additions: bars compile everywhere.
+* **Between bars, a word is a name:** `|name|` is a name of the script,
+  not the word `name`. So `property |name| : 1` is not the property
+  `name`, and `{|name|:1}` is not `{name:1}`.
+* **A word of an application:** Such a word needs bars only inside a
+  `tell` block of that application: `set |tabs| to 1` inside
+  `tell application "Safari"`, and `set tabs to 1` outside.
+* **A name with a capital letter:** For such a name, the compiler takes
+  the name with bars and the name without bars for two variables:
+  `Subject` and `|Subject|`. So when such a name needs bars in one
+  place, the tool prints it with bars in the whole script.
+* **Keywords of two words:** The first word of the keywords below is a
+  plain name when it stands alone. It needs bars only before the second
+  word: `display dialog |start| with icon 1`. The first word of the
+  other keywords of two words always needs bars: `equal`, `back`,
+  `relative`. Only a name gets bars: the last word of a term, as in
+  `arrow at start`, is not a name.
+
+| First word                                   | Second word       |
+|----------------------------------------------|-------------------|
+| `apart`, `aside`                             | `from`            |
+| `begin`, `begins`, `start`, `starts`, `ends` | `with`            |
+| `come`, `comes`                              | `after`, `before` |
+| `contained`                                  | `by`              |
+| `info`                                       | `for`             |
+| `instead`, `out`                             | `of`              |
+
+`info for` is a command of Standard Additions.
+
+#### Escapes in a text
+
+In a text between quotes, the tool writes five escapes: `\\`, `\"`,
+`\n`, `\r` and `\t`. AppleScript has no escape for a character that is
+given by its number, like `\u`. So the tool writes every other character
+as it is. For a character that hides text, it writes `character id`
+([5.7](#57-characters-that-hide-text)).
+
+#### Numbers in the source
+
+* **A real number:** A real number is written with a decimal point:
+  `100.0`. Without the point, the compiler reads an integer.
+* **Zero:** The compiler stores `-0.0` as it is written: zero keeps its
+  sign.
+* **A large integer:** The compiler stores an integer of the source as
+  an integer only from -536870911 to 536870911. Outside this range, it
+  stores a real number: for `536870912` in the source, the tool prints
+  `5.36870912E+8`.
+* **A number that is not finite:** No source gives such a number, so a
+  compiler never stores one. A file changed by hand can hold one. The
+  words `Inf` and `NaN` would be read as the names of two variables. So
+  the tool prints a placeholder: `«real: infinity»`,
+  `«real: minus infinity»` or `«real: not a number»`.
+
+## 8. Reading a script that you do not trust
+
+A short list of steps. The steps that cost the least come first.
+
+1. **Never run the script to see what it does:** `osadecompile` and
+   Script Editor do not run a script, but they cannot open a run-only
+   script.
+2. **Read the diagnostics first:** `osatool decompile file.scpt` writes
+   them on standard error. A few lines there start with `note:`, and
+   they only say which script is printed, and how many comments of the
+   file are in it. When there is no diagnostic,
+   no check of the tool found a problem in what it read. This does not
+   say what the script does. It also says nothing about a JXA script,
+   which has no code to check. `--strict` turns any diagnostic into an
+   error, which is useful in a pipeline.
+3. **A handler whose first line is a line of the tool has a warning:**
+   The line starts with `-- the jumps of this code` or with
+   `-- the values of this code`. It says that the handler can run in
+   another order, or with other values, than what is printed. Read the
+   listing of that handler, not only its source. Such a handler has no
+   comment of the file.
+4. **Do not trust comments:** A comment is text that the author of the
+   file wrote, and it can say anything
+   ([5.8](#58-a-stored-source-that-is-not-the-source)). A note says how
+   many comments of the file are printed. `--no-comments` leaves them
+   out: every line that starts with `--` is then a line of the tool.
+5. **Look in the listing for code that the source cannot show:** The
+   output of `osatool disassemble --json file.scpt` has `findings`,
+   `unreachable` and `hidden_instructions` for such code.
+6. **Look for carried scripts:** A note says when the tool opened a
+   loader, and when it did not open data. Read both the outer script and
+   the inner script: use `--no-unwrap`, then `--unwrap`.
+7. **Check the targets:** A `tell application` block is only as reliable
+   as its alias and its creator code. The diagnostics of
+   [5.5](#55-targets) name the other application.
+8. **Do not trust names:** A name is only text that is stored beside a
+   number ([2.4](#24-names-four-ways-to-reach-a-value)). What matters is
+   which code is called, and with which values.
+
+## 9. Checking a fact yourself
+
+You can check most facts of sections 2 to 4 in one minute:
+
+```sh
+cat > a.applescript <<'EOF'
+on t()
+    global g
+    return g
+end t
+EOF
+osacompile -x -o a.scpt a.applescript
+osatool disassemble a.scpt
+```
+
+Then change one line of the source, compile again, and compare the two
+listings, or compare the two files byte for byte. `osacompile` does not
+run the script. But it can start an application to read its dictionary,
+when the script has a `tell application` block.
+
+This project keeps such small scripts as **probes**, in
+`Tests/testdata/probes`. The probes are sections of text files. Each
+group of probes has three files:
+
+* one file has the sources;
+* one file has each compiled script, as base64 text;
+* one file has the source that the tool prints.
+
+For each probe, one test compiles the probe, prints the compiled script,
+compiles the printed source, and compares the two compiled files object
+by object. So a fact about the compiler is a probe that passes: see
+[10.6](#106-tests).
+
+A fact about the system has the name of a function in parentheses. To
+check such a fact, load AppleScript.framework in a disassembler
+([How the framework was read](#how-the-framework-was-read)), and open
+the function with that name.
+
+## 10. Inside the tool
+
+### 10.1 Layout
+
+```
+Sources/
+  osatool/         the tool: the commands
+  Toolbox/         the library OSAToolbox: its public interface
+  FAS/             parser of the file format; reader of a JXA script
+  Model.swift      function tables of a script
+  Bytecode/        opcode table and instruction decoder
+  ControlFlow/     where the code leads, what is on its stack, and whether a compiler wrote it
+  Decompilation/   bytecode → syntax tree
+  Passes/          tree transformations (strings)
+  AST/             syntax tree and source printer
+  Terminology/     codes → words; the section reader
+  Extensions/      helpers on Swift types, MacRoman, the error type
+Terminology/       the terminology files, which are data
+Templates/         a template for Hex Fiend: it shows the objects of a compiled script
+Tests/             one folder for each target, and testdata/
+Fuzz/              the libFuzzer targets
+Scripts/
+```
+
+The folders of `Sources` are listed in the order in which `decompile`
+uses them: the command, the library, then the steps from the bytes to
+the source text. `Extensions` holds helpers for all of them.
+
+A target is a folder under `Sources`. A target that has only one file is
+that file itself, beside the folders (`Sources/Model.swift`,
+`Tests/TestData.swift`).
+
+```
+bytes ─ FAS ─▶ object graph ─ Model ─▶ function tables ─ Bytecode ─▶ instructions
+                                                │
+                               Decompilation ───┘─▶ AST ─ Passes ─▶ AST ─▶ source text
+```
+
+Only `OSAToolbox` has `public` declarations. The targets below it use
+the access level `package`. So these targets can change freely, and a
+program that uses the library sees one module.
+
+* `OSAToolbox` holds the two functions that do the work:
+  `decompile(_:options:)` and `disassemble(_:options:)`.
+* `osatool` holds the ArgumentParser commands, one file for each
+  command. No part of ArgumentParser is linked into a program that uses
+  the library.
+
+#### The library
+
+A program that uses the library calls one function, and reads the
+result:
+
+| Name                       | What it is                                                                   |
+|----------------------------|------------------------------------------------------------------------------|
+| `decompile(_:options:)`    | bytes or `Data` → `DecompileResult`                                          |
+| `disassemble(_:options:)`  | bytes or `Data` → `Disassembly` (`text()`, `json()`)                         |
+| `DecompileOptions`         | `strict`, `disableEmbeddedUnwrap`, `forceEmbeddedUnwrap`, `limits`, `terminology`, `passes`, `comments` |
+| `DecompileResult`          | `source` (a `String`), `sourceData` (`Data`, UTF-8), `diagnostics`, `embedded`, `holdsUnopenedScript`, `omitsOuterCode`, `inputIsDataAlone`, `language`, `commentCount` |
+| `Diagnostic`               | a problem the tool recovered from                                            |
+| `Limits`                   | upper bounds for a damaged or hostile file                                   |
+| `ScriptingTerminology`     | the dictionaries: built in, saved, or learned                                |
+| `StrictDecompilationError` | thrown in strict mode when the source was made with diagnostics: it has both |
+
+The result gives the source in two forms:
+
+* `result.source` is a `String`. Use it to show the source or to search
+  it.
+* `result.sourceData` is the same text as `Data` in UTF-8. Use it to
+  write a file or to compute a hash.
+
+```swift
+try result.sourceData.write(to: output)
+```
+
+An error describes the problem in one line. To show this line, print
+`error.localizedDescription`.
+
+The [README][] shows how to add the package to another project. In an
+Xcode project, add the folder as a local package and link `OSAToolbox`.
+Two things to know:
+
+* The built-in terminology comes with the library. The linker flag of
+  the package also puts the section `(__DATA_CONST,__sref)` in the
+  program that uses the library. This was tested with `swift build` and
+  with `xcodebuild`.
+* SwiftPM accepts this flag only for a package that is given by a path.
+  It does not accept the flag for a package that is given by a version.
+
+### 10.2 How `disassemble` works
+
+```
+ bytes ──▶ objects ──▶ tables and ──▶ instructions ──▶ checks ──▶ listing
+           (1.3)       functions      (3.1)            (4, 5)     text or JSON
+                       (2.1, 2.2)
+```
+
+1. **Parse:** The tool reads the file into the graph of objects of
+   [section 1](#1-file-format), within the limits of [10.5](#105-limits).
+   It runs no part of the file.
+2. **Find the functions:** The tool takes the functions of the table of
+   the script first, then the functions of each script object, in the
+   order of the file. After each function, it takes the functions that
+   this function holds as literals
+   ([2.5](#25-two-kinds-of-script-objects)). A function that two places
+   hold is listed once.
+3. **Decode:** The tool reads the code of a function from its first
+   byte, one instruction after the other
+   ([3.1](#31-instruction-format)). When the operand of an
+   instruction goes past the end of the code, the listing of the
+   function ends there, and the tool reports it.
+4. **Check the shape** ([4.1](#41-blocks)).
+   * With no finding, the order of the listing is the order in which the
+     code runs. The tool then follows the stack in that order
+     ([5.2](#52-code-that-does-not-run-with-the-values-that-are-read)).
+   * With a finding, the tool follows the code as the runtime does, from
+     its first byte to every address that an instruction can lead to
+     ([5.1](#51-code-that-does-not-run-in-the-order-it-is-read)). It
+     marks each instruction that is never reached. It lists the
+     instructions that are reached inside other instructions after the
+     function. And it follows the stack on every path.
+5. **Annotate:** The tool adds to each instruction what it knows and
+   what the bytes do not show: a short description of its literal, the
+   name of its variable, the words of its code. A word is a hint, not
+   source text. The code alone does not say whether the script means a
+   class, a property or a parameter, so the tool gives every word that
+   the code has.
+6. **Print** the listing, as text or as JSON.
+
+```
+function[2] "run" arguments=nil
+  ; not the code of a compiler: a run may not follow the order of the listing
+  ; 00000: Jump leads to 0x5, inside another instruction
+  00000  590004       Jump                     branch-target=0x5
+  00003  61000f       PushLiteralExtended      literal-index=15  ; never reached
+  ; reached inside the instructions above:
+  00005  0f           Return
+```
+
+The JSON form has the same content. A key whose value is empty is
+omitted. So the listing of compiled code has no `findings`, no
+`unreachable` and no `hidden_instructions`.
+
+| Key                               | Value                                                                               |
+|-----------------------------------|-------------------------------------------------------------------------------------|
+| `schema_version`                  | the version of this JSON form: 1                                                    |
+| `fas_version`                     | the version of the file: `1.10`                                                     |
+| `functions`                       | one object for each function, in the order of the listing                           |
+| `functions[].offset`              | the position of the function in its table, or among the literals that hold it       |
+| `functions[].name`, `.arguments`  | short descriptions of slots 1 and 3                                                 |
+| `functions[].owner`               | the script object of the function                                                   |
+| `functions[].path`                | where the function was found: `function[2].literal[2]`                              |
+| `functions[].findings`            | `offset`, `kind` (`order` or `values`), `message`                                   |
+| `functions[].instructions`        | `offset`, `opcode`, `mnemonic`, `raw_hex`, `operands`, `annotations`, `unreachable` |
+| `…operands`                       | `kind` (`literal-index`, `variable-index`, `branch-target`, …) and `value`          |
+| `functions[].hidden_instructions` | the same form as `instructions`                                                     |
+| `diagnostics`                     | `severity`, `stage`, `offset`, `function`, `opcode`, `message`                      |
+
+A finding belongs to one function. It says where the code of that
+function is not the code of a compiler. Each finding is also a
+diagnostic. The diagnostics also hold the problems of the file itself: a
+block that is read as empty, or an identifier with two names.
+
+### 10.3 How `decompile` works
+
+The first three steps are the same as for `disassemble`. Then the tool
+uses the method that Pepe Berba's decompiler showed: it runs the code of
+each function on a stack of **expressions**, not on a stack of values.
+
+* An instruction that pushes a value pushes a node of the syntax tree.
+* An instruction that takes two values and pushes one value makes one
+  node from two nodes.
+
+```
+ instruction          stack of expressions       statements made
+ PushVariable a       a
+ Push2                a, 2
+ Multiply             a * 2
+ GetData              a * 2
+ PopVariable x        a * 2                      (x waits for its value)
+ StoreResult                                     set x to a * 2
+```
+
+**State:** While the tool reads the code of one function, it keeps
+this state:
+
+```
+ stack     the expressions built so far, like the value stack of the runtime
+ blocks    the open blocks, the innermost last; the first one is the body of the handler
+ pending   the target of an assignment that waits for its value
+ pattern   the parts of `set {a, b} to …` found so far
+ logic     the open `and` and `or`
+```
+
+**Statements:** An instruction that ends a statement
+([3.2](#32-stack)) makes a statement from the expressions on the
+stack:
+
+* `StoreResult` with a pending target makes `set x to …`, or
+  `copy … to x` when the value went through `Clone`;
+* `StoreResult` with no pending target makes a statement from the
+  expression itself: a command, or a call;
+* `Return`, `Error` and `Exit` are each a statement;
+* the last statement of a block has no `StoreResult`: the end of the
+  block makes this statement.
+
+**Blocks:** Before the tool reads an instruction, it closes the blocks
+that end at the address of that instruction. The block instructions of
+[3.4](#34-instruction-set) open the blocks:
+
+| Instruction                                  | What the tool does                                                      |
+|----------------------------------------------|-------------------------------------------------------------------------|
+| `TestIf`                                     | opens an `if` with the expression on top, and notes where `else` starts |
+| `Jump` forward, in the first part of an `if` | gives the end of the `if`: an `else` part follows                       |
+| the address of `else`, with no such jump     | closes the `if`: it has no `else`                                       |
+| `LinkRepeat`                                 | opens a `repeat`, which is a plain `repeat` until a test says more      |
+| `RepeatNTimes`, `RepeatWhile`, …             | gives the open `repeat` its kind, its values and its variable           |
+| `ErrorHandler`                               | opens a `try`, and notes where `on error` starts                        |
+| `EndErrorHandler`, `HandleError`             | ends the first part, then reads the names of `on error`                 |
+| `Tell`, `Consider`, `BeginTimeout`, …        | opens the block with the values on top; its end instruction closes it   |
+| `And`, `Or`                                  | keeps the left side until the address where the right side ends         |
+
+**Values:** A literal becomes a node: a text, a number, a list, a
+record, an application, a date, or raw data. All the conversions of one
+run of the tool share the same budgets ([10.5](#105-limits)). So a file
+cannot make the output grow without end.
+
+**`get`:** `GetData` on an AppleScript reference is the `get` of the
+source. The compiler also adds a `GetData` automatically in some places
+([4.9](#49-where-the-compiler-reads-a-reference)). In these places, the
+tool prints no `get`. A variable that a word names is read in the same
+way as a reference ([4.5](#45-a-variable-that-a-word-names)).
+
+**Names:** The tool prints a variable with its name from slot 5. A name
+that is stored as a code is printed with its word, or with its raw form
+([6.2](#62-a-word-that-names-a-property)). A variable that has no name
+is printed as `arg_0` or `var_0`. Two variables with one name are
+printed under two names ([5.3](#53-names)). Then the handler gets the
+`local` and `global` lines that it needs. The rule comes from
+[2.4](#24-names-four-ways-to-reach-a-value): when the code reads a name
+with the instruction that is not the usual one for its place, the source
+declared that name.
+
+**Script:** The tool reads the entries of the table in order, which
+is the order of the source. A value becomes a `use` line or a property.
+A script object becomes `script … end script`. A function becomes a
+handler. When the run handler is the last entry, the tool prints it as
+the statements at the top level
+([7.2](#72-what-a-compiled-script-does-not-keep)).
+
+**Checks:** Before the tool reads the code of a function in this
+way, it checks the shape of the code ([4.1](#41-blocks)) and it follows
+the stack ([3.2](#32-stack)). After each instruction, the tool
+compares two numbers: the number of expressions that it holds, and the
+number of values that the system has on its stack. A difference means
+that the tool does not read the instruction as the system runs it. The
+tool reports the difference:
+`MessageSend leaves 2 values to read where the system has 1`.
+
+**Comments:** While the tool reads the code of a function, it notes
+where each statement is: the offset of the instruction that made the
+statement, and for a block, the instruction that opened it and the
+instructions of its statements. Then the tool reads the comments of the
+function from the stored source ([2.6](#26-the-stored-source)), and
+puts each one where its offsets say:
+
+```
+ on a line of its own          in the innermost block that holds its offset, before
+                               the first statement made at that offset or after it
+ at the end of a line          after the statement made between its two offsets
+ at the end of the first       the first statement of the block that holds its
+ line of a block               offset
+```
+
+A comment whose statement is not found is put on a line of its own. An
+empty line of the source is placed like a comment on a line of its own.
+A statement that the stored source writes in a form of its own, like
+`if x then y`, is found the same way: it is the statement made between
+the two offsets of the record. The form is noted on it when it is a
+statement of that kind.
+
+A `using terms from` block ends at the offset that the stored source
+has for it: the statements that start before that offset are those of
+the block, and the words of its application are known up to there.
+Without a stored source, that offset is the one of the `StoreResult`
+that follows the `GetResult` of its empty last line, when the code has
+them ([4.1](#41-blocks)).
+A comment among the declarations of a script has no offset: it goes with
+the declaration that follows it, which is found by its kind and its
+name. A `use` line has no name: the `use` lines are taken in order,
+when the source has as many of them as the script. Each declaration
+also gets its place in the source. When these places grow from one
+declaration to the next, the declarations are printed with the layout
+of the source. The lines of the source that end a block take the place
+of the empty line that the code has there
+([7.3](#73-what-is-known-to-differ-from-apples-tools)).
+
+**Source:** The printer writes the tree part by part: a script and
+its members, the header of a handler, the statements and the blocks, the
+values and the operators, the calls, the object specifiers, the texts
+and the names. It decides three things:
+
+* a code is printed as a word only where the compiler knows that word
+  ([6.1](#61-where-a-word-is-known));
+* parentheses are printed where the language needs them, and where
+  Apple's tools print them;
+* no character that hides text is printed unchanged
+  ([5.7](#57-characters-that-hide-text)).
+
+**Strict mode:** Without strict mode, the tool continues after a
+problem, and reports it. In strict mode, the first problem of a function
+is an error.
+
+* When the tool made the whole source, with diagnostics, the library
+  throws `StrictDecompilationError`. This error holds the source and the
+  diagnostics.
+* When the tool stopped before the end, the library throws another
+  error.
+
+The command then writes the error on standard error, writes nothing on
+standard output, and ends with status 1.
+
+### 10.4 How the `strings` pass works
+
+A pass changes the syntax tree after the tool has read the code, and
+before it prints the source. There is one pass today: `--pass strings`.
+It joins text that was split into pieces:
+
+```applescript
+set a to "cu"
+set b to a & "rl " & (ASCII character 45)    -- printed as: set b to "curl -"
+do shell script b
+```
+
+`&` joins texts, but it also joins lists and records. So the pass joins
+a chain of `&` only when every part is proven to be text. It does not
+change a chain that has a part of unknown type.
+
+These values are proven to be text:
+
+* a text between quotes;
+* a variable that the pass follows, and that holds text;
+* a chain of `&` whose parts are all proven to be text;
+* `x as text`, `x as string` and `x as Unicode text`;
+* the result of `do shell script`, when the command is sent to the
+  script itself;
+* `quoted form of x` and `POSIX path of x`;
+* `ASCII character n`, sent to the script itself, where `n` is a whole
+  number from 0 to 127 that is written in the code: the pass replaces
+  it by its character;
+* a constant of the language, and a text made from code points, with
+  the conditions below.
+
+The pass follows the value of a variable only where no other code can
+change that variable. So it does not follow:
+
+* a property, or a name of an enclosing script;
+* a variable that is set by a pattern (`set {a, b} to …`);
+* in the run handler of the script, a global that another handler
+  declares with `global`, or uses as `my a`.
+
+The pass does not follow a variable that the handler declares with
+`global`. In a handler that has `a reference to`, or a script object,
+the pass follows no variable: such code can change a variable with no
+`set` that the reader sees. The pass also follows no variable in a
+script object that is defined in a handler: its variables can come from
+that handler.
+
+What the pass knows about a variable depends on the blocks:
+
+| After this block                                                      | What the pass still knows            |
+|-----------------------------------------------------------------------|--------------------------------------|
+| `if` … `else`                                                         | only what the two parts agree on     |
+| `repeat`                                                              | nothing: the body can run many times |
+| `try`                                                                 | nothing: the body can stop anywhere  |
+| `tell`, `considering`, `ignoring`, `with timeout`, `using terms from` | the same as in the enclosing block   |
+| `with transaction`                                                    | nothing: the pass does not read it   |
+
+In a handler whose order or values are not those of a compiler
+([5.1](#51-code-that-does-not-run-in-the-order-it-is-read),
+[5.2](#52-code-that-does-not-run-with-the-values-that-are-read)), the
+pass follows no variable at all. It still joins pieces that are written
+side by side.
+
+#### Constants of the language
+
+Five words of the language hold text: `space`, `tab`, `linefeed`,
+`return` and `quote`. The pass takes such a word for text, so it joins
+the pieces around it: `"a" & quote & "b" & "c"` is printed as
+`"a" & quote & "bc"`. It does not replace the word by its text.
+
+Such a word is a global
+([2.4](#24-names-four-ways-to-reach-a-value)), and any code can give it
+another value. Then it can hold a list, and `&` makes a list:
+
+```applescript
+set space to {1}
+return space & "c" & "d"           -- {1, "c", "d"}
+```
+
+So the pass takes a constant for text only when two things are true:
+
+* **The code reads the word as a global** (`PushGlobal`). The same code
+  as a value is a class ([6.2](#62-a-word-that-names-a-property)):
+  `«class spac» & "c" & "d"` is a list of three items.
+* **The file has no form that can change the constant:** The pass looks
+  for these forms in the whole file: in every handler, and in every
+  script object.
+
+| In the file                                         | The constant after it              |
+|-----------------------------------------------------|------------------------------------|
+| `set space to {1}`, `copy {1} to space`             | `{1}`                              |
+| `set {space, x} to {{1}, 2}`                        | `{1}`                              |
+| `set space of AppleScript to {1}`, or `of me`       | `{1}`                              |
+| `tell AppleScript to set space to {1}`              | `{1}`                              |
+| `property space : {1}` at the top level of a script | `{1}`: the property is that global |
+| `property space : {1}` in a script object           | not changed                        |
+| `space of x`, which is only read                    | not changed                        |
+
+The pass does not look at what the form does. A reference can be kept
+and set later (`a reference to space of AppleScript`). So with each form
+of this table, also the last two, the pass leaves every chain that has
+this constant. The other constants stay text.
+
+A variable can have the name of a constant: `on f(space)`,
+`repeat with space in x`. The code reads it as a variable
+([4.4](#44-a-name-that-becomes-a-variable)), and the global keeps its
+value. The pass follows such a variable like any other one.
+
+The compiler refuses two other uses of such a word: a handler named
+`quote` (error -2741), and a `local tab` line (error -2754). A
+`global quote` line changes nothing: the script compiles to the same
+file with the line and without it.
+
+One case is not seen: code that is not in the printed source. A handler
+of a script that is loaded from another file, or that is made from a
+text with `run script`, can change a constant of the script that calls
+it.
+
+#### Text made from code points
+
+A piece can be a text that is made from code points. The pass reads
+three forms: `character id 65`, `string id {104, 105}` and
+`Unicode text id {104, 105}`. Such a form is a request to an object. A
+script answers with the text. An application does not:
+
+```applescript
+set a to string id {104, 105}          -- "hi": the script is asked
+tell current application
+    set b to string id {104, 105}      -- error -1728: the application is asked
+    set c to character id 65           -- "A": the script is asked
+end tell
+```
+
+The compiler writes the object in the code. It is `me` for one number
+that is written in the source, and for `my string id {…}`. It is `it`
+for every other form: a list, or a variable. So the pass makes the text
+only where the script is asked:
+
+* **A form with `me`:** in every block.
+* **A form with `it`:** only where no `tell` block is around it, other
+  than `tell me` and `tell it`. A script object that is defined in a
+  `tell` block is read as a part of that block.
+* **A script with the line `use scripting additions`:** The compiler
+  adds a `tell current application` block around each command of a
+  scripting addition
+  ([4.7](#47-tell-blocks-that-the-compiler-adds)), and the values
+  given to the command are read in that block. So the pass leaves a
+  form with `it` in these values:
+  `offset of (string id {65}) in "xA"` gives error -1700.
+* **A handler whose order or values are not those of a compiler:** only
+  a form with `me`.
+* **Never** in the test of a filter (`whose`), as the object of
+  `a reference to`, or as the target of `set` or of `copy`.
+
+Each number must be a whole number that is a Unicode code point. The
+pass leaves every other value as it is written:
+
+| Value                         | What AppleScript does                  |
+|-------------------------------|----------------------------------------|
+| `string id {}`                | `osascript` stops with a crash         |
+| `character id 65.5`           | it rounds the number: `"B"`            |
+| `string id {104, "105"}`      | it makes a number of each item: `"hi"` |
+| `character id 55296`, or `-1` | error -1728                            |
+| `text id {104, 105}`          | the compiler refuses this form         |
+
+With a value that is not written in the code, as in `character id n`,
+the form gives a text or an error. So the pass joins the pieces around
+it: `"a" & character id n & "b" & "c"` is printed as
+`"a" & character id n & "bc"`.
+
+The answers of AppleScript in this section do not come from the three
+sources of this document. They were checked on macOS 27.2 with
+`osascript`, on small scripts that only compute text, numbers and
+lists: no shell command, no other application, no file.
+
+### 10.5 Limits
+
+The tool reads files that anyone could have made. The time and the
+memory that it uses stay in proportion to the size of the file. For
+this, the tool has two kinds of limits.
+
+**Limits that stop the reading:** The tool does not read what comes
+after such a limit, and it says so.
+
+| What                                            | Limit                 | What happens                                  |
+|-------------------------------------------------|-----------------------|-----------------------------------------------|
+| the size of the file                            | 64 MiB                | the file is refused                           |
+| the objects of the file                         | 1,048,576             | the file is refused                           |
+| the references of one block                     | 1,048,576             | the file is refused                           |
+| nested objects                                  | 1,024 deep            | the file is refused                           |
+| one text or one data block                      | 64 MiB                | the file is refused                           |
+| objects without the expected reference          | 6                     | the file is refused, as the system refuses it |
+| nested carried scripts                          | 8 deep                | the file is refused                           |
+| instructions in one script                      | 1,000,000             | the rest of the code is not read              |
+| nested blocks in one handler                    | 1,024 deep            | the deeper blocks are not opened              |
+| script objects created in handlers              | 4,096 in all, 16 deep | the other objects are printed empty           |
+| nested functions held as literals, in a listing | 64 deep               | the deeper functions are not listed           |
+
+**Limits that shorten the output:** The tool still reads and prints what
+comes after such a limit.
+
+| What                                | Limit                     | What is printed                                      |
+|-------------------------------------|---------------------------|------------------------------------------------------|
+| nested operations                   | 50,000 deep               | `«expression too deep»`                              |
+| one expression used again and again | a few times its real size | `«expression too large»`, or `«value printed above»` |
+| nested values in a literal          | 128 deep                  | `«nesting too deep»`                                 |
+| a list or a record written again    | 4,194,304 values in all   | `«value too large»`                                  |
+| a text or data written again        | 64 MiB in all             | `«long text, 1000000 bytes: "curl -s …"»`            |
+| findings of one function            | 64                        | a last finding with the number of omitted findings   |
+| diagnostics with the same message   | 100                       | a last line with the number of omitted diagnostics   |
+| diagnostics in all                  | 10,000                    | the same last line                                   |
+
+A limit of the second kind never hides what comes after it:
+
+* The tool writes a list, a record or a text in full the first time that
+  it is used, whatever its size. It counts only what is written again.
+* Past a limit, the tool still writes small things again: a short text,
+  a list of a few items, a short statement.
+* The tool never omits a statement. A large part of a statement that was
+  printed before becomes `«value printed above»`, and the tool writes
+  the rest of the statement.
+
+So a file cannot put a large value at its start to hide the command that
+follows it.
+
+`disassemble` has no limit on the size of its listing. The listing is
+about 64 times as large as the code.
+
+### 10.6 Tests
+
+```sh
+swift test
+
+OSATOOL_APPLE_TOOLS=1 swift test
+```
+
+* **Unit tests:** Every target has unit tests.
+* **Fixtures:** The 85 compiled scripts in `Tests/testdata/compiled`
+  must decompile to their `.expected.applescript` file.
+  `Scripts/update-expected.sh` writes these files again when a change is
+  wanted.
+* **Snapshots:** `Tests/testdata/snapshots` holds the expected listing
+  of every sample. The tool must print the same bytes.
+  `Scripts/update-snapshots.sh` writes the snapshots again when a change
+  is wanted.
+* **Probes:** `Tests/testdata/probes` holds more than 400 small scripts,
+  one for each form of the language: every operator, block, kind of
+  handler, object specifier and common command. Each probe is kept
+  compiled, with the source that the tool must print for it.
+  `OSATOOL_APPLE_TOOLS=1 Scripts/update-probes.sh` compiles the probes
+  again and writes that source again.
+* **Comments:** `Tests/testdata/comments` holds scripts with comments in
+  every place where the compiler allows one, and with empty lines. Each
+  script is kept with its source, compiled as an editable script, and
+  with the source that the tool must print for it. One has every
+  statement that can be written in two forms, and one has its own
+  spacing between its declarations. The sources are
+  written as the tool prints, so the tool must give each one back line
+  for line. Two scripts are compiled run-only. One has the comments that
+  such a script keeps. The other has `using terms from` blocks that end
+  with an empty line: the tool gives back its source from the code
+  alone. Other tests change the text of a comment in these files, as a
+  file made by hand could.
+  `OSATOOL_APPLE_TOOLS=1 Scripts/update-comments.sh` compiles these
+  scripts again. None of them has a `tell` block for an application.
+* **Fuzz inputs:** `Tests/testdata/fuzz` holds inputs that once made the
+  tool crash, or print without end.
+* **Styled text:** `Tests/testdata/styled-text.scpt` holds a text in the
+  form that old versions of Script Editor stored: MacRoman bytes with a
+  style table. No current tool writes a text in this form, so the file
+  was made by hand from a compiled script. `osadecompile` reads it in the
+  same way.
+* **Back references:** `Tests/testdata/backrefs` holds scripts with
+  script objects. A script object points back to its enclosing script.
+  The parser once could not follow such a reference.
+* **JXA:** `Tests/testdata/jxa` holds JavaScript for Automation scripts,
+  each one with its source. They were made with
+  `osacompile -l JavaScript`. `hello-run-only.scpt` was made with `-x`
+  too, and it is the same file as `hello.scpt`.
+* **Hex Fiend template:** `Templates/AppleScript Compiled.tcl` is a Tcl
+  script, and Hex Fiend cannot run in a test. So `tclsh` runs the
+  template, with `Tests/testdata/hexfiend/commands.tcl` in place of the
+  commands of Hex Fiend. The template must show every byte of every
+  compiled script of `Tests/testdata`, each byte in one entry. On a file
+  that it cannot read, it must end with an `Error` entry. These tests
+  say that the template agrees with the stand-in commands, not with
+  Hex Fiend itself. They run when the system has `/usr/bin/tclsh`.
+* **Samples:** Real-world samples can be malware, so they stay outside
+  the repository. `OSATOOL_SAMPLES=/path/to/samples swift test` also
+  runs the tool on every compiled script that it finds under that
+  folder.
+* **Apple's tools:** `OSATOOL_APPLE_TOOLS=1 swift test` also uses
+  Apple's tools to check the source of every fixture and of every probe
+  (see [7.1](#71-two-checks)). These tests do not run by default,
+  because `osacompile` can start an application to read its dictionary.
+  The probes have `tell` blocks for the Finder, System Events, Mail,
+  Safari, Terminal and TextEdit. Without this variable, nothing calls
+  `osacompile`. No script is ever run. For these tests, Apple's tools
+  get the locale `en_US_POSIX`, so the text of a date does not depend on
+  the settings of the Mac.
+* **GitHub:** [`.github/workflows/test.yml`][GitHub test] builds the
+  package and runs `swift test` on GitHub, with neither variable set. It
+  runs on macOS 26, and on macOS 27 with Xcode 27. Xcode 27 is a
+  preview, so a failure there does not fail the run. Xcode 26 has an
+  older Swift than the package needs. So on macOS 26, the workflow
+  installs the Swift of `.swift-version` with swiftly.
+
+### 10.7 Fuzzing
+
+`Scripts/fuzz.sh` builds a [libFuzzer][] target and runs it on inputs
+that libFuzzer makes from seed files. The script needs a swift.org
+toolchain, for example one that swiftly installed, because the Swift of
+Xcode has no libFuzzer.
+
+There are three targets:
+
+* **`scripts`** (the default) runs the whole library on a compiled
+  script: `disassemble`, then `decompile`. The seeds are the sample
+  scripts, the JXA scripts, the compiled probes and the scripts with
+  comments, which keep their source.
+* **`bytecode`** runs the tool on the code of one function, with no file
+  around it. The input is the bytecode itself. So every run reaches the
+  checks of the jumps and of the stack, and the code that rebuilds the
+  statements. The seeds are the code of each function of the sample
+  scripts and of the probes. This target fails on a crash. It also fails
+  when a promise of the checks is broken:
+  * code that has the shape of compiled code, and that still reaches an
+    instruction inside another instruction;
+  * a label at a place that the code never reaches;
+  * the two ways to follow the stack, when they do not agree on such
+    code.
+
+  With `OSATOOL_FUZZ_VALUES=1`, the target also stops on code that
+  passes the checks, when the tool does not read this code as the system
+  runs it. This option is a way to look for such instructions. It is not
+  a promise.
+* **`terminology`** runs the readers of the files that `osatool learn`
+  accepts: a saved terminology file in its three forms, a `.sdef` file,
+  and a script suite.
+
+```sh
+Scripts/fuzz.sh -max_total_time=300      # fuzz scripts for five minutes
+Scripts/fuzz.sh bytecode -max_total_time=300
+Scripts/fuzz.sh terminology -max_total_time=300
+Scripts/fuzz.sh -fork=8 -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1
+Scripts/fuzz.sh Fuzz/artifacts/crash-…   # run one saved input again
+```
+
+`make fuzz`, `make fuzz-bytecode` and `make fuzz-terminology` run the
+three targets, for 15 minutes each or for `FUZZ_SECONDS=…`.
+
+The fuzzer saves each input that fails in `Fuzz/artifacts`. After the
+problem is fixed, copy the file to `Tests/testdata/fuzz`, so that
+`swift test` keeps checking it.
+
+### 10.8 Built-in terminology
+
+The folder `Terminology` holds the two files that people read and
+compare:
+
+* `language.json`: the terms of the AppleScript language, from the
+  terminology of the system (`OSAGetSysTerminology`);
+* `applications.json`: the dictionaries of well-known Apple software, in
+  the same format as the file that `learn` saves.
+
+The terminology of the system still lists words of old suites, such as
+`ADB address`, `row` and `USB`. The compiler refuses these words, or
+reads them as the name of a variable. `Scripts/compiler-words.py` tests
+with the compiler every word that a script can use outside a `tell`
+block. It removes the words that do not compile back to their code: 168
+words of the language, and 3 words of Standard Additions.
+
+The script writes every class, property and enumerator in small
+scripts, one word on each line, with no `tell` block. A class or a
+property is written in three forms, and an enumerator in the first form
+only:
+
+```applescript
+set t12 to name                 -- as a value
+set t12 to 1 as name            -- as a type
+set t12 to every name of x      -- as a class of items
+```
+
+The scripts are compiled, never run. The lines that the compiler
+refuses are removed one by one. Then the listing of the tool shows what
+each word was compiled to. A word is kept only when one of the forms
+compiles to its own code:
+
+* **A class or a property:** the code as a class, as a property of
+  `it`, as a global, as a type, or as a class of items.
+* **An enumerator:** the code as a constant of eight bytes, or the
+  instruction of `true` or of `false`.
+
+A few words of Standard Additions are hidden by a word of the language:
+`properties` is read as `every property`.
+
+The script gives the arguments `-AppleLocale en_US_POSIX` to
+`osacompile`, so that dates and numbers are compiled in the same way on
+every Mac. `osacompile` also takes these two arguments as files to
+compile. So the script creates two empty files with these names.
+
+`Scripts/variable-words.py` asks the compiler which of the words that
+are left name a variable ([6.2](#62-a-word-that-names-a-property)). It
+writes them into `language.json` as `variable_words`: 113 words. Only
+the dictionary of the language has this list. A file that `learn` reads
+cannot change it.
+
+`Scripts/reserved-words.py` asks the compiler which words need bars to
+be a name ([7.4](#74-how-the-source-must-be-written)). It writes them
+into `language.json` as `reserved_words`. Only the dictionary of the
+language has this list. The script tries every single word of the
+dictionaries, and the reserved words of the language, in lower case:
+
+1. It writes each word as `set |word| to 1`, and compiles these lines.
+   Then it reads what `osadecompile` prints: `osadecompile` keeps the
+   bars only where they are needed.
+2. `osadecompile` also removes the bars of a few words that do not
+   compile without them
+   ([7.3](#73-what-is-known-to-differ-from-apples-tools)). So the
+   script also compiles each word that was printed without bars in that
+   form. It keeps the word when the compiler refuses the line, or makes
+   another script than with bars.
+
+The script calls `osacompile` and `osadecompile`, so it runs only with
+`OSATOOL_APPLE_TOOLS=1`. `Scripts/update-terminology.sh` does not run
+it: run it yourself, with `--write`.
+
+The program does not hold the two files in this form. The tool writes
+them as one small file, and the linker copies this file into a section
+of the executable file:
+
+```
+language.json ────┐
+applications.json ┴─ osatool learn --compact --compress ─▶ terminology.sref
+terminology.sref ─── ld -sectcreate __DATA_CONST __sref ─▶ section (__DATA_CONST,__sref)
+```
+
+`terminology.sref` is one terminology file: JSON on one line, as a zlib
+stream. It is about 50 KB for 420 KB of JSON. The first time that the
+program needs the terminology, it reads its own section and expands it.
+To see what a build holds:
+
+```sh
+otool -s __DATA_CONST __sref .build/release/osatool | head
+```
+
+* `Scripts/embed-terminology.sh` makes `terminology.sref` again. Run it
+  after a change to one of the two JSON files. Until you run it, a test
+  fails.
+* `Scripts/update-terminology.sh` makes `applications.json` again from
+  the system files that `Terminology/sources.txt` lists, and then it
+  runs the first script. With `OSATOOL_APPLE_TOOLS=1`, it also runs
+  `Scripts/compiler-words.py` and `Scripts/variable-words.py`, which
+  need `osacompile`. Without this variable, run these two scripts
+  yourself. Then run the tests: a new system can change the name of a
+  term.
+
+The linker flag is in `Package.swift`. SwiftPM calls it an unsafe flag.
+This is acceptable for a tool that is built from its own package.
+
+### 10.9 Where to look
+
+| Subject                                    | Source                                                | Tests                                               |
+|--------------------------------------------|-------------------------------------------------------|-----------------------------------------------------|
+| the format of the file                     | `Sources/FAS/Parser.swift`                            | `Tests/FASTests`                                    |
+| tables, functions, script objects          | `Sources/Model.swift`                                 | `Tests/ModelTests`                                  |
+| the instructions                           | `Sources/Bytecode/Opcode.swift`                       | `Tests/BytecodeTests`                               |
+| the shape of compiled code                 | `Sources/ControlFlow/Shape.swift`                     | `Tests/ControlFlowTests/ShapeTests.swift`           |
+| what the code can reach, and the frames    | `Sources/ControlFlow/Graph.swift`, `Frames.swift`     | `Tests/ControlFlowTests/GraphTests.swift`           |
+| the stack                                  | `Sources/ControlFlow/Stack.swift`, `StackPaths.swift` | `Tests/ControlFlowTests/StackTests.swift`           |
+| statements from instructions               | `Sources/Decompilation/Instructions.swift`            | `Tests/DecompilationTests`                          |
+| names, script objects, the `global` line   | `Sources/Decompilation/Decompiler.swift`              | `Tests/DecompilationTests/ForgeryTests.swift`       |
+| parameters, names stored as codes          | `Sources/Decompilation/HandlerSignature.swift`        | `Tests/DecompilationTests/HandlerHeaderTests.swift` |
+| where a word stands, and how it is printed | `Sources/AST/FormatExpressions.swift` (`keyword`, `variable`), `Sources/Terminology/Registry.swift` (`variableWord`, `isNotClassWord`) | `Tests/ASTTests/FormatTests.swift`, `Tests/TerminologyTests/RegistryTests.swift` |
+| values, aliases, creator codes             | `Sources/Decompilation/Literal.swift`                 | `Tests/DecompilationTests/LiteralTests.swift`       |
+| loaders and carried scripts                | `Sources/Toolbox/Decompile.swift`                     | `Tests/ToolboxTests/LoaderTests.swift`              |
+| facts about the compiler, as small scripts | `Tests/testdata/probes`                               | `Tests/ToolboxTests/ProbeTests.swift`               |
+| code made at random                        | `Fuzz/BytecodeFuzzTarget.swift`                       | `Scripts/fuzz.sh bytecode`                          |
+| a JXA file                                 | `Sources/FAS/JXA.swift`                               | `Tests/FASTests`                                    |
+| the source printer                         | `Sources/AST/Format.swift` and the files beside it    | `Tests/ASTTests`                                    |
+| the `strings` pass                         | `Sources/Passes/Strings.swift`                        | `Tests/PassesTests`                                 |
+| codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |
+| the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
+| the commands                               | `Sources/osatool`                                     | `Tests/ToolboxTests/CommandLineTests.swift`         |
+
+The comments in these sources give more details than this document. For
+each fact, they name the function of the system.
+
+[README]: README.md
+[GitHub test]: https://github.com/melomac/osatool/actions/workflows/test.yml "GitHub: melomac/osatool test action"
+[libFuzzer]: https://llvm.org/docs/LibFuzzer.html "libFuzzer – a library for coverage-guided fuzz testing"
+[IDA Pro]: https://hex-rays.com/ida-pro "IDA turns any binary into readable code you can explore, debug and automate"
+[ida-mcp]: https://docs.hex-rays.com/add-ons/mcp "The official IDA MCP Server connects humans and AI agents to work on IDA databases simultaneously"
