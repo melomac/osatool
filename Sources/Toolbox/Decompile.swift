@@ -225,6 +225,11 @@ public struct StrictDecompilationError: LocalizedError, CustomStringConvertible,
  JavaScript, is read as JavaScript text, and the result has a
  diagnostic.
 
+ A file that starts as a compiled AppleScript and does not end with the
+ trailer of one is source text for the system. The compiled script that
+ it holds is still printed, and the first diagnostic of the result says
+ what is wrong with the end of the file.
+
  The work is done on another thread with a large stack, and the call
  waits for it: it can be made from any thread.
 
@@ -269,6 +274,11 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
     let terms = try options.terminology?.registry ?? Registry.default()
     let passes = try options.passes.map { try $0.pass() }
     let document = try FAS.parse(input, options: ParseOptions(strict: options.strict, limits: options.limits.parseLimits))
+    // The end of a file says what the file is for the system. It is checked for the file itself,
+    // not for a script that the file carries, and it is told first.
+    let trailerProblems = opened > 0 ? [] : [appleScriptTrailerProblem(input)].compactMap(\.self).map {
+        Diagnostic(stage: .parse, message: $0)
+    }
     // `isAlone`: the data is all of the input, not what a script carries.
     func open(_ payload: [UInt8], _ options: DecompileOptions, isAlone: Bool = false) throws -> DecompileResult {
         if opened >= maximumEmbeddedScripts {
@@ -277,6 +287,10 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         var nested = try decompileOnThisThread(payload, options: options, opened: opened + 1)
         nested.embedded = true
         nested.inputIsDataAlone = isAlone
+        nested.diagnostics.insert(contentsOf: trailerProblems, at: 0)
+        if options.strict, !nested.diagnostics.isEmpty {
+            throw StrictDecompilationError(source: nested.source, diagnostics: nested.diagnostics)
+        }
         return nested
     }
     // A file that is the data alone has no code of its own.
@@ -299,7 +313,7 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         nested.holdsUnopenedScript = nested.holdsUnopenedScript || carried.count > 1
         return nested
     }
-    var result = DecompileResult(diagnostics: (document.diagnostics + rebuilt.diagnostics).map(Diagnostic.init))
+    var result = DecompileResult(diagnostics: trailerProblems + (document.diagnostics + rebuilt.diagnostics).map(Diagnostic.init))
     result.holdsUnopenedScript = !carried.isEmpty
     result.commentCount = rebuilt.commentCount
     for pass in passes {

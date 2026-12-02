@@ -68,7 +68,15 @@ func disassembleOnThisThread(_ input: [UInt8], options: DisassembleOptions) thro
     }
     let document = try FAS.parse(input, options: ParseOptions(strict: options.strict, limits: options.limits.parseLimits))
     let script = try normalize(document)
-    var out = Disassembly(version: String(decoding: document.version, as: UTF8.self), diagnostics: document.diagnostics.map(Diagnostic.init))
+    var diagnostics = document.diagnostics.map(Diagnostic.init)
+    // The end of a file says what the file is for the system: see `appleScriptTrailerProblem`.
+    if let problem = appleScriptTrailerProblem(input) {
+        if options.strict {
+            throw ScriptError(problem)
+        }
+        diagnostics.insert(Diagnostic(stage: .parse, message: problem), at: 0)
+    }
+    var out = Disassembly(version: String(decoding: document.version, as: UTF8.self), diagnostics: diagnostics)
     try list(script, into: &out, options: options)
     return out
 }
