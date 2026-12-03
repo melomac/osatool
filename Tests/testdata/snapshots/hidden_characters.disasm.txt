@@ -1,16 +1,16 @@
 FAS 1.10
 
 function[2] "hiddenProbe" arguments=[]
-  00000  e0           PushLiteral             literal-index=0  ; "prix\u00a0: 10\u202f€"
+  00000  e0           PushLiteral             literal-index=0     ; "prix\u00a0: 10\u202f€"
   00001  45           GetData                 
-  00002  b0           PopVariable             variable-index=0  ; "spaced"
+  00002  b0           PopVariable             variable-index=0    ; "spaced"
   00003  4f           StoreResult             
-  00004  e1           PushLiteral             literal-index=1  ; "👨\u200d👩 cu\u200drl"
+  00004  e1           PushLiteral             literal-index=1     ; "👨\u200d👩 cu\u200drl"
   00005  45           GetData                 
-  00006  b1           PopVariable             variable-index=1  ; "joined"
+  00006  b1           PopVariable             variable-index=1    ; "joined"
   00007  4f           StoreResult             
-  00008  a0           PushVariable            variable-index=0  ; "spaced"
-  00009  a1           PushVariable            variable-index=1  ; "joined"
+  00008  a0           PushVariable            variable-index=0    ; "spaced"
+  00009  a1           PushVariable            variable-index=1    ; "joined"
   0000a  6c           Push2                   
   0000b  76           MakeVector              
   0000c  0f           Return                  

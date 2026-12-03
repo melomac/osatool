@@ -96,9 +96,9 @@ let jumpIntoTestIf: [UInt8] = [0x59, 0x00, 0x07]
     function[2] "stackResultProbe" arguments=[]
       ; not the code of a compiler: a run may not follow the order of the listing
       ; 00006: Jump leads to 0x1a and ends no if and no repeat
-      00000  e0           PushLiteral             literal-index=0  ; "=== Basic IF ==="
+      00000  e0           PushLiteral             literal-index=0     ; "=== Basic IF ==="
     """))
-    #expect(text.contains("  0000a  a0           PushVariable            variable-index=0  ; \"x\", never reached\n"))
+    #expect(text.contains("  0000a  a0           PushVariable            variable-index=0    ; \"x\", never reached\n"))
     let json = listing.json()
     #expect(json.contains("""
           "findings": [
@@ -289,7 +289,7 @@ let keptValue: [UInt8] = [0xe0, 0x5b, 0x4f, 0xe2, 0x5a, 0x6a, 0x0c, 0x00, 0x01, 
     function[2] "stackResultProbe" arguments=[]
       ; not the code of a compiler: an instruction may not take the values that seem to be its own
       ; 00006: MessageSend takes the value that another statement left
-      00000  e0           PushLiteral             literal-index=0  ; "=== Basic IF ==="
+      00000  e0           PushLiteral             literal-index=0     ; "=== Basic IF ==="
     """))
     #expect(listing.json().contains("""
               "offset": 6,

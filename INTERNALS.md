@@ -4273,10 +4273,22 @@ Two things to know:
 function[2] "run" arguments=nil
   ; not the code of a compiler: a run may not follow the order of the listing
   ; 00000: Jump leads to 0x5, inside another instruction
-  00000  590004       Jump                     branch-target=0x5
-  00003  61000f       PushLiteralExtended      literal-index=15  ; never reached
+  00000  590004       Jump                    branch-target=0x5
+  00003  61000f       PushLiteralExtended     literal-index=15    ; never reached
   ; reached inside the instructions above:
   00005  0f           Return
+```
+
+The parts of a line are in columns: the offset, the bytes, the
+mnemonic, the operands, then the annotations after `;`. The `;` is 20
+characters after the start of the operands. Operands that are too long
+for this move it to the next column that 4 divides, so long lines that
+follow each other are aligned too:
+
+```
+  00000  e0           PushLiteral             literal-index=0     ; "hello"
+  00003  2f           MakeObjectAlias                             ; index
+  0001a  6200010000   PushParentVariable      parent-depth=1, variable-index=0    ; "current_prefix"
 ```
 
 The JSON form has the same content. A key whose value is empty is
@@ -4310,16 +4322,49 @@ and the listing:
  the offset and the bytes         comment     faint
  the mnemonic                     keyword     bold
  the value of an operand          number      cyan
- an annotation in quotes          string      green
  the name of a function           function    bold blue
  a finding, `never reached`       note        yellow
  a placeholder: «U+001B»          mark        reverse video
  all the rest                     plain       no colour
 ```
 
-* **An annotation in quotes** is a text of the file or a name. Every
-  other annotation has no colour: a description of a literal, the words
-  of a code.
+An annotation has the kind of what it is, where the code tells it:
+
+```
+ annotation                       kind        colour
+ "hello"                          string      green           a text of the script
+ "plistContent"                   variable    no colour       a name of the author: a variable, a property
+ "logMessage"                     function    bold blue       the name of a handler that is called
+ 12, 1.5                          number      cyan
+ event(…) do shell script         command     blue            the word of the event
+ 'ask ' ask                       constant    cyan            the word of an enumerator
+ 'prmp' with prompt               parameter   bright blue     the word of a parameter
+ 'pnam' name                      property    magenta         a property for the dictionary
+ 'ctxt' text, 'cobj' item         type        bright magenta  a class for the dictionary
+ 'bhit' button returned           plain       no colour       a class or a property, not told
+```
+
+* **Two things are written in quotes:** a text of the script, which the
+  file stores as a text, and a name, which it stores as bytes. So only
+  a text of the script is green. The instruction tells what a name is:
+  a call has the name of a handler, and every other name is a
+  variable.
+* **The word of a class or of a property** has the kind that it has in
+  the source, where the dictionaries declare the code as one of the
+  two: a word of the language, or a class of Standard Additions (see
+  **Tokens** in [10.3](#103-how-decompile-works)). One table of a
+  dictionary has both. So any other word of that table, like
+  `button returned`, has a kind only where the instruction that follows
+  takes the code and tells what it is: a property in front of
+  `MakeObjectAlias ; property`, a class in front of `Coerce`. As the
+  label of a record it is pushed far from the instruction that takes
+  it, and it has no kind.
+* **A name that the author made** is a variable in every place, as in
+  the source: also in front of `MakeObjectAlias ; property`, where the
+  code reads a property of a script, and as the label of a record or
+  of a parameter.
+* **A listing that `disassemble` did not make** has annotations that
+  are texts alone: they have no kind.
 * **A character that draws nothing** is drawn as its placeholder, in
   reverse video, as in the source
   ([5.7](#57-characters-that-hide-text)). An annotation in quotes has

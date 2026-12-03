@@ -110,17 +110,23 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
             owner: owner, path: path,
         )
         out.diagnostics.append(contentsOf: decoded.diagnostics.map(Diagnostic.init))
-        func line(_ inst: Instruction, unreachable: Bool = false) -> DisassemblyInstruction {
-            DisassemblyInstruction(
+        /** `index`: where the instruction is in the code as it is listed. `nil` for one that is inside another one. */
+        func line(_ inst: Instruction, at index: Int? = nil, unreachable: Bool = false) -> DisassemblyInstruction {
+            // The instruction that follows takes what this one pushes.
+            let next = index.flatMap { $0 + 1 < decoded.instructions.count ? decoded.instructions[$0 + 1] : nil }
+            let texts = comments.comments(for: inst, before: next, in: function, scopes: scopes)
+            var made = DisassemblyInstruction(
                 offset: inst.offset, opcode: inst.byte, mnemonic: inst.mnemonic, rawHex: inst.raw.hex,
                 operands: inst.operands.map { DisassemblyOperand(kind: $0.kind.rawValue, value: $0.value) },
-                annotations: comments.comments(for: inst, in: function, scopes: scopes),
+                annotations: texts.map(\.text),
                 unreachable: unreachable,
             )
+            made.annotationTexts = texts
+            return made
         }
         let findings = shapeFindings(decoded.instructions, size: function.code.count)
         if findings.isEmpty {
-            listed.instructions = decoded.instructions.map { line($0) }
+            listed.instructions = decoded.instructions.enumerated().map { line($1, at: $0) }
             // The order of the listing is the order of a run. The stack is followed in that order.
             let stack = stackFindings(decoded.instructions, implicitTell: { addsTell && function.isCurrentApplication(literal: $0) }, number: function.wholeNumber(ofLiteral:))
             for finding in stack.findings {
@@ -131,7 +137,7 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
             // The order of the listing is not the order of a run: tell what a run reaches.
             let graph = flowGraph(function.code, listed: decoded.instructions)
             listed.findings = findings.map { DisassemblyFinding(offset: $0.offset, message: $0.message) }
-            listed.instructions = decoded.instructions.map { line($0, unreachable: !graph.reaches($0.offset)) }
+            listed.instructions = decoded.instructions.enumerated().map { line($1, at: $0, unreachable: !graph.reaches($1.offset)) }
             listed.hiddenInstructions = graph.hidden.map { line($0) }
             for finding in findings {
                 out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))

@@ -129,6 +129,12 @@ public struct DisassemblyInstruction: Sendable {
      */
     public var annotations: [String]
     /**
+     The same annotations with the kind of each part, when `disassemble`
+     made the instruction: see `ListingComments`. One that is not the
+     text of its annotation is not used.
+     */
+    var annotationTexts: [SourceText] = []
+    /**
      True when no run of the function reaches the instruction. It is
      worked out only for a function that has findings: in compiled
      code, what follows a `return` is never reached either, and that
@@ -158,12 +164,13 @@ public extension Disassembly {
      FAS 1.10
 
      function[2] "run" arguments=nil
-       00000  e0           PushLiteral              literal-index=0  ; "hello"
-       00001  59000a       Jump                     branch-target=0xd
+       00000  e0           PushLiteral             literal-index=0     ; "hello"
+       00001  59000a       Jump                    branch-target=0xd
      ```
 
      Columns: offset, raw bytes, mnemonic, operands, then annotations
-     after `;`.
+     after `;`. The annotations start on one column: see
+     `DisassemblyInstruction.annotationColumn`.
 
      A function whose code is not what a compiler writes starts with
      its findings. Its instructions that no run reaches are marked, and
@@ -173,8 +180,8 @@ public extension Disassembly {
      function[2] "run" arguments=nil
        ; not the code of a compiler: a run may not follow the order of the listing
        ; 00000: Jump leads to 0x5, inside another instruction
-       00000  590004       Jump                     branch-target=0x5
-       00003  61000f       PushLiteralExtended      literal-index=15  ; never reached
+       00000  590004       Jump                    branch-target=0x5
+       00003  61000f       PushLiteralExtended     literal-index=15    ; never reached
        ; reached inside the instructions above:
        00005  0f           Return
      ```
@@ -263,13 +270,16 @@ extension Disassembly {
      comment     the offset and the bytes of an instruction
      keyword     the mnemonic
      number      the value of an operand
-     string      an annotation in quotes: a text, a name
      function    the name of a function
      note        what the tool tells of the code: a finding, `never reached`
      mark        «U+001B», written in place of a character
      hidden      a character that draws nothing, in a text of the file
      plain       all the rest
      ```
+
+     An annotation has the kinds that `ListingComments` gave to its
+     parts: a text of the script is a string, the name of a handler
+     that is called is a function, the word of an event is a command.
      */
     func listing() -> SourceText {
         var out = SourceText("FAS \(version)\n", .plain)
@@ -345,6 +355,31 @@ private extension SourceText {
 }
 
 extension DisassemblyInstruction {
+    /**
+     Where the `;` of the annotations is, counted in characters from
+     the start of the operands. The annotations of a listing start on
+     one column, like the other parts of a line:
+
+     ```
+     PushLiteral             literal-index=0     ; "hello"
+     PushVariable            variable-index=12   ; "plistContent"
+     MakeObjectAlias                             ; index
+     ```
+     */
+    static let annotationColumn = 20
+
+    /**
+     Operands that are too long for that column move the `;` to the
+     next column that this number divides, with two spaces or more in
+     front of it. So long lines that follow each other are aligned too:
+
+     ```
+     PushParentVariable      parent-depth=1, variable-index=0    ; "current_prefix"
+     PushParentVariable      parent-depth=1, variable-index=12   ; "saved"
+     ```
+     */
+    static let annotationStep = 4
+
     /** Writes the line of the instruction in the text listing. */
     func write(to out: inout SourceText) {
         out.append("  ", .plain)
@@ -353,18 +388,29 @@ extension DisassemblyInstruction {
         out.append(self.rawHex, .comment, paddedTo: 12)
         out.append(" ", .plain)
         out.append(self.mnemonic, .keyword, paddedTo: 24)
+        // The size of the operands, in characters.
+        var width = 0
         for (index, operand) in self.operands.enumerated() {
-            out.append("\(index > 0 ? ", " : "")\(operand.kind)=", .plain)
-            out.append(operand.text, .number)
+            let label = "\(index > 0 ? ", " : "")\(operand.kind)="
+            let value = operand.text
+            out.append(label, .plain)
+            out.append(value, .number)
+            width += label.unicodeScalars.count + value.unicodeScalars.count
         }
         if !self.annotations.isEmpty || self.unreachable {
-            out.append("  ; ", .plain)
+            let step = Self.annotationStep
+            let column = Swift.max(Self.annotationColumn, (width + 2 + step - 1) / step * step)
+            out.append(String(repeating: " ", count: column - width) + "; ", .plain)
             for (index, annotation) in self.annotations.enumerated() {
                 if index > 0 {
                     out.append(", ", .plain)
                 }
-                // A text of the file and a name are written in quotes.
-                out.append(annotation, annotation.hasPrefix("\"") ? .string : .plain)
+                // An annotation that `disassemble` did not make, or that was changed, has no kinds.
+                if self.annotationTexts.indices.contains(index), self.annotationTexts[index] == annotation {
+                    out.append(self.annotationTexts[index])
+                } else {
+                    out.append(annotation, .plain)
+                }
             }
             if self.unreachable {
                 out.append(self.annotations.isEmpty ? "" : ", ", .plain)

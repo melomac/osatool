@@ -707,8 +707,8 @@ func withoutColors(_ text: String) -> String {
     let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
     for want in [
         "function[3] \(esc)1;34m\"globalProbe\"\(reset) arguments=[]\n",
-        "  \(esc)2m00000\(reset)  \(esc)2me0\(reset)           \(esc)1mPushLiteral\(reset)             literal-index=\(esc)36m0\(reset)  ; \(esc)32m\"changed\"\(reset)\n",
-        "  \(esc)2m00006\(reset)  \(esc)2m0c0002\(reset)       \(esc)1mMessageSend\(reset)             literal-index=\(esc)36m2\(reset)  ; event(\"syso\",\"dlog\",\"askr\",0x00000000,\"TEXT\",0x00000000) display dialog\n",
+        "  \(esc)2m00000\(reset)  \(esc)2me0\(reset)           \(esc)1mPushLiteral\(reset)             literal-index=\(esc)36m0\(reset)     ; \(esc)32m\"changed\"\(reset)\n",
+        "  \(esc)2m00006\(reset)  \(esc)2m0c0002\(reset)       \(esc)1mMessageSend\(reset)             literal-index=\(esc)36m2\(reset)     ; event(\"syso\",\"dlog\",\"askr\",0x00000000,\"TEXT\",0x00000000) \(esc)34mdisplay dialog\(reset)\n",
         "  \(esc)2m0000c\(reset)  \(esc)2m0f\(reset)           \(esc)1mReturn\(reset)                  \n",
     ] {
         #expect(colored.contains(want), "\(want.debugDescription)")
@@ -735,7 +735,8 @@ func withoutColors(_ text: String) -> String {
 /**
  An annotation in quotes can hold a character that draws nothing: the
  listing writes it as it is. In colours it is drawn as its mark, in
- reverse video, as in the source.
+ reverse video, as in the source. This listing is made by hand, so the
+ text around the mark has no kind and no colour.
  */
 @Test func `a hidden character of the listing is a mark in colours`() throws {
     let listing = Disassembly(version: "1.10", functions: [
@@ -746,6 +747,6 @@ func withoutColors(_ text: String) -> String {
     #expect(listing.text().contains("  ; \"a\u{2800}b\"\n"))
     let colored = try Disassemble.parse(["-"]).colored(listing)
     let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
-    #expect(colored.contains("  ; \(esc)32m\"a\(reset)\(esc)7m«U+2800»\(reset)\(esc)32mb\"\(reset)\n"))
+    #expect(colored.contains("  ; \"a\(esc)7m«U+2800»\(reset)b\"\n"))
     #expect(!colored.contains("\u{2800}"))
 }
