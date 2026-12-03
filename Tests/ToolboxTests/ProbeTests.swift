@@ -26,9 +26,9 @@ import TestSupport
  Like the other tests that use Apple's tools, these run only when the
  environment variable `OSATOOL_APPLE_TOOLS` is set: `osacompile` reads
  the dictionary of each application a probe tells (the Finder, System
- Events, Mail, Safari, Terminal, TextEdit), and can start it for that.
- No probe is ever run. `OSATOOL_PROBE` keeps the probes whose name
- contains its value.
+ Events, Mail, Safari, Terminal, TextEdit, Automator, Script Editor),
+ and can start it for that. No probe is ever run. `OSATOOL_PROBE` keeps
+ the probes whose name contains its value.
 
  The compiled form of each probe and the source the tool prints for it
  are kept too, so that every run of the tests reads the probes back,
@@ -123,8 +123,9 @@ func `a compiled probe decompiles to its expected source`(probe: Probe) throws {
  Writes `<group>.compiled.txt` and `<group>.expected.txt` again, with
  `osacompile`. It runs only when `OSATOOL_WRITE_PROBES` is set, with
  `OSATOOL_APPLE_TOOLS` like every test that calls a tool of Apple:
- compiling a probe that tells Mail, Safari, Terminal or TextEdit can start that
- application. See `Scripts/update-probes.sh`.
+ compiling a probe that tells Mail, Safari, Terminal, TextEdit, Automator
+ or Script Editor can start that application. See
+ `Scripts/update-probes.sh`.
  */
 @Test(.enabled(if: appleToolsEnabled && ProcessInfo.processInfo.environment["OSATOOL_WRITE_PROBES"] != nil))
 func `write the compiled probes`() throws {

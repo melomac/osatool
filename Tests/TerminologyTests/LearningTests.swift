@@ -106,9 +106,9 @@ private let definition = """
 
     // A class named by its code only, as `paragraph` is in the text suite of Cocoa.
     #expect(dictionary.terms["slce"] == "slice" && dictionary.plurals["slce"] == "slices")
-    // The name of a class of the suite stays.
-    #expect(dictionary.terms["wdgt"] == "widget")
-    #expect(dictionary.terms.count == 4)
+    // The name of a class of the suite stays, and the class has the plural name of its own entry.
+    #expect(dictionary.terms["wdgt"] == "widget" && dictionary.plurals["wdgt"] == "widgets")
+    #expect(dictionary.terms.count == 4 && dictionary.plurals.count == 2)
 }
 
 @Test func `script suite rejects a file that is not a property list`() {

@@ -16,6 +16,7 @@ import Foundation
  ```
  suite:        Classes.Document.AppleEventCode             = "docu"
  terminology:  Classes.Document.Name                       = "document"   →  term 'docu' = document
+ terminology:  Classes.Document.PluralName                 = "documents"  →  plural 'docu' = documents
 
  suite:        Commands.Copy.AppleEventClassCode + …Code   = "core" "clon"
  terminology:  Commands.Copy.Name                          = "duplicate"  →  command coreclon = duplicate
@@ -59,10 +60,15 @@ package func parseScriptSuite(name: String, suite: Data, terminology: Data) thro
     let allClassWords = table(words, "Classes")
     for (className, classCodes) in sorted(table(codes, "Classes")) {
         let classWords = allClassWords[className]
-        if let code = text(classCodes, "AppleEventCode").flatMap({ try? Code4(parsing: $0) }),
-           let name = text(classWords, "Name"), dictionary.terms[code] == nil
-        {
-            dictionary.terms[code] = name
+        if let code = text(classCodes, "AppleEventCode").flatMap({ try? Code4(parsing: $0) }), let name = text(classWords, "Name") {
+            if dictionary.terms[code] == nil {
+                dictionary.terms[code] = name
+            }
+            // A class has a plural name when the terminology gives one. An attribute can have
+            // the code and the name of a class, and come before it: `color` of a text.
+            if dictionary.terms[code] == name, dictionary.plurals[code] == nil, let plural = text(classWords, "PluralName") {
+                dictionary.plurals[code] = plural
+            }
         }
         for group in ["Attributes", "ToOneRelationships", "ToManyRelationships"] {
             let memberWords = table(classWords, group)

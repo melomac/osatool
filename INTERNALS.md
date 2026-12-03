@@ -3077,7 +3077,13 @@ The rules:
   a script suite of Foundation, and the text suite is a script suite of
   AppKit. Cocoa makes the types for printing itself, from no file. The
   tool reads them in `CocoaStandard.sdef`, the standard suite for
-  `.sdef` files, which has the same types.
+  `.sdef` files, which has the same types. The standard suite has a
+  class `color`, and the text suite has a property `color` with the
+  same code. So inside a `tell` block for such an application, the word
+  is the class: `color` alone is the class, also in a handler with a
+  parameter named `color`, and the compiler refuses `set color to 3`.
+  The property of the target is written `its color`
+  ([6.2](#62-a-word-that-names-a-property)).
 * **`use application`:** The line `use application "Finder"` makes the
   words of Finder known in the whole script. When two such lines bring
   the same word, and this word is not a word of the language, the word
@@ -3324,7 +3330,8 @@ same keys. The `.scriptSuite` file has the codes, and the
 
 * **`Classes`:** Each class has an `AppleEventCode`. Each entry of its
   `Attributes`, `ToOneRelationships` and `ToManyRelationships` has one
-  too.
+  too. The terminology file gives a class its `Name`, and its
+  `PluralName` when it has one.
 * **`Commands`:** Each command has an `AppleEventClassCode` and an
   `AppleEventCode`. `UnnamedArgument` says that the command has a
   direct parameter. Each entry of `Arguments` has an `AppleEventCode`
@@ -3382,8 +3389,8 @@ Where a plural name comes from:
 
 * **An `.sdef` file:** The plural name is the attribute `plural` of the
   `class` element. Without this attribute, it is the name with an `s`.
-* **A script suite:** An entry of `Synonyms` can give a `PluralName`
-  ([6.4](#64-what-learn-reads-and-writes)).
+* **A script suite:** A class and an entry of `Synonyms` can give a
+  `PluralName` ([6.4](#64-what-learn-reads-and-writes)).
 * **The language:** `language.json` has only the singular names. So the
   tool has a fixed list for the classes of the language, by their code:
 
@@ -4633,11 +4640,7 @@ declares for its code.
   tool has one kind for the two. Apple writes `'s` in the style of the
   word in front of it, and here it is a `keyword`. The tool also has
   kinds that Apple's formatter does not have: `number` and `operator`,
-  and `note`, `raw`, `mark`, `hidden`. One word is known to differ:
-  inside a `tell` block for TextEdit, `color of word 1` is a class for
-  Apple and a `property` here. TextEdit has script suites
-  ([6.1](#61-where-a-word-is-known)), and Cocoa gives it a
-  class `color` that no file of the suites declares.
+  and `note`, `raw`, `mark`, `hidden`.
 * **The test:** `Tests/ToolboxTests/AppleStyleTests.swift` compares the
   two for every probe ([10.6](#106-tests)). It compiles each probe with
   OSAKit and never runs it. Then it reads the style of each word in the
@@ -5018,12 +5021,12 @@ OSATOOL_APPLE_TOOLS=1 swift test
   (see [7.1](#71-two-checks)). These tests do not run by default,
   because `osacompile` can start an application to read its dictionary.
   The probes have `tell` blocks for the Finder, System Events, Mail,
-  Safari, Terminal and TextEdit. Without this variable, nothing calls
-  `osacompile`. No script is ever run. For these tests, Apple's tools
-  get the locale `en_US_POSIX`, so the text of a date does not depend on
-  the settings of the Mac. One of these tests compiles the probes
-  inside the test, with OSAKit, and compares the styles of Apple's
-  formatter with the kinds of the tokens
+  Safari, Terminal, TextEdit, Automator and Script Editor. Without this
+  variable, nothing calls `osacompile`. No script is ever run. For
+  these tests, Apple's tools get the locale `en_US_POSIX`, so the text
+  of a date does not depend on the settings of the Mac. One of these
+  tests compiles the probes inside the test, with OSAKit, and compares
+  the styles of Apple's formatter with the kinds of the tokens
   ([10.3](#103-how-decompile-works)).
 * **GitHub:** [`.github/workflows/test.yml`][GitHub test] builds the
   package and runs `swift test` on GitHub, with neither variable set. It

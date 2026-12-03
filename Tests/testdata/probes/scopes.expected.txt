@@ -213,3 +213,126 @@ on f(x)
         return class of x = tab
     end tell
 end f
+--- the property color in an application with script suites
+on t()
+    tell application "TextEdit"
+        set a to color of word 1 of text of document 1
+        tell word 1 of text of document 1
+            set b to its color
+        end tell
+        return {a, b, {color:{0, 0, 0}}}
+    end tell
+end t
+--- the class color in an application with script suites
+on t(x)
+    tell application "TextEdit"
+        set a to {class of x = color, x as color}
+        set b to {every color of document 1, colors 1 thru 2 of document 1, (count every color of document 1)}
+        return {a, b}
+    end tell
+end t
+--- the word color alone in an application with script suites
+on t()
+    tell application "TextEdit"
+        tell word 1 of text of document 1
+            return color
+        end tell
+    end tell
+end t
+--- a parameter named color in an application with script suites
+on t(color)
+    tell application "TextEdit"
+        return color
+    end tell
+end t
+--- plural names in an application with script suites
+on t()
+    tell application "TextEdit"
+        return {items 1 thru 2 of document 1, documents 1 thru 2, windows 1 thru 2, every item of document 1}
+    end tell
+end t
+--- color outside a tell block
+on t(x)
+    return {color of x, color of x}
+end t
+--- ranges of the classes of Automator
+on t()
+    tell application "Automator"
+        set a to Automator actions 1 thru 2 of workflow 1
+        set b to variables 1 thru 2 of workflow 1
+        set c to settings 1 thru 2 of Automator action 1 of workflow 1
+        set d to required resources 1 thru 2 of Automator action 1 of workflow 1
+        set e to workflows 1 thru 2
+        return {a, b, c, d, e}
+    end tell
+end t
+--- classes and properties of Automator
+on t(x)
+    tell application "Automator"
+        set a to {name of workflow 1, current action of workflow 1, value of variable 1 of workflow 1}
+        set b to {class of x = workflow, x as variable, every setting of Automator action 1 of workflow 1}
+        return {a, b}
+    end tell
+end t
+--- words in a tell block for a workflow of Automator
+on t()
+    tell application "Automator"
+        tell workflow 1
+            return {name, name, every variable, (count every Automator action)}
+        end tell
+    end tell
+end t
+--- the class color in Automator
+on t(x)
+    tell application "Automator"
+        return {class of x = color, colors 1 thru 2 of x, x as color}
+    end tell
+end t
+--- language as a property in Script Editor
+on t()
+    tell application "Script Editor"
+        set a to language of document 1
+        tell document 1
+            set b to its language
+        end tell
+        return {a, b}
+    end tell
+end t
+--- language alone in Script Editor
+on t()
+    tell application "Script Editor"
+        tell document 1
+            return language
+        end tell
+    end tell
+end t
+--- language as a class in Script Editor
+on t(x)
+    tell application "Script Editor"
+        return {languages 1 thru 2, every language, name of language 1, (count every language), class of x = language}
+    end tell
+end t
+--- text and selection in Script Editor
+on t()
+    tell application "Script Editor"
+        set a to text of document 1
+        set b to contents of selection of document 1
+        set c to insertion points 1 thru 2 of text of document 1
+        set d to documents 1 thru 2
+        return {a, b, c, d}
+    end tell
+end t
+--- words in a tell block for a document of Script Editor
+on t()
+    tell application "Script Editor"
+        tell document 1
+            return {every text, selection, contents, name}
+        end tell
+    end tell
+end t
+--- the class color in Script Editor
+on t(x)
+    tell application "Script Editor"
+        return {color of word 1 of text of document 1, class of x = color}
+    end tell
+end t

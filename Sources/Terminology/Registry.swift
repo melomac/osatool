@@ -663,7 +663,10 @@ package struct Registry: Sendable {
      ```
 
      A word that names a variable names a property in every place, so
-     it never names the class (see `variableWord`).
+     it never names the class (see `variableWord`). Inside a `tell`
+     block for an application that has the class, the word is the
+     class again: `color` in TextEdit. The compiler refuses
+     `set color to 3` there.
 
      - `alone`: the word stands by itself as a value, not after `as`
        and not as the class of items. There the name of a few classes
@@ -671,7 +674,7 @@ package struct Registry: Sendable {
      */
     package func isNotClassWord(_ word: String, for code: Code4, alone: Bool) -> Bool {
         if self.variableWords[code] == word {
-            return true
+            return self.plurals[code] == nil
         }
         return alone && languageBarePlurals.contains(code) && self.language?.terms[code] == word
     }

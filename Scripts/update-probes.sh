@@ -8,8 +8,8 @@
 #
 # It calls `osacompile`, which can start an application to read its
 # dictionary: the probes tell the Finder, System Events, Mail, Safari,
-# Terminal and TextEdit. So it works only with OSATOOL_APPLE_TOOLS set,
-# like the tests that call Apple's tools:
+# Terminal, TextEdit, Automator and Script Editor. So it works only with
+# OSATOOL_APPLE_TOOLS set, like the tests that call Apple's tools:
 #
 #   OSATOOL_APPLE_TOOLS=1 Scripts/update-probes.sh
 

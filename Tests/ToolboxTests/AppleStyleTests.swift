@@ -150,14 +150,13 @@ private func forms(
 /**
  The words that do not have the kind of their style, each with the
  reason. A word listed here must still differ: when it does not, the
- test says so.
+ test says so. There is none now. A key has this form:
+
+ ```
+ "Class for Apple, property for the tool: color"
+ ```
  */
-private let knownStyleDifferences: [String: String] = [
-    "Class for Apple, property for the tool: color": """
-    TextEdit has script suites and no `.sdef` file. Cocoa gives it a class `color`, \
-    which no file of the suites declares: the tool knows only the property `color` of a text
-    """,
-]
+private let knownStyleDifferences: [String: String] = [:]
 
 /**
  Each word of the source has the kind of its style in Apple's

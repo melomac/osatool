@@ -770,6 +770,14 @@ private func renaming(_ name: String, identifier: String = "") throws -> Scripti
     #expect(finder.term("sdsk") == "startup disk" && finder.isClass("sdsk") == nil)
     #expect(finder.isClass("pnam") == false && finder.isClass("vers") == true)
 
+    // An application with script suites has the class `color` of Cocoa. The word is a property
+    // of the language, and it names a variable: inside the block it is the class.
+    let textEdit = registry.scoped(to: "TextEdit")
+    #expect(textEdit.term("colr") == "color" && textEdit.plural("colr") == "colors" && textEdit.isClass("colr") == true)
+    #expect(registry.isClass("colr") == false && registry.plural("colr") == nil)
+    #expect(registry.isNotClassWord("color", for: "colr", alone: true) && !textEdit.isNotClassWord("color", for: "colr", alone: true))
+    #expect(registry.variableWord("colr") == "color" && textEdit.variableWord("colr") == nil)
+
     // Every property of the list is a word of the language table.
     let language = try #require(registry.language)
     #expect(languageProperties.allSatisfy { language.terms[$0] != nil })
