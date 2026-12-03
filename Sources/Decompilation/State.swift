@@ -211,12 +211,23 @@ struct CodePlaces {
      the block (see `State.endUsingTerms`).
      */
     var ends: [ObjectIdentifier: Int] = [:]
+    /**
+     The statements that are noted, kept as long as their offsets. A
+     statement is noted by its address in memory, and it can be taken
+     out of the tree before the handler is printed. If it was freed
+     then, a statement made later could get its address, and its
+     offsets with it.
+     */
+    private var noted: [any Stmt] = []
 
     /** Notes the instruction that made a statement, and the first one read for it. What is noted first is kept. */
     mutating func note(_ statement: any Stmt, at offset: Int, from start: Int) {
         let key = ObjectIdentifier(statement)
         if self.made[key] == nil {
             self.made[key] = offset
+            if self.started[key] == nil {
+                self.noted.append(statement)
+            }
         }
         self.noteStart(statement, at: start)
     }
@@ -226,6 +237,9 @@ struct CodePlaces {
         let key = ObjectIdentifier(statement)
         if self.started[key] == nil {
             self.started[key] = start
+            if self.made[key] == nil {
+                self.noted.append(statement)
+            }
         }
     }
 }
@@ -354,6 +368,12 @@ final class State {
      */
     var unreached: Set<ObjectIdentifier> = []
     /**
+     The same statements, kept in memory. A statement that is taken
+     out of the tree later is freed, and the next one made can get its
+     address: it would then be found in `unreached`.
+     */
+    var unreachedNodes: [AnyObject] = []
+    /**
      The offset of the instruction that is read. While the blocks that
      end before it are closed (`closeAt`), it is still the offset of
      the one before.
@@ -393,6 +413,7 @@ final class State {
         if self.plan != nil, !statement.isOpenedBlock {
             if !self.isReached {
                 self.unreached.insert(ObjectIdentifier(statement))
+                self.unreachedNodes.append(statement)
             }
             self.madeStatement = true
         }
@@ -668,6 +689,7 @@ final class State {
         if self.plan != nil {
             if !self.isReached, let node = block.scope.statement {
                 self.unreached.insert(ObjectIdentifier(node))
+                self.unreachedNodes.append(node)
             }
             self.madeStatement = true
         }
