@@ -15,31 +15,40 @@ extension String {
      only a literal can be: `use framework "…"`, `application "…"`. A
      text that is an expression is written by `stringExpression`.
      */
-    var stringLiteral: String {
-        var out = String.UnicodeScalarView()
-        out.append("\"")
+    var stringLiteral: SourceText {
+        self.stringLiteral(.string)
+    }
+
+    /** The same, as a piece of another kind: the text of a date is one that the tool wrote (`PieceKind.date`). */
+    func stringLiteral(_ kind: PieceKind) -> SourceText {
+        var out = SourceText()
+        var run = String.UnicodeScalarView()
+        run.append("\"")
         for scalar in self.unicodeScalars {
             switch scalar {
             case "\\":
-                out.append(contentsOf: "\\\\".unicodeScalars)
+                run.append(contentsOf: "\\\\".unicodeScalars)
             case "\"":
-                out.append(contentsOf: "\\\"".unicodeScalars)
+                run.append(contentsOf: "\\\"".unicodeScalars)
             case "\n":
-                out.append(contentsOf: "\\n".unicodeScalars)
+                run.append(contentsOf: "\\n".unicodeScalars)
             case "\r":
-                out.append(contentsOf: "\\r".unicodeScalars)
+                run.append(contentsOf: "\\r".unicodeScalars)
             case "\t":
-                out.append(contentsOf: "\\t".unicodeScalars)
+                run.append(contentsOf: "\\t".unicodeScalars)
             default:
                 if scalar.hidesText {
-                    out.append(contentsOf: scalar.mark.unicodeScalars)
+                    out.append(String(run), kind)
+                    run = String.UnicodeScalarView()
+                    out.append(scalar.mark, .mark)
                 } else {
-                    out.append(scalar)
+                    run.append(scalar)
                 }
             }
         }
-        out.append("\"")
-        return String(out)
+        run.append("\"")
+        out.append(String(run), kind)
+        return out
     }
 
     /**
@@ -58,11 +67,11 @@ extension String {
 
      It compiles to the same text. Every other text is its literal.
      */
-    var stringExpression: String {
+    var stringExpression: SourceText {
         guard self.unicodeScalars.contains(where: { $0.hidesText && $0 != "\n" && $0 != "\r" && $0 != "\t" }) else {
             return self.stringLiteral
         }
-        var pieces: [String] = []
+        var pieces: [SourceText] = []
         var plain = String.UnicodeScalarView()
         func endPlain() {
             if !plain.isEmpty {
@@ -73,7 +82,7 @@ extension String {
         for scalar in self.unicodeScalars {
             if scalar.hidesText, scalar != "\n", scalar != "\r", scalar != "\t" {
                 endPlain()
-                pieces.append("(character id \(scalar.value))")
+                pieces.append("(" + SourceText("character", .type) + " " + SourceText("id", .constant) + " " + SourceText(String(scalar.value), .number) + ")")
             } else {
                 plain.append(scalar)
             }
@@ -90,8 +99,13 @@ extension String {
      written between bars: `|my name|`.
      */
     var identifier: String {
+        self.identifier(.variable).text
+    }
+
+    /** The same, with the kind of what the name is of: a variable, a handler, a label. */
+    func identifier(_ kind: PieceKind) -> SourceText {
         if self.isEmpty {
-            return "|unnamed|"
+            return SourceText("|unnamed|", kind)
         }
         var valid = !reservedWords.contains(self.lowercased())
         for (index, scalar) in self.unicodeScalars.enumerated() {
@@ -101,22 +115,28 @@ extension String {
             }
         }
         if valid {
-            return self
+            return SourceText(self, kind)
         }
         // Between bars, a bar and a backslash are written after a backslash. A
         // character that is not shown as it is has no form there: it is a mark.
-        var escaped = String.UnicodeScalarView()
+        var out = SourceText()
+        var run = String.UnicodeScalarView()
+        run.append("|")
         for scalar in self.unicodeScalars {
             if scalar.hidesText {
-                escaped.append(contentsOf: scalar.mark.unicodeScalars)
+                out.append(String(run), kind)
+                run = String.UnicodeScalarView()
+                out.append(scalar.mark, .mark)
                 continue
             }
             if scalar == "|" || scalar == "\\" {
-                escaped.append("\\")
+                run.append("\\")
             }
-            escaped.append(scalar)
+            run.append(scalar)
         }
-        return "|" + String(escaped) + "|"
+        run.append("|")
+        out.append(String(run), kind)
+        return out
     }
 
     /**
@@ -216,31 +236,31 @@ extension [UInt8] {
 
 extension Code4 {
     /** The raw form of a class, a property or a label: `«class pnam»`. */
-    var rawClass: String {
-        "«class " + self.bytes.rawCode + "»"
+    var rawClass: SourceText {
+        .raw("«class " + self.bytes.rawCode + "»")
     }
 
     /** The raw form of a property: `«property pnam»`. */
-    var rawProperty: String {
-        "«property " + self.bytes.rawCode + "»"
+    var rawProperty: SourceText {
+        .raw("«property " + self.bytes.rawCode + "»")
     }
 }
 
 extension EventCode {
     /** The raw form of a command: `«event aevtoapp»`. */
-    var rawEvent: String {
-        "«event " + self.bytes.rawCode + "»"
+    var rawEvent: SourceText {
+        .raw("«event " + self.bytes.rawCode + "»")
     }
 }
 
-extension [String] {
+extension [SourceText] {
     /** The words joined as the language does: `a`, `a and b`, `a, b and c`. */
-    var wordList: String {
+    var wordList: SourceText {
         guard
             let last = self.last,
             self.count > 1
         else {
-            return self.first ?? ""
+            return self.first ?? SourceText()
         }
         return self.dropLast().joined(separator: ", ") + " and " + last
     }
@@ -267,6 +287,12 @@ extension Double {
      `«real: infinity»`. The words `Inf` and `NaN` would read as the
      names of two variables.
      */
+    var realText: SourceText {
+        let text = self.realLiteral
+        return SourceText(text, text.hasPrefix("«") ? .raw : .number)
+    }
+
+    /** The text of `realText`. */
     var realLiteral: String {
         guard self.isFinite else {
             return self.isNaN ? "«real: not a number»" : (self.sign == .minus ? "«real: minus infinity»" : "«real: infinity»")

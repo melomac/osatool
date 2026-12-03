@@ -14,7 +14,7 @@ extension SourceFormatter {
      after       window after window 1
      ```
      */
-    func specifier(_ node: Specifier) -> String {
+    func specifier(_ node: Specifier) -> SourceText {
         // `application id "x"` is stored with `of me`, which the source does not have.
         if node.applicationName != nil {
             return self.specifier(node.withoutContainer)
@@ -110,7 +110,7 @@ extension SourceFormatter {
      text of x                every text of x
      ```
      */
-    func rawPluralProperty(_ node: Specifier) -> String? {
+    func rawPluralProperty(_ node: Specifier) -> SourceText? {
         guard
             let keyword = node.object as? Keyword,
             keyword.fallback.isEmpty,
@@ -136,7 +136,7 @@ extension SourceFormatter {
      With a container the two forms compile to the same code, and
      `«class sdsk» of x` is what Apple's tools print.
      */
-    func rawTargetProperty(_ node: Specifier) -> String? {
+    func rawTargetProperty(_ node: Specifier) -> SourceText? {
         guard
             node.container == nil || node.container is It,
             let keyword = node.object as? Keyword,
@@ -153,7 +153,7 @@ extension SourceFormatter {
      Adds ` of container` to `text`, when there is a container to name.
      `of it` is not printed: inside a `tell` block the target is implied.
      */
-    func inContainer(_ text: String, _ node: Specifier) -> String {
+    func inContainer(_ text: SourceText, _ node: Specifier) -> SourceText {
         guard
             let container = node.container,
             !(container is It)
@@ -170,9 +170,9 @@ extension SourceFormatter {
      `window ` in `window after window 1`. A place to put something,
      as in `make new folder at after file 1`, has no class to name.
      */
-    func relativeClass(_ node: Specifier) -> String {
+    func relativeClass(_ node: Specifier) -> SourceText {
         if (node.object as? Keyword)?.code == .four("insl") {
-            return ""
+            return SourceText()
         }
         return self.classTerm(node.object) + " "
     }
@@ -189,7 +189,7 @@ extension SourceFormatter {
      In the last form the compiler stores `word 2 of x thru word 4 of
      x`, with the container itself (the same object) in each end.
      */
-    func rangeBounds(_ node: Specifier) -> String {
+    func rangeBounds(_ node: Specifier) -> SourceText {
         if let container = node.container, let from = node.from as? Specifier, let to = node.to as? Specifier,
            from.container === container, to.container === container
         {
@@ -202,12 +202,12 @@ extension SourceFormatter {
      Prints the class of a range. It is written with the plural name of
      the class, when the terminology has one: `items 2 thru 4`.
      */
-    func rangeClass(_ object: any Expr?) -> String {
+    func rangeClass(_ object: any Expr?) -> SourceText {
         let name = self.classTerm(object)
         if let keyword = object as? Keyword, keyword.fallback.isEmpty, case let .four(code)? = keyword.code,
-           self.terms?.term(code) == name, let plural = self.terms?.plural(code)
+           self.terms?.term(code) == name.text, let plural = self.terms?.plural(code)
         {
-            return plural
+            return SourceText(plural, .type)
         }
         return name
     }
@@ -228,7 +228,7 @@ extension SourceFormatter {
      character id of x                   a property of the target, with no `of`
      ```
      */
-    func selector(_ expression: any Expr?) -> String {
+    func selector(_ expression: any Expr?) -> SourceText {
         if let minus = expression as? Unary, minus.op == .negate, minus.value is NumberLiteral || minus.value is Variable {
             return self.expr(expression)
         }
@@ -246,8 +246,9 @@ extension SourceFormatter {
     }
 
     /** Prints an object given by a key: `window id 7 of x`, `item named "a" of x`. */
-    func keySpecifier(_ node: Specifier) -> String {
-        let keyName = node.keyName.isEmpty ? "id" : node.keyName
+    func keySpecifier(_ node: Specifier) -> SourceText {
+        // The word of the form is an enumerator for Apple's formatter, and so a constant here.
+        let keyName = SourceText(node.keyName.isEmpty ? "id" : node.keyName, .constant)
         let text = self.classTerm(node.object, .reference) + " " + keyName + " " + self.selector(node.from)
         // `character id 65` makes text from a code point. The compiler
         // gives it `me` as its container, which the source does not have.

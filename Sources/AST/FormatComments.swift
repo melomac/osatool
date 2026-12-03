@@ -21,15 +21,20 @@ package extension SourceComment {
      other character that is not shown as it is gets a mark (see
      `String.marked`).
      */
-    var printed: String {
+    var printed: SourceText {
         switch self.kind {
         case .dashes:
-            return "--" + self.oneLine
+            return .marking("--" + self.oneLine, .comment)
         case .hash:
-            return "#" + self.oneLine
+            return .marking("#" + self.oneLine, .comment)
         case .block:
-            let whole = "(*" + self.lines.joined(separator: "\n") + "*)"
-            return whole.isOneBlockComment ? whole : "--" + self.oneLine
+            let lines = self.lines
+            let whole = "(*" + lines.map { $0.marked() }.joined(separator: "\n") + "*)"
+            guard whole.isOneBlockComment else {
+                return .marking("--" + self.oneLine, .comment)
+            }
+            // Each line is a text of the file, and the line ends between them are those of the tool.
+            return SourceText("(*", .comment) + lines.map { .marking($0, .comment) }.joined(separator: SourceText("\n", .comment)) + SourceText("*)", .comment)
         }
     }
 
@@ -44,16 +49,16 @@ package extension SourceComment {
         case .dashes, .hash:
             !self.text.unicodeScalars.contains { $0 == "\n" || $0 == "\r" }
         case .block:
-            ("(*" + self.lines.joined(separator: "\n") + "*)").isOneBlockComment
+            ("(*" + self.lines.map { $0.marked() }.joined(separator: "\n") + "*)").isOneBlockComment
         }
     }
 
-    /** The text on one line: see `printed`. */
+    /** The text on one line, before its marks: see `printed`. */
     private var oneLine: String {
-        self.text.replacing("\t", with: "    ").marked()
+        self.text.replacing("\t", with: "    ")
     }
 
-    /** The lines of the text. A line ends with a line feed, a carriage return, or the two together. */
+    /** The lines of the text, before their marks. A line ends with a line feed, a carriage return, or the two together. */
     private var lines: [String] {
         var lines: [String] = []
         var line = String.UnicodeScalarView()
@@ -70,7 +75,7 @@ package extension SourceComment {
             previous = scalar
         }
         lines.append(String(line))
-        return lines.map { $0.replacing("\t", with: "    ").marked() }
+        return lines.map { $0.replacing("\t", with: "    ") }
     }
 }
 
@@ -164,19 +169,19 @@ extension SourceFormatter {
        space before it, and the other statements. Without such a
        comment, an empty text and all the statements.
      */
-    func headerComment(_ body: [any Stmt]) -> (text: String, rest: [any Stmt]) {
+    func headerComment(_ body: [any Stmt]) -> (text: SourceText, rest: [any Stmt]) {
         guard
             let first = body.first as? SourceComment,
             first.place == .header
         else {
-            return ("", body)
+            return (SourceText(), body)
         }
         return (" " + first.printed, Array(body.dropFirst()))
     }
 
     /** A comment as it is added to the end of a line, with the space before it. Nothing gives an empty text. */
-    func endComment(_ comment: SourceComment?) -> String {
-        comment.map { " " + $0.printed } ?? ""
+    func endComment(_ comment: SourceComment?) -> SourceText {
+        comment.map { " " + $0.printed } ?? SourceText()
     }
 
     /**
@@ -187,21 +192,21 @@ extension SourceFormatter {
      the empty lines that come first are left out, and several that
      follow each other are one.
      */
-    func sourceLines(_ lines: [SourceLine], _ indent: Int) -> [String] {
+    func sourceLines(_ lines: [SourceLine], _ indent: Int) -> [SourceText] {
         let prefix = self.margin(indent)
-        var out: [String] = []
+        var out: [SourceText] = []
         for line in lines {
             if let comment = line.comment {
                 out.append(prefix + comment.printed)
             } else if let last = out.last, !last.isEmpty {
-                out.append("")
+                out.append(SourceText())
             }
         }
         return out
     }
 
     /** The same, without the empty lines that come last: for the lines that end a script or a script object. */
-    func lastSourceLines(_ lines: [SourceLine], _ indent: Int) -> [String] {
+    func lastSourceLines(_ lines: [SourceLine], _ indent: Int) -> [SourceText] {
         var out = self.sourceLines(lines, indent)
         while out.last?.isEmpty == true {
             out.removeLast()

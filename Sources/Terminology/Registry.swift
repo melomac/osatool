@@ -300,6 +300,38 @@ package struct Registry: Sendable {
     }
 
     /**
+     What the dictionaries here declare a code as: a class (`true`) or
+     a property (`false`). `nil` when they do not tell.
+
+     ```
+     window      true     a class of the application: it has a plural name
+     text        true     a word of the language that is no property
+     name        false    a property of the language (`languageProperties`)
+     desktop     nil      a word of an application that is no class of it:
+                          a property, or a type that has no plural name
+     properties  true     the class `prop`: see below
+     ```
+
+     A code that is both is a class: `version`, `month`, `container`.
+     Apple's formatter reads a code the same way, wherever its word
+     stands in the source.
+
+     The class `prop` is the class of a property. The language has no
+     word for it alone: `property` starts a declaration. But the
+     compiler stores `properties of x` as every `prop` of x, so the
+     word `properties` is the plural name of a class.
+     */
+    package func isClass(_ code: Code4) -> Bool? {
+        if self.plurals[code] != nil || code == "prop" {
+            return true
+        }
+        guard self.language?.terms[code] != nil else {
+            return nil
+        }
+        return !languageProperties.contains(code)
+    }
+
+    /**
      True for a class whose name is also its plural: `text` in the
      language, `rich text` in Mail. The compiler reads `text of x` as
      `every text of x`, so the printer can leave `every` out.

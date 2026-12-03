@@ -8,8 +8,8 @@ extension SourceFormatter {
      source can end the first line and the last one, and the first line
      starts with `to` when the source has that word.
      */
-    func handler(_ handler: Handler, _ indent: Int) -> String {
-        let prefix = self.margin(indent) + (handler.startsWithTo ? "to" : "on")
+    func handler(_ handler: Handler, _ indent: Int) -> SourceText {
+        let prefix = self.margin(indent) + SourceText(syntax: handler.startsWithTo ? "to" : "on")
         let last = self.margin(indent) + "end"
         let opening = self.endComment(handler.comments.opening)
         let closing = self.endComment(handler.comments.closing)
@@ -39,7 +39,7 @@ extension SourceFormatter {
      command gives the application. When no dictionary has it, or a
      label has no word, the raw form is printed.
      */
-    func handlerBlock(_ handler: Handler, _ indent: Int) -> String {
+    func handlerBlock(_ handler: Handler, _ indent: Int) -> SourceText {
         guard
             let code = handler.eventCode,
             !handler.isRunHandler,
@@ -53,11 +53,11 @@ extension SourceFormatter {
         inner.allTerms = all
         inner.terms = all.scoped(to: application)
         inner.usingTerms = true
-        guard !inner.handlerHeader(handler).name.hasPrefix("«") else {
+        guard !inner.handlerHeader(handler).name.text.hasPrefix("«") else {
             return self.handler(handler, indent)
         }
         let prefix = self.margin(indent)
-        return prefix + "using terms from application " + application.stringLiteral + "\n" + inner.handler(handler, indent + 1)
+        return prefix + "using terms from " + SourceText("application", .type) + " " + application.stringLiteral + "\n" + inner.handler(handler, indent + 1)
             + "\n" + prefix + "end using terms from"
     }
 
@@ -77,7 +77,7 @@ extension SourceFormatter {
 
      - Returns: `nil` for any other handler.
      */
-    func colonHeader(_ handler: Handler) -> (header: String, end: String)? {
+    func colonHeader(_ handler: Handler) -> (header: SourceText, end: SourceText)? {
         guard
             !handler.isRunHandler,
             handler.eventCode == nil,
@@ -95,7 +95,7 @@ extension SourceFormatter {
             return nil
         }
         // Before a colon too, a word of the language needs bars: `|error|:`, `|count|:`.
-        let names = parts.map { self.name(String($0)) }
+        let names = parts.map { self.name(String($0), .function) }
         let header = zip(names, handler.parameters).map { $0 + ":" + self.parameter($1) }.joined(separator: " ")
         return (header, names.map { $0 + ":" }.joined())
     }
@@ -113,27 +113,27 @@ extension SourceFormatter {
      on name of direct above x given flag:f          user handler, labels
      ```
      */
-    func handlerHeader(_ handler: Handler) -> (name: String, parameters: String) {
+    func handlerHeader(_ handler: Handler) -> (name: SourceText, parameters: SourceText) {
         let labeled = handler.parameters.filter { $0.label != nil }
         let unlabeled = handler.parameters.filter { $0.label == nil }
         if handler.isRunHandler {
-            return ("run", self.directParameters(unlabeled))
+            return (SourceText("run", .command), self.directParameters(unlabeled))
         }
         if let eventCode = handler.eventCode {
             return self.eventHeader(eventCode, unlabeled, labeled)
         }
-        let name = self.name(handler.name)
+        let name = self.name(handler.name, .function)
         if labeled.isEmpty {
             return (name, "(" + unlabeled.map { self.parameter($0) }.joined(separator: ", ") + ")")
         }
         // `on |contained| by x`: see `before`.
         let parameters = self.labeledParameters(unlabeled.first, labeled)
         let barred = self.barring.labeledParameters(unlabeled.first, labeled)
-        return (self.before(name, parameters.first ?? "", barred: self.barring.name(handler.name)), " " + self.parts(parameters, barred: barred))
+        return (self.before(name, parameters.first ?? SourceText(), barred: self.barring.name(handler.name, .function)), " " + self.parts(parameters, barred: barred))
     }
 
     /** Prints the parameters that have no label, each with a space in front. */
-    func directParameters(_ unlabeled: [Parameter]) -> String {
+    func directParameters(_ unlabeled: [Parameter]) -> SourceText {
         unlabeled.map { " " + self.parameter($0) }.joined()
     }
 
@@ -145,16 +145,16 @@ extension SourceFormatter {
      words would not compile there, so the raw form is used, unless the
      handler is printed inside `using terms from` (see `handlerBlock`).
      */
-    func eventHeader(_ eventCode: EventCode, _ unlabeled: [Parameter], _ labeled: [Parameter]) -> (name: String, parameters: String) {
+    func eventHeader(_ eventCode: EventCode, _ unlabeled: [Parameter], _ labeled: [Parameter]) -> (name: SourceText, parameters: SourceText) {
         let direct = self.directParameters(unlabeled)
         if labeled.isEmpty {
             let command = self.terms?.scriptCommand(eventCode) ?? self.terms?.command(eventCode)
-            return (command?.name ?? eventCode.rawEvent, direct)
+            return (command.map { SourceText($0.name, .command) } ?? eventCode.rawEvent, direct)
         }
         if let command = self.usingTerms ? self.terms?.command(eventCode) : self.terms?.scriptCommand(eventCode),
            let words = self.eventParameters(command, unlabeled, labeled)
         {
-            return (command.name, " " + self.parts(words, barred: self.barring.eventParameters(command, unlabeled, labeled) ?? words))
+            return (SourceText(command.name, .command), " " + self.parts(words, barred: self.barring.eventParameters(command, unlabeled, labeled) ?? words))
         }
         let given = labeled.map { self.givenLabel($0.label, raw: true) + ":" + self.parameter($0) }
         return (eventCode.rawEvent, direct + " given " + given.joined(separator: ", "))
@@ -165,9 +165,9 @@ extension SourceFormatter {
      labeled one with its word: `f`, `after receiving x`. `nil` when a
      label has no word.
      */
-    func eventParameters(_ command: Command, _ unlabeled: [Parameter], _ labeled: [Parameter]) -> [String]? {
+    func eventParameters(_ command: Command, _ unlabeled: [Parameter], _ labeled: [Parameter]) -> [SourceText]? {
         let words = labeled.compactMap { parameter in
-            parameter.code.flatMap { command.parameters[$0]?.name }.map { $0 + " " + self.parameter(parameter) }
+            parameter.code.flatMap { code in command.parameters[code].map { self.parameterLabel($0.name, code) } }.map { $0 + " " + self.parameter(parameter) }
         }
         return words.count == labeled.count ? unlabeled.map { self.parameter($0) } + words : nil
     }
@@ -184,12 +184,12 @@ extension SourceFormatter {
      other labels come after `given`. Each group is one part of the
      result: `of direct`, `above x`, `given flag:f`.
      */
-    func labeledParameters(_ direct: Parameter?, _ labeled: [Parameter]) -> [String] {
-        var parameters = direct.map { ["of " + self.parameter($0)] } ?? []
-        var given: [String] = []
+    func labeledParameters(_ direct: Parameter?, _ labeled: [Parameter]) -> [SourceText] {
+        var parameters: [SourceText] = direct.map { ["of " + self.parameter($0)] } ?? []
+        var given: [SourceText] = []
         for parameter in labeled {
             if let word = parameter.code.flatMap({ handlerPrepositions[$0] }) {
-                parameters.append(word + " " + self.parameter(parameter))
+                parameters.append(SourceText(word, .parameter) + " " + self.parameter(parameter))
             } else {
                 given.append(self.givenLabel(parameter.label) + ":" + self.parameter(parameter))
             }
@@ -201,7 +201,7 @@ extension SourceFormatter {
     }
 
     /** Prints what receives a parameter: a name, or a pattern such as `{a, b}`. */
-    func parameter(_ parameter: Parameter) -> String {
+    func parameter(_ parameter: Parameter) -> SourceText {
         if let pattern = parameter.pattern {
             return self.expr(pattern)
         }
@@ -209,22 +209,27 @@ extension SourceFormatter {
     }
 
     /**
-     Prints a label that is used after `given`, `with` or `without`.
+     Prints a label that is used after `given`, `with` or `without`. A
+     label that the author made is a name of the author, and a label
+     that is a word of a dictionary has the kind of that word:
+
+     ```
+     given flag:x      variable
+     given size:x      property
+     given text:x      type
+     ```
 
      - `raw`: print a code as `«class xxxx»` also when the terminology
        has a word for it.
      */
-    func givenLabel(_ label: Label?, raw: Bool = false) -> String {
+    func givenLabel(_ label: Label?, raw: Bool = false) -> SourceText {
         switch label {
         case let .word(word):
-            return self.name(word)
+            self.name(word)
         case let .code(code):
-            if raw {
-                return code.rawClass
-            }
-            return self.keyword(Keyword(code: .four(code)))
+            raw ? code.rawClass : self.keyword(Keyword(code: .four(code)))
         case nil:
-            return self.name("")
+            self.name("")
         }
     }
 }

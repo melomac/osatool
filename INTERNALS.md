@@ -2852,7 +2852,8 @@ note: the source text has characters that a terminal does not show as they are (
 
 The library gives the two lists to other programs, as `HiddenCharacter`
 ([The library](#the-library)). A program that shows a source can then
-mark the same characters as the tool.
+mark the same characters as the tool. In the tokens of a source, each
+such character is a token of the kind `hidden`.
 
 ### 5.8 A stored source that is not the source
 
@@ -4174,7 +4175,8 @@ result:
 | `decompile(_:options:)`    | bytes or `Data` → `DecompileResult`                                          |
 | `disassemble(_:options:)`  | bytes or `Data` → `Disassembly` (`text()`, `json()`)                         |
 | `DecompileOptions`         | `strict`, `disableEmbeddedUnwrap`, `forceEmbeddedUnwrap`, `limits`, `terminology`, `passes`, `comments` |
-| `DecompileResult`          | `source` (a `String`), `sourceData` (`Data`, UTF-8), `diagnostics`, `embedded`, `holdsUnopenedScript`, `omitsOuterCode`, `inputIsDataAlone`, `language`, `commentCount` |
+| `DecompileResult`          | `source` (a `String`), `sourceData` (`Data`, UTF-8), `tokens()`, `readTokens(_:)`, `diagnostics`, `embedded`, `holdsUnopenedScript`, `omitsOuterCode`, `inputIsDataAlone`, `language`, `commentCount` |
+| `SourceToken`              | one piece of the source text: its `kind`, and its `range` in the bytes of `sourceData` |
 | `Diagnostic`               | a problem the tool recovered from                                            |
 | `Limits`                   | upper bounds for a damaged or hostile file                                   |
 | `ScriptingTerminology`     | the dictionaries: built in, saved, or learned                                |
@@ -4191,6 +4193,21 @@ The result gives the source in two forms:
 ```swift
 try result.sourceData.write(to: output)
 ```
+
+The result also says what each piece of the source is: a keyword, a
+command, a text, a comment. A program that shows the source gives a
+colour to each kind, and needs no lexer of its own
+([10.3](#103-how-decompile-works)):
+
+```swift
+result.readTokens { token, text in
+    view.append(text, style: theme[token.kind])
+}
+```
+
+* `readTokens(_:)` gives the tokens one by one, each with its text.
+* `tokens()` gives the list of the tokens. A `range` counts bytes of
+  UTF-8: `result.sourceData[token.range]`.
 
 An error describes the problem in one line. To show this line, print
 `error.localizedDescription`.
@@ -4425,6 +4442,139 @@ and the names. It decides three things:
   Apple's tools print them;
 * no character that hides text is printed unchanged
   ([5.7](#57-characters-that-hide-text)).
+
+**Tokens:** The printer does not write plain text. It writes pieces,
+and each piece has a kind. The printer knows the kind when it writes
+the piece. So no lexer reads the source of an AppleScript again. The
+kinds follow the styles of Apple's formatter, which Script Editor
+shows: a word of a dictionary has the kind of what the dictionary
+declares for its code.
+
+```
+ kind        AppleScript                         JavaScript
+ plain       spaces and ends of lines            the same, and what is no token
+ keyword     if, tell, contains, of              if, function, return
+ operator    & + - = ≠ ( ) { } , :               + - = ( ) { } , ;
+ comment     a comment of the file               // text, /* text */
+ note        a comment that the tool wrote
+ string      "text", and the text of a date      "text", 'text', `text`, /regex/
+ number      12, 1.5E+3                          12, 0x1f, 1.5e3
+ constant    true, ask, current application      true, null, undefined
+ command     display dialog, make
+ parameter   with prompt, above, number
+ type        window, text, missing value
+ property    name, length, pi, tab               a name after a `.`
+ function    the name of a handler               a name in front of `(`
+ variable    every other name of the author      every other name
+ raw         «class furl», «event sysoexec»
+ mark        «U+202E»
+ hidden      a no-break space                    the same, and an escape
+```
+
+* **A text literal in the code of the printer** is syntax of the
+  language: its words are keywords and its signs are operators. Every
+  other text is made with its kind (`SourceText`). A text without a
+  kind cannot be added to the source: the code does not compile.
+* **`comment` and `note`** are two kinds, because a comment of the file
+  is text of its author and a note is text of the tool
+  ([5.8](#58-a-stored-source-that-is-not-the-source)).
+* **`mark`** is the placeholder that the tool writes in place of a
+  character that hides text: the character is not in the source.
+* **`hidden`** is a character that draws nothing, and that is in the
+  source ([5.7](#57-characters-that-hide-text)). Such a token is always
+  one character.
+* **A word of a dictionary** has the kind of what the dictionary
+  declares for its code, wherever the word stands. Apple's formatter
+  gives a word its style the same way:
+
+  ```
+   the dictionary declares     kind        examples
+   a class                     type        text, window, missing value, null, January
+   a property                  property    name, length, pi, tab, result, AppleScript
+   an enumerator               constant    true, ask, current application
+   a command                   command     display dialog, count
+   a parameter of a command    parameter   with prompt, buttons
+  ```
+
+  So `missing value` is a `type`: the compiler stores the class
+  `msng`, as it stores `ctxt` for `text`. `pi` and `tab` are properties
+  of the language. A code that is a class and a property is a class:
+  `version of x`, `month of d`, `class of x`.
+* **A class or a property:** One table of a dictionary has both. A
+  class of an application is known by its plural name
+  ([6.5](#65-plural-names)). For the language, the list
+  `languageProperties` has the 64 words that are properties, and every
+  other word of the language table is a class.
+  `Scripts/property-words.swift` makes the list. For each code it
+  compiles `get «class pnam»`, never runs it, and reads the style of
+  the word that Apple's formatter writes back. A word of an application
+  that is no class of it is not told: it is a `property` where a
+  property is named, and a `type` where a class is named. The class
+  `prop` has no word in the language, and it is a class: the compiler
+  stores `properties of x` as every `prop` of x, so `properties` is a
+  `type` there.
+* **The same word in another place** keeps its kind. A variable that a
+  word names is a `property`: `on join(quote)`
+  ([6.2](#62-a-word-that-names-a-property)). So is the label of a
+  handler: `given size:x`. A parameter of a command is a `property`
+  when the dictionary declares the same code as one, with the same
+  word: in Standard Additions, `user name` is a parameter of
+  `do shell script` and a property of a URL.
+* **A name that the author made** is a `variable`, also where it names
+  a property of the script, labels a record or labels a parameter of a
+  handler: `property greeting : "Hello"`, `{total:1}`, `given flag:x`.
+  The same name is a variable where the script reads it:
+  `set x to greeting`, `total of r`. Apple's formatter gives these
+  places one style, and the name of a handler has that style too. Here
+  the name of a handler has a kind of its own, `function`.
+* **The words of a statement** have the kinds that Apple's formatter
+  gives them:
+
+  ```
+   error "x" number 1 from y to z        parameter   number, from, to, partial result
+   on findIt of x above y                parameter   a preposition: above, for, thru
+   use AppleScript version "2.4"         property    AppleScript; `version` is a parameter
+   use framework "Foundation"            type        framework, scripting additions, application
+   with timeout of 5 seconds             type        seconds
+   application "X" is running            property    running
+   window id 3, folder named "x"         constant    id, named: the form of the key
+   me, it                                keyword
+  ```
+
+* **What is not as in Script Editor:** Apple's formatter has two styles
+  for each of these five: a command, a parameter, a class, a property
+  and an enumerator. The second style has `Dynamic` in its name in
+  `AppleScript.h`, and most words of scripting additions have it. The
+  tool has one kind for the two. Apple writes `'s` in the style of the
+  word in front of it, and here it is a `keyword`. The tool also has
+  kinds that Apple's formatter does not have: `number` and `operator`,
+  and `note`, `raw`, `mark`, `hidden`. One word is known to differ:
+  inside a `tell` block for TextEdit, `color of word 1` is a class for
+  Apple and a `property` here. TextEdit has script suites
+  ([6.1](#61-where-a-word-is-known)), and Cocoa gives it a
+  class `color` that no file of the suites declares.
+* **The test:** `Tests/ToolboxTests/AppleStyleTests.swift` compares the
+  two for every probe ([10.6](#106-tests)). It compiles each probe with
+  OSAKit and never runs it. Then it reads the style of each word in the
+  source that Apple's formatter writes, and the kind of the same word
+  in the source of the tool. Like the other tests that use Apple's
+  tools, it runs only with `OSATOOL_APPLE_TOOLS`. Apple's formatter
+  gives a font and a colour, not the name of a style, so two styles
+  that look the same in the settings of Script Editor are taken as one.
+
+The source of a JXA script is text that the tool did not write. A small
+lexer reads it, without the grammar of the language
+(`Sources/Toolbox/JavaScriptLexer.swift`). It never fails: the text of
+a JXA script can be any text.
+
+* A `/` starts a regular expression after an operator or a keyword. It
+  is a division after a name, a number or `)`.
+* A line ends at a line feed, at a carriage return, at U+2028 and at
+  U+2029, as in JavaScript. So a `//` comment ends there, and the code
+  that a file hides after such a separator is not shown as a comment.
+* Each hidden character is a token of its own, of both lists of
+  [5.7](#57-characters-that-hide-text): the tool did not write this
+  text, so it has no mark.
 
 **Strict mode:** Without strict mode, the tool continues after a
 problem, and reports it. In strict mode, the first problem of a function
@@ -4737,7 +4887,10 @@ OSATOOL_APPLE_TOOLS=1 swift test
   Safari, Terminal and TextEdit. Without this variable, nothing calls
   `osacompile`. No script is ever run. For these tests, Apple's tools
   get the locale `en_US_POSIX`, so the text of a date does not depend on
-  the settings of the Mac.
+  the settings of the Mac. One of these tests compiles the probes
+  inside the test, with OSAKit, and compares the styles of Apple's
+  formatter with the kinds of the tokens
+  ([10.3](#103-how-decompile-works)).
 * **GitHub:** [`.github/workflows/test.yml`][GitHub test] builds the
   package and runs `swift test` on GitHub, with neither variable set. It
   runs on macOS 26, and on macOS 27 with Xcode 27. Xcode 27 is a

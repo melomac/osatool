@@ -19,7 +19,7 @@ extension SourceFormatter {
      so it is kept small: it only finds the kind of the node. A node
      with nothing inside it is printed by `value`.
      */
-    func expr(_ expression: any Expr?, _ place: Precedence = .value) -> String {
+    func expr(_ expression: any Expr?, _ place: Precedence = .value) -> SourceText {
         switch expression {
         case let node as List:
             "{" + node.elements.map { self.expr($0) }.joined(separator: ", ") + "}"
@@ -40,7 +40,7 @@ extension SourceFormatter {
             // reference to the sum. So it is bare only where a value ends.
             self.wrap("a reference to " + self.referenced(node.value), .value, in: place)
         case let node as CopyExpr:
-            "«copy» " + self.expr(node.value, .term)
+            .raw("«copy»") + " " + self.expr(node.value, .term)
         case let node as CommandCall:
             self.wrap(self.commandCall(node), .statement, in: place)
         case let node as LabeledCall:
@@ -65,38 +65,39 @@ extension SourceFormatter {
     }
 
     /** Prints an expression that has no other expression inside it. */
-    func value(_ expression: any Expr?) -> String {
+    func value(_ expression: any Expr?) -> SourceText {
         switch expression {
         case nil, is MissingLiteral:
-            "missing value"
+            SourceText("missing value", .type)
         case let node as StringLiteral:
             node.value.stringExpression
         case let node as NumberLiteral:
-            node.isReal ? node.real.realLiteral : String(node.integer)
+            node.isReal ? node.real.realText : SourceText(String(node.integer), .number)
         case let node as BooleanLiteral:
-            node.value ? "true" : "false"
+            SourceText(node.value ? "true" : "false", .constant)
         case let node as DateLiteral:
-            "date " + node.value.stringLiteral
+            // The tool wrote the text of the date: see `PieceKind.date`.
+            SourceText("date", .type) + " " + node.value.stringLiteral(.date)
         case let node as RawDataLiteral:
-            "«data " + node.type.bytes.rawCode + node.data.hex.uppercased() + "»"
+            .raw("«data " + node.type.bytes.rawCode + node.data.hex.uppercased() + "»")
         case let node as OpaqueLiteral:
-            "«unsupported runtime data type \(node.runtimeType): \(node.data.hex)»"
+            .raw("«unsupported runtime data type \(node.runtimeType): \(node.data.hex)»")
         case let node as Keyword:
             self.keyword(node, in: node.isGlobal ? .word : .value)
         case let node as Variable:
             self.variable(node)
         case let node as Application:
-            "application " + node.name.stringLiteral
+            SourceText("application", .type) + " " + node.name.stringLiteral
         case let node as ScriptLibrary:
             "script " + node.name.stringLiteral
         case is Me:
-            "me"
+            SourceText("me", .keyword)
         case is It:
-            "it"
+            SourceText("it", .keyword)
         case is CurrentApplication:
-            "current application"
+            SourceText("current application", .constant)
         default:
-            "«unsupported " + (expression?.nodeName ?? "nothing") + "»"
+            .raw("«unsupported " + (expression?.nodeName ?? "nothing") + "»")
         }
     }
 
@@ -123,7 +124,7 @@ extension SourceFormatter {
 
      Apple's tools print these two raw forms too.
      */
-    func keyword(_ node: Keyword, in place: KeywordPlace = .word) -> String {
+    func keyword(_ node: Keyword, in place: KeywordPlace = .word) -> SourceText {
         let word = self.word(of: node)
         // In the place of a name, a word that names a variable would
         // make one: `on f(quote)`. The constant keeps its code there.
@@ -136,14 +137,61 @@ extension SourceFormatter {
         {
             return code.rawClass
         }
-        return word ?? node.code.map { self.rawForm(of: $0) } ?? "«constant »"
+        guard let word else {
+            return node.code.map { self.rawForm(of: $0) } ?? .raw("«constant »")
+        }
+        return SourceText(word, self.kind(of: node, word, in: place))
+    }
+
+    /**
+     What the word of a term is, for a reader. The dictionary tells it,
+     not the place of the word:
+
+     ```
+     «value too large»      raw         a mark of the tool
+     yes, ask               constant    a code of eight bytes: an enumerator
+     window, text, version  type        a code of four bytes that names a class
+     missing value, null    type        the classes `msng` and `null`
+     name, length, pi, tab  property    a code of four bytes that names a property
+     ```
+
+     Apple's formatter gives a word its style the same way. So a word
+     has one kind in every place: `version` is a type also in
+     `version of x`, and `pi` is a property.
+     */
+    func kind(of node: Keyword, _ word: String, in place: KeywordPlace) -> PieceKind {
+        if word.hasPrefix("«") {
+            return .raw
+        }
+        switch node.code {
+        case .eight?:
+            return .constant
+        case let .four(code)?:
+            return self.kind(of: code, in: place)
+        case .other?, nil:
+            return place == .word ? .property : .type
+        }
+    }
+
+    /**
+     The kind of the word of a code of four bytes: a `type` for a class
+     and a `property` for a property, as the dictionaries declare the
+     code (`Registry.isClass`). Where they do not tell, the place of the
+     word tells: a property is named (`KeywordPlace.word`), or a class.
+     */
+    func kind(of code: Code4, in place: KeywordPlace = .word) -> PieceKind {
+        switch self.terms?.isClass(code) {
+        case true?: .type
+        case false?: .property
+        case nil: place == .word ? .property : .type
+        }
     }
 
     /**
      Prints what names a property, or labels a value: a term given by
      its code is printed with its word (`KeywordPlace.word`).
      */
-    func propertyTerm(_ expression: any Expr?, _ place: Precedence = .reference) -> String {
+    func propertyTerm(_ expression: any Expr?, _ place: Precedence = .reference) -> SourceText {
         (expression as? Keyword).map { self.keyword($0) } ?? self.expr(expression, place)
     }
 
@@ -151,7 +199,7 @@ extension SourceFormatter {
      Prints what names a class: the class of items in a specifier, or
      the type after `as` (`KeywordPlace.type`).
      */
-    func classTerm(_ expression: any Expr?, _ place: Precedence = .value) -> String {
+    func classTerm(_ expression: any Expr?, _ place: Precedence = .value) -> SourceText {
         (expression as? Keyword).map { self.keyword($0, in: .type) } ?? self.expr(expression, place)
     }
 
@@ -172,14 +220,14 @@ extension SourceFormatter {
     }
 
     /** The raw form of a code: `«class pnam»`, `«constant savoyes »`, `«constant 4142434445»`. */
-    func rawForm(of code: KeywordCode) -> String {
+    func rawForm(of code: KeywordCode) -> SourceText {
         switch code {
         case let .four(code):
             code.rawClass
         case let .eight(constant):
-            "«constant " + constant.first.bytes.rawCode + constant.second.bytes.rawCode + "»"
+            .raw("«constant " + constant.first.bytes.rawCode + constant.second.bytes.rawCode + "»")
         case let .other(bytes):
-            "«constant " + bytes.hex + "»"
+            .raw("«constant " + bytes.hex + "»")
         }
     }
 
@@ -194,7 +242,9 @@ extension SourceFormatter {
      ```
 
      A word is known for the words of the language and of Standard
-     Additions (see `Registry.variableWord`).
+     Additions (see `Registry.variableWord`). It keeps the kind that
+     the dictionary gives it: in `on join(quote, name)` the two words
+     are properties, as Apple's formatter shows them.
 
      The word `return` is one case apart. The compiler reads the value
      of every other such variable where it reads a property (`GetData`),
@@ -208,25 +258,26 @@ extension SourceFormatter {
      - `code`: the code that names the variable, when it has one.
      - `isRead`: the compiler read the value of the variable.
      */
-    func variable(_ name: String, code: Code4?, isRead: Bool = false) -> String {
+    func variable(_ name: String, code: Code4?, isRead: Bool = false) -> SourceText {
         guard let code else {
             return self.name(name)
         }
         if code == returnCode, isRead {
             return code.rawProperty
         }
-        return self.terms?.variableWord(code) ?? code.rawProperty
+        return self.terms?.variableWord(code).map { SourceText($0, self.kind(of: code)) } ?? code.rawProperty
     }
 
-    func variable(_ node: Variable) -> String {
+    func variable(_ node: Variable) -> SourceText {
         self.variable(node.name, code: node.code, isRead: node.isRead)
     }
 
     /**
      Prints one field of a record: `label:value`. A label that is text
-     is a user word, and is printed as an identifier.
+     is a user word, and is printed as an identifier. It is a variable,
+     as it is where the script reads the field: `total of r`.
      */
-    func field(_ field: RecordField) -> String {
+    func field(_ field: RecordField) -> SourceText {
         var label = self.propertyTerm(field.label, .value)
         if let text = field.label as? StringLiteral {
             label = self.name(text.value)
@@ -235,7 +286,7 @@ extension SourceFormatter {
     }
 
     /** Puts `text` in parentheses when its level is lower than what its place asks for. */
-    func wrap(_ text: String, _ level: Precedence, in place: Precedence) -> String {
+    func wrap(_ text: SourceText, _ level: Precedence, in place: Precedence) -> SourceText {
         level < place ? "(" + text + ")" : text
     }
 
@@ -253,7 +304,7 @@ extension SourceFormatter {
      name of every file whose n = 1       a filter on `name of every file`
      ```
      */
-    func whose(_ node: Whose, _ place: Precedence) -> String {
+    func whose(_ node: Whose, _ place: Precedence) -> SourceText {
         self.wrap(self.expr(node.object) + " whose " + self.expr(node.predicate), .value, in: place)
     }
 
@@ -261,7 +312,7 @@ extension SourceFormatter {
      Prints what `a reference to` points at. The compiler stores a
      variable `x` there as `x of me`, and the source has only the name.
      */
-    func referenced(_ value: any Expr?) -> String {
+    func referenced(_ value: any Expr?) -> SourceText {
         if let node = value as? Specifier, node.kind == .property, node.container is Me, let name = node.object as? Variable {
             return self.variable(name)
         }
@@ -269,8 +320,8 @@ extension SourceFormatter {
     }
 
     /** Prints `continue call`, without parentheses around it. */
-    func continueCall(_ node: ContinueExpr) -> String {
-        node.call == nil ? "continue «unresolved»" : "continue " + self.expr(node.call, .statement)
+    func continueCall(_ node: ContinueExpr) -> SourceText {
+        "continue " + (node.call == nil ? .raw("«unresolved»") : self.expr(node.call, .statement))
     }
 
     /**
@@ -279,7 +330,7 @@ extension SourceFormatter {
      The operand of `not` is always one term: `not (a = b)` is easier to
      read than `not a = b`, which means the same.
      */
-    func unary(_ node: Unary, _ place: Precedence) -> String {
+    func unary(_ node: Unary, _ place: Precedence) -> SourceText {
         if node.op == .not {
             return self.wrap("not " + self.expr(node.value, .term), .not, in: place)
         }
@@ -287,7 +338,7 @@ extension SourceFormatter {
         // `-item 3 of x` and `-f(x)` do not compile. And two minus
         // signs start a comment: the opposite of -5 is `-(-5)`.
         let text = self.expr(node.value)
-        if node.value is Variable || node.value is NumberLiteral, !text.hasPrefix("-") {
+        if node.value is Variable || node.value is NumberLiteral, !text.text.hasPrefix("-") {
             return "-" + text
         }
         return "-(" + text + ")"
@@ -306,7 +357,7 @@ extension SourceFormatter {
      (a = b) = c      both sides ask for more than `=`
      ```
      */
-    func binary(_ node: Binary, _ place: Precedence) -> String {
+    func binary(_ node: Binary, _ place: Precedence) -> SourceText {
         let level = node.op.precedence
         if let text = self.runningTest(node) {
             return self.wrap(text, level, in: place)
@@ -318,7 +369,7 @@ extension SourceFormatter {
             right = right?.withoutBooleanCoercion
         }
         let text = self.operand(left, node.op.groupsFromLeft ? level : level.next, of: node.op, isRight: false) + " "
-            + node.op.rawValue + " " + self.operand(right, level.next, of: node.op, isRight: true)
+            + SourceText(syntax: node.op.rawValue) + " " + self.operand(right, level.next, of: node.op, isRight: true)
         return self.wrap(text, level, in: place)
     }
 
@@ -348,7 +399,7 @@ extension SourceFormatter {
      a = b as text                no parentheses with `=` and `<`
      ```
      */
-    func operand(_ expression: any Expr?, _ place: Precedence, of op: BinaryKind, isRight: Bool) -> String {
+    func operand(_ expression: any Expr?, _ place: Precedence, of op: BinaryKind, isRight: Bool) -> SourceText {
         let text = self.expr(expression, place)
         if op == .contains || op == .startsWith || op == .endsWith, expression is Coerce {
             return "(" + text + ")"
@@ -364,7 +415,7 @@ extension SourceFormatter {
             if let call = expression as? HandlerCall, !self.isInterleaved(call) {
                 return "(" + text + ")"
             }
-            if let power = expression as? Binary, power.op == .power, !text.isParenthesized {
+            if let power = expression as? Binary, power.op == .power, !text.text.isParenthesized {
                 return "(" + text + ")"
             }
         }
@@ -382,13 +433,13 @@ extension SourceFormatter {
      x's setValue:(missing value) forKey:(name of y)
      ```
      */
-    func term(_ expression: any Expr?) -> String {
+    func term(_ expression: any Expr?) -> SourceText {
         switch expression {
         case is Variable, is StringLiteral, is NumberLiteral, is BooleanLiteral, is List, is Record, is Me, is It:
             return self.expr(expression)
         default:
             let text = self.expr(expression, .term)
-            return text.isParenthesized ? text : "(" + text + ")"
+            return text.text.isParenthesized ? text : "(" + text + ")"
         }
     }
 
@@ -428,7 +479,7 @@ extension SourceFormatter {
      Prints `value as type`. The type is one term: what comes after it
      is never read as a part of the type.
      */
-    func coerce(_ node: Coerce, _ place: Precedence) -> String {
+    func coerce(_ node: Coerce, _ place: Precedence) -> SourceText {
         self.wrap(self.expr(node.value, .coercion) + " as " + self.classTerm(node.type, .term), .coercion, in: place)
     }
 
@@ -438,7 +489,7 @@ extension SourceFormatter {
 
      - Returns: `nil` when the operation is not this test.
      */
-    func runningTest(_ node: Binary) -> String? {
+    func runningTest(_ node: Binary) -> SourceText? {
         guard
             node.op == .equal || node.op == .notEqual,
             (node.right as? BooleanLiteral)?.value == true,
@@ -449,7 +500,8 @@ extension SourceFormatter {
         else {
             return nil
         }
-        return self.expr(target, .reference) + (node.op == .equal ? " is running" : " is not running")
+        // `running` is the word of the property, as in `running of x`.
+        return self.expr(target, .reference) + (node.op == .equal ? " is " : " is not ") + SourceText("running", .property)
     }
 }
 
@@ -481,6 +533,10 @@ extension Expr {
  A word that names a property is only right in the first place. In the
  two others the code is the class, and it is written as a code:
  `x as «class pnam»`, `set x to «class quot»`.
+
+ The place does not give the kind of the word: the dictionary does.
+ Only for a word that the dictionaries do not declare as a class or as a
+ property, the place tells (see `SourceFormatter.kind`).
  */
 enum KeywordPlace {
     case word

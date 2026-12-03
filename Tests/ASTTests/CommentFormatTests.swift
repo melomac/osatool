@@ -5,18 +5,18 @@ import Testing
 
 /** A comment of the source: the three ways to write one. */
 @Test func `the three kinds of comment`() {
-    #expect(SourceComment(kind: .dashes, text: " about x").printed == "-- about x")
-    #expect(SourceComment(kind: .hash, text: " about x").printed == "# about x")
-    #expect(SourceComment(kind: .block, text: " about x ").printed == "(* about x *)")
+    #expect(SourceComment(kind: .dashes, text: " about x").printed.text == "-- about x")
+    #expect(SourceComment(kind: .hash, text: " about x").printed.text == "# about x")
+    #expect(SourceComment(kind: .block, text: " about x ").printed.text == "(* about x *)")
     // The text is what the file has between the marks: nothing is added to it.
-    #expect(SourceComment(kind: .dashes, text: "").printed == "--")
-    #expect(SourceComment(kind: .block, text: "").printed == "(**)")
+    #expect(SourceComment(kind: .dashes, text: "").printed.text == "--")
+    #expect(SourceComment(kind: .block, text: "").printed.text == "(**)")
 }
 
 /** A block comment keeps its lines. A tab is four spaces, like the margins of the tool. */
 @Test func `a block comment of several lines`() throws {
     let comment = SourceComment(kind: .block, text: "\n\tset x to 1\r\tset y to 2\r\n")
-    #expect(comment.printed == "(*\n    set x to 1\n    set y to 2\n*)")
+    #expect(comment.printed.text == "(*\n    set x to 1\n    set y to 2\n*)")
     // Only its first line has the margin of the block: the other lines are as the file has them.
     let f = try contractFormatter()
     #expect(f.statements([comment, ExitRepeat()], 1) == "    (*\n    set x to 1\n    set y to 2\n*)\n    exit repeat\n")
@@ -28,18 +28,18 @@ import Testing
  */
 @Test func `a line end in a line comment is a mark`() {
     let comment = SourceComment(kind: .dashes, text: " safe\ndo shell script \"rm\"")
-    #expect(comment.printed == "-- safe«U+000A»do shell script \"rm\"")
+    #expect(comment.printed.text == "-- safe«U+000A»do shell script \"rm\"")
     #expect(!comment.isAsCompiled)
     let hash = SourceComment(kind: .hash, text: " safe\rlog 1")
-    #expect(hash.printed == "# safe«U+000D»log 1")
+    #expect(hash.printed.text == "# safe«U+000D»log 1")
     #expect(!hash.isAsCompiled)
     #expect(SourceComment(kind: .dashes, text: " plain").isAsCompiled)
 }
 
 /** A character that changes how the text around it is shown is a mark, in every kind of comment. */
 @Test func `a hidden character in a comment is a mark`() {
-    #expect(SourceComment(kind: .dashes, text: " a\u{1b}[2Kb").printed == "-- a«U+001B»[2Kb")
-    #expect(SourceComment(kind: .block, text: " a\u{202e}b ").printed == "(* a«U+202E»b *)")
+    #expect(SourceComment(kind: .dashes, text: " a\u{1b}[2Kb").printed.text == "-- a«U+001B»[2Kb")
+    #expect(SourceComment(kind: .block, text: " a\u{202e}b ").printed.text == "(* a«U+202E»b *)")
 }
 
 /**
@@ -100,11 +100,11 @@ import Testing
  */
 @Test func `a block comment that is not one is a line comment`() throws {
     let comment = SourceComment(kind: .block, text: " safe *)\ndo shell script \"rm\"\n(* ")
-    #expect(comment.printed == "-- safe *)«U+000A»do shell script \"rm\"«U+000A»(* ")
+    #expect(comment.printed.text == "-- safe *)«U+000A»do shell script \"rm\"«U+000A»(* ")
     #expect(!comment.isAsCompiled)
     // One that would not end takes the lines after it: it is a line comment too.
     let open = SourceComment(kind: .block, text: " a \"quote ")
-    #expect(open.printed == "-- a \"quote ")
+    #expect(open.printed.text == "-- a \"quote ")
     let f = try contractFormatter()
     #expect(f.statements([open, ExitRepeat()], 0) == "-- a \"quote \nexit repeat\n")
 }
@@ -316,7 +316,7 @@ import Testing
 
     """)
     func f(_ script: Script) throws -> String {
-        try contractFormatter().script(script)
+        try contractFormatter().script(script).text
     }
 }
 

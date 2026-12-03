@@ -16,8 +16,8 @@ extension SourceFormatter {
      its own. So is the comment of the first line of a block that no
      block has taken (see `headerComment`).
      */
-    func statements(_ statements: [any Stmt], _ indent: Int) -> String {
-        var out = ""
+    func statements(_ statements: [any Stmt], _ indent: Int) -> SourceText {
+        var out = SourceText()
         // True when the text ends with the last line of a statement of the code.
         var takesComment = false
         for statement in statements {
@@ -42,7 +42,7 @@ extension SourceFormatter {
      Prints one statement, with its margin. A statement is a block, with
      statements inside it, or one line (see `line`).
      */
-    func stmt(_ statement: any Stmt, _ indent: Int) -> String {
+    func stmt(_ statement: any Stmt, _ indent: Int) -> SourceText {
         switch statement {
         case let node as If:
             self.oneLine(node, indent) ?? self.ifBlock(node, indent)
@@ -55,13 +55,13 @@ extension SourceFormatter {
         case let node as Considering:
             self.consideringBlock(node, indent)
         case let node as Timeout:
-            self.block("with timeout of " + self.expr(node.seconds) + " seconds", node.body, end: "end timeout", indent)
+            self.block("with timeout of " + self.expr(node.seconds) + " " + SourceText("seconds", .type), node.body, end: "end timeout", indent)
         case let node as Transaction:
-            self.block("with transaction" + (node.session.map { " " + self.expr($0) } ?? ""), node.body, end: "end transaction", indent)
+            self.block("with transaction" + (node.session.map { " " + self.expr($0) } ?? SourceText()), node.body, end: "end transaction", indent)
         case let node as UsingTerms:
             self.inside(node).block(self.usingTermsHeader(node), node.body, end: "end using terms from", indent)
         case is Blank:
-            ""
+            SourceText()
         case let node as SourceComment:
             // Alone, a comment of the source is a line of its own: see `statements`.
             self.margin(indent) + node.printed
@@ -131,8 +131,8 @@ extension SourceFormatter {
     }
 
     /** The first line of a `using terms from` block. */
-    func usingTermsHeader(_ node: UsingTerms) -> String {
-        "using terms from " + (node.application.map { self.expr($0, .or) } ?? "scripting additions")
+    func usingTermsHeader(_ node: UsingTerms) -> SourceText {
+        "using terms from " + (node.application.map { self.expr($0, .or) } ?? SourceText("scripting additions", .type))
     }
 
     /** The printer for the statements of a loop: see `insideRepeatWith`. */
@@ -180,7 +180,7 @@ extension SourceFormatter {
      and the block is one statement with no `else` part. `nil` when it
      is printed as a block.
      */
-    func oneLine(_ node: If, _ indent: Int) -> String? {
+    func oneLine(_ node: If, _ indent: Int) -> SourceText? {
         guard
             node.isOnOneLine,
             node.else.isEmpty,
@@ -189,11 +189,11 @@ extension SourceFormatter {
             return nil
         }
         let prefix = self.margin(indent)
-        return prefix + "if " + self.expr(node.condition) + " then " + self.stmt(statement, indent).dropFirst(prefix.count)
+        return prefix + "if " + self.expr(node.condition) + " then " + self.stmt(statement, indent).dropFirst(prefix.text.count)
     }
 
     /** Prints a `tell` statement on one line, when the source has it so and the block is one statement: see `oneLine`. */
-    func oneLine(_ node: Tell, _ indent: Int) -> String? {
+    func oneLine(_ node: Tell, _ indent: Int) -> SourceText? {
         guard
             node.isOnOneLine,
             let statement = self.oneStatement(node.body)
@@ -201,7 +201,7 @@ extension SourceFormatter {
             return nil
         }
         let prefix = self.margin(indent)
-        return prefix + "tell " + self.expr(node.target, .or) + " to " + self.inside(node).stmt(statement, indent).dropFirst(prefix.count)
+        return prefix + "tell " + self.expr(node.target, .or) + " to " + self.inside(node).stmt(statement, indent).dropFirst(prefix.text.count)
     }
 
     /**
@@ -209,14 +209,14 @@ extension SourceFormatter {
      and its last line. A comment of the source can end the first line
      (see `headerComment`).
      */
-    func block(_ header: String, _ body: [any Stmt], end: String, _ indent: Int) -> String {
+    func block(_ header: SourceText, _ body: [any Stmt], end: SourceText, _ indent: Int) -> SourceText {
         let prefix = self.margin(indent)
         let (comment, rest) = self.headerComment(body)
         return prefix + header + comment + "\n" + self.statements(rest, indent + 1) + prefix + end
     }
 
     /** Prints a statement that is one line, without its margin. */
-    func line(_ statement: any Stmt) -> String {
+    func line(_ statement: any Stmt) -> SourceText {
         switch statement {
         case let node as SetStmt:
             "set " + self.expr(node.target) + " to " + self.expr(node.value, .statement)
@@ -230,22 +230,24 @@ extension SourceFormatter {
                 barred: ["error"] + self.barring.commandArguments(node.arguments, rawOnly: false, words: errorLabels),
             )
         case let node as Declaration:
-            (node.global ? "global " : "local ") + node.names.map { self.name($0) }.joined(separator: ", ")
+            SourceText(syntax: node.global ? "global " : "local ") + node.names.map { self.name($0) }.joined(separator: ", ")
         case let node as Continue:
-            node.call == nil ? "continue «unresolved»" : "continue " + self.expr(node.call, .statement)
+            "continue " + (node.call == nil ? .raw("«unresolved»") : self.expr(node.call, .statement))
         case let node as Return:
             node.value == nil ? "return" : "return " + self.expr(node.value, .statement)
         case is ExitRepeat:
             "exit repeat"
         case let node as Comment:
             // A comment of the tool can name a handler or a variable of the file: it stays one line.
-            "-- " + node.text.marked()
+            .marking("-- " + node.text, .note)
         case let node as JumpLabel:
-            "«label \(node.number)»"
+            .raw("«label \(node.number)»")
         case let node as JumpTo:
-            "«jump to " + (node.label.map { "label \($0)" } ?? node.place) + (node.unless.map { " unless " + self.expr($0) } ?? "") + "»"
+            // A mark of the tool: the test inside it is printed as the code has it.
+            .raw("«jump to " + (node.label.map { "label \($0)" } ?? node.place))
+                + (node.unless.map { .raw(" unless ") + self.expr($0) } ?? SourceText()) + .raw("»")
         default:
-            "-- unsupported statement " + statement.nodeName
+            SourceText("-- unsupported statement " + statement.nodeName, .note)
         }
     }
 
@@ -253,11 +255,11 @@ extension SourceFormatter {
      Prints statements that no run reaches as comments, one for each
      line they take, under a line that says what they are.
      */
-    func unreached(_ node: Unreached, _ indent: Int) -> String {
-        let prefix = self.margin(indent) + "--"
-        var lines = [prefix + " never reached:"]
-        for line in self.statements(node.body, 1).split(separator: "\n") where !line.allSatisfy(\.isWhitespace) {
-            lines.append(prefix + " " + line)
+    func unreached(_ node: Unreached, _ indent: Int) -> SourceText {
+        let prefix = self.margin(indent)
+        var lines = [prefix + SourceText("-- never reached:", .note)]
+        for line in self.statements(node.body, 1).text.split(separator: "\n") where !line.allSatisfy(\.isWhitespace) {
+            lines.append(prefix + SourceText("-- " + line, .note))
         }
         return lines.joined(separator: "\n")
     }
@@ -271,13 +273,15 @@ extension SourceFormatter {
      considering case but ignoring white space
      ```
      */
-    func consideringBlock(_ node: Considering, _ indent: Int) -> String {
+    func consideringBlock(_ node: Considering, _ indent: Int) -> SourceText {
+        // `case`, `white space`: constants of the language.
+        let ignored = node.ignored.map { SourceText($0, .constant) }.wordList
         if node.options.isEmpty, !node.ignored.isEmpty {
-            return self.block("ignoring " + node.ignored.wordList, node.body, end: "end ignoring", indent)
+            return self.block("ignoring " + ignored, node.body, end: "end ignoring", indent)
         }
-        var header = "considering " + node.options.wordList
+        var header = "considering " + node.options.map { SourceText($0, .constant) }.wordList
         if !node.ignored.isEmpty {
-            header += " but ignoring " + node.ignored.wordList
+            header += " but ignoring " + ignored
         }
         return self.block(header, node.body, end: "end considering", indent)
     }
@@ -296,12 +300,12 @@ extension SourceFormatter {
      end if
      ```
      */
-    func ifBlock(_ node: If, _ indent: Int) -> String {
+    func ifBlock(_ node: If, _ indent: Int) -> SourceText {
         let prefix = self.margin(indent)
-        var out = ""
+        var out = SourceText()
         var branch = node
         /** Adds one part: its first line, with the comment of the source that ends it, and its statements. */
-        func part(_ line: String, _ body: [any Stmt]) {
+        func part(_ line: SourceText, _ body: [any Stmt]) {
             let (comment, rest) = self.headerComment(body)
             out += prefix + line + comment + "\n"
             out += self.statements(rest, indent + 1)
@@ -328,7 +332,7 @@ extension SourceFormatter {
      repeat until a
      ```
      */
-    func repeatHeader(_ node: Repeat) -> String {
+    func repeatHeader(_ node: Repeat) -> SourceText {
         switch node.kind {
         case .times:
             "repeat " + self.expr(node.times) + " times"
@@ -346,8 +350,8 @@ extension SourceFormatter {
     }
 
     /** The parts of the first line of `repeat with i from 1 to 9 by 2`, each one with its word. */
-    func repeatRangeParts(_ node: Repeat) -> [String] {
-        var header = ["repeat with " + self.variable(node.variable, code: node.variableCode), "from " + self.expr(node.from), "to " + self.expr(node.to)]
+    func repeatRangeParts(_ node: Repeat) -> [SourceText] {
+        var header: [SourceText] = ["repeat with " + self.variable(node.variable, code: node.variableCode), "from " + self.expr(node.from), "to " + self.expr(node.to)]
         // The compiler always stores a step: 1 when the source has none.
         if let step = node.by, (step as? NumberLiteral).map({ $0.isReal || $0.integer != 1 }) ?? true {
             header.append("by " + self.expr(step))
@@ -365,15 +369,15 @@ extension SourceFormatter {
      (return & "a")
      ```
      */
-    func expressionStatement(_ node: Expression) -> String {
+    func expressionStatement(_ node: Expression) -> SourceText {
         let text = self.expr(node.value, .statement)
         if node.hasGet {
             return "get " + text
         }
         let word = "return"
         guard
-            text.hasPrefix(word),
-            text.unicodeScalars.dropFirst(word.count).first.map({ !($0.isLetter || $0.isDecimalDigit || $0 == "_") }) ?? true
+            text.text.hasPrefix(word),
+            text.text.unicodeScalars.dropFirst(word.count).first.map({ !($0.isLetter || $0.isDecimalDigit || $0 == "_") }) ?? true
         else {
             return text
         }
@@ -381,15 +385,15 @@ extension SourceFormatter {
     }
 
     /** The parts of the line `on error message number n from f`, each one with its word. */
-    func errorHeaderParts(_ node: Try) -> [String] {
-        var header = ["on error"]
+    func errorHeaderParts(_ node: Try) -> [SourceText] {
+        var header: [SourceText] = ["on error"]
         if let pattern = node.errorPattern {
             header.append(self.expr(pattern, .term))
         } else if !node.errorName.isEmpty {
             header.append(self.name(node.errorName))
         }
         for parameter in node.parameters {
-            header.append(parameter.label.rawValue + " " + self.expr(parameter.value, .term))
+            header.append(SourceText(parameter.label.rawValue, .parameter) + " " + self.expr(parameter.value, .term))
         }
         return header
     }
@@ -406,7 +410,7 @@ extension SourceFormatter {
      end try
      ```
      */
-    func tryBlock(_ node: Try, _ indent: Int) -> String {
+    func tryBlock(_ node: Try, _ indent: Int) -> SourceText {
         let prefix = self.margin(indent)
         let (comment, body) = self.headerComment(node.body)
         var out = prefix + "try" + comment + "\n" + self.statements(body, indent + 1)

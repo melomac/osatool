@@ -4,7 +4,7 @@ import Terminology
 import Testing
 
 @Test func `word lists`() {
-    #expect([String]().wordList == "")
+    #expect([SourceText]().wordList == "")
     #expect(["a"].wordList == "a")
     #expect(["a", "b"].wordList == "a and b")
     #expect(["a", "b", "c"].wordList == "a, b and c")
@@ -162,6 +162,99 @@ import Testing
     #expect(formatter.expr(Keyword(code: .eight("****msng"))) == "«constant ****msng»")
     #expect(formatter.expr(Keyword(code: .four("Kclk"))) == "«class Kclk»")
     #expect(formatter.expr(Keyword(code: .four("yes "))) == "«class yes »")
+}
+
+/**
+ The dictionary tells the kind of a word, not the place of the word:
+ Apple's formatter gives a word its style the same way. `missing value`
+ is the class `msng`, and `pi` is a property of the language.
+ */
+@Test func `the dictionary tells the kind of a word`() throws {
+    let formatter = try contractFormatter()
+    #expect(pieces(formatter.expr(Keyword(code: .four("msng")))) == ["type:missing value"])
+    #expect(pieces(formatter.expr(Keyword(code: .four("null")))) == ["type:null"])
+    #expect(pieces(formatter.expr(MissingLiteral())) == ["type:missing value"])
+    #expect(pieces(formatter.expr(Keyword(code: .four("ctxt")))) == ["type:text"])
+    #expect(pieces(formatter.expr(Keyword(code: .four("****")))) == ["type:anything"])
+    #expect(pieces(formatter.expr(Keyword(code: .eight("savoyes ")))) == ["constant:yes"])
+    #expect(pieces(formatter.expr(BooleanLiteral(value: true))) == ["constant:true"])
+    #expect(pieces(formatter.expr(CurrentApplication())) == ["constant:current application"])
+    #expect(pieces(formatter.expr(Me())) == ["keyword:me"])
+    #expect(pieces(formatter.expr(It())) == ["keyword:it"])
+
+    // A global of the language is a property.
+    let globals: [(Code4, String)] = [("pi  ", "pi"), ("tab ", "tab"), ("quot", "quote"), ("rslt", "result"), ("ascr", "AppleScript"), ("min ", "minutes")]
+    for (code, word) in globals {
+        let global = Keyword(code: .four(code))
+        global.isGlobal = true
+        #expect(pieces(formatter.expr(global)) == ["property:\(word)"])
+    }
+
+    // A code that is a class and a property is a class in the two places.
+    func property(_ code: Code4, of owner: String) -> Specifier {
+        Specifier(kind: .property, object: Keyword(code: .four(code)), container: Variable(name: owner))
+    }
+    let words = { (text: SourceText) in pieces(text).filter { !$0.hasPrefix("plain:") } }
+    #expect(words(formatter.expr(property("vers", of: "x"))) == ["type:version", "keyword:of", "variable:x"])
+    #expect(words(formatter.expr(property("mnth", of: "d"))) == ["type:month", "keyword:of", "variable:d"])
+    #expect(words(formatter.expr(property("pcls", of: "x"))) == ["type:class", "keyword:of", "variable:x"])
+    #expect(words(formatter.expr(property("pnam", of: "x"))) == ["property:name", "keyword:of", "variable:x"])
+    #expect(words(formatter.expr(property("leng", of: "x"))) == ["property:length", "keyword:of", "variable:x"])
+    // `properties of x` is every `prop` of x: the plural name of a class.
+    let every = Specifier(kind: .property, object: Keyword(code: .four("prop"), fallback: "properties"), container: Variable(name: "x"))
+    #expect(words(formatter.expr(every)) == ["type:properties", "keyword:of", "variable:x"])
+    let coercion = Coerce(value: Variable(name: "x"), type: Keyword(code: .four("msng")))
+    #expect(words(formatter.expr(coercion)) == ["variable:x", "keyword:as", "type:missing value"])
+
+    // A variable that a word of a dictionary names keeps the kind of the word.
+    #expect(pieces(formatter.variable("quote", code: "quot")) == ["property:quote"])
+    #expect(pieces(formatter.variable("name", code: "pnam")) == ["property:name"])
+
+    // The label of a parameter is a parameter. `user name` is also a property of Standard Additions, with one code.
+    #expect(pieces(formatter.parameterLabel("buttons", "btns")) == ["parameter:buttons"])
+    #expect(pieces(formatter.parameterLabel("user name", "RAun")) == ["property:user name"])
+    // The label of a handler: a name of the author, or a word of a dictionary with its kind.
+    #expect(pieces(formatter.givenLabel(.word("flag"))) == ["variable:flag"])
+    #expect(pieces(formatter.givenLabel(.code("ptsz"))) == ["property:size"])
+    #expect(pieces(formatter.givenLabel(.code("ctxt"))) == ["type:text"])
+
+    // Without a dictionary, the place tells, and a code that no dictionary names stays raw.
+    #expect(SourceFormatter().kind(of: "pnam", in: .word) == .property)
+    #expect(SourceFormatter().kind(of: "pnam", in: .type) == .type)
+    #expect(pieces(SourceFormatter().expr(Keyword(code: .four("msng")))) == ["raw:«class msng»"])
+}
+
+/**
+ A name that the author made is a variable, also where it names a
+ property of the script or labels a record: it is one where the script
+ reads it. Only a word of a dictionary is a property.
+ */
+@Test func `a name of the author is a variable where it names a property`() throws {
+    let formatter = try contractFormatter()
+    #expect(pieces(formatter.propertyName(Property(name: "greeting"))) == ["variable:greeting"])
+    #expect(pieces(formatter.propertyName(Property(name: "my name"))) == ["variable:|my name|"])
+    #expect(pieces(formatter.propertyName(Property(keyword: Keyword(code: .four("pnam"))))) == ["property:name"])
+
+    let record = Record(fields: [
+        RecordField(label: StringLiteral(value: "total"), value: NumberLiteral(integer: 1)),
+        RecordField(label: Keyword(code: .four("pnam")), value: Variable(name: "total")),
+    ])
+    #expect(pieces(formatter.expr(record)) == [
+        "operator:{", "variable:total", "operator::", "number:1", "operator:,", "plain: ",
+        "property:name", "operator::", "variable:total", "operator:}",
+    ])
+
+    // The declaration and the two places that read the property have one kind.
+    let script = Script(
+        properties: [Property(name: "greeting", value: StringLiteral(value: "Hello"))],
+        handlers: [Handler(name: "f", body: [
+            SetStmt(target: Variable(name: "x"), value: Variable(name: "greeting")),
+            Return(value: Specifier(kind: .property, object: Variable(name: "greeting"), container: Me()), explicit: true),
+        ])],
+    )
+    let text = try formatPieces(script, terms: Registry.default())
+    #expect(try text == format(script, terms: Registry.default()))
+    #expect(pieces(text).filter { $0.hasSuffix(":greeting") } == ["variable:greeting", "variable:greeting", "variable:greeting"])
 }
 
 /** `application "X" is running` is stored as a comparison of the property with `true`. */

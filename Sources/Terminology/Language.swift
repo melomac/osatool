@@ -213,6 +213,24 @@ let languageOwnPlurals: Set<Code4> = ["ctxt", "STXT", "itxt"]
 let languageBarePlurals: Set<Code4> = ["STXT", "itxt"]
 
 /**
+ The words of the language table that are properties: `name`, `length`,
+ `pi`. Every other word of the table is a class: `text`, `January`,
+ `missing value`.
+
+ The table does not say which word is which, so Apple's formatter was
+ asked, with `Scripts/property-words.swift`. It writes `«class pnam»`
+ back as `name` with the style of a property, and `«class ctxt»` as
+ `text` with the style of a class. See `Registry.isClass`.
+ */
+let languageProperties: Set<Code4> = [
+    "ID  ", "ascr", "colr", "day ", "days", "dstr", "font", "hclb", "hour", "imod", "isfl", "iszm", "kMod", "kMsg",
+    "kknd", "leng", "lnfd", "min ", "ofst", "onst", "pare", "pbnd", "pcli", "pcnt", "pi  ", "pidx", "pimr", "pisf",
+    "pjst", "plcd", "pmod", "pnam", "ppga", "ppgc", "ppgd", "ppgt", "ppor", "prdp", "prln", "prsz", "prun", "pscd",
+    "psxp", "ptit", "ptsz", "pvis", "pzum", "quot", "rest", "ret ", "rslt", "rvse", "sele", "shdt", "spac", "strq",
+    "tab ", "time", "tstr", "txdl", "txst", "ustl", "week", "year",
+]
+
+/**
  The plural names of the classes of the language. The language file has
  only the singular names. A range is written with the plural:
  `items 2 thru 4 of x`.

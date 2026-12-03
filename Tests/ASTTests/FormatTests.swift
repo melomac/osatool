@@ -259,7 +259,7 @@ import Testing
     #expect(formatter.before("display dialog |start|", "with icon 1", barred: "display dialog |start|") == "display dialog |start|")
     // The last word of a term is not a name: the printer leaves it as it is, with bars or not.
     #expect(formatter.before("arrow at start", "with x", barred: "arrow at start") == "arrow at start")
-    let parts = ["display dialog", "start", "with icon 1"]
+    let parts: [SourceText] = ["display dialog", "start", "with icon 1"]
     #expect(formatter.parts(parts, barred: ["display dialog", "|start|", "with icon 1"]) == "display dialog |start| with icon 1")
 
     // The places where a word follows a name.
@@ -428,7 +428,7 @@ import Testing
 
     let plain = HandlerCall(name: "add_", target: a, arguments: [x])
     func loop(_ kind: RepeatKind) -> String {
-        formatter.stmt(Repeat(kind: kind, variable: "i", collection: x, from: x, to: x, body: [Expression(value: plain)]), 0)
+        formatter.stmt(Repeat(kind: kind, variable: "i", collection: x, from: x, to: x, body: [Expression(value: plain)]), 0).text
     }
     #expect(loop(.in) == "repeat with i in x\n    (a's add:x)\nend repeat")
     #expect(loop(.range) == "repeat with i from x to x\n    (a's add:x)\nend repeat")
@@ -501,16 +501,16 @@ import Testing
         handler.isRawEvent = raw
         return handler
     }
-    #expect(formatter.members([.handler(rule(raw: false))], 0) == ["""
+    #expect(formatter.members([.handler(rule(raw: false))], 0).map(\.text) == ["""
     using terms from application "Mail"
         on perform mail action with messages m for rule r
         end perform mail action with messages
     end using terms from
     """])
-    #expect(formatter.members([.handler(rule(raw: true))], 0) == ["on «event emalcpma» m given «class pmar»:r\nend «event emalcpma»"])
+    #expect(formatter.members([.handler(rule(raw: true))], 0).map(\.text) == ["on «event emalcpma» m given «class pmar»:r\nend «event emalcpma»"])
     // A command of Standard Additions needs no block.
     let dialog = Handler(name: "dialog", eventCode: "sysodlog", parameters: [Parameter(name: "m")])
-    #expect(formatter.members([.handler(dialog)], 0) == ["on display dialog m\nend display dialog"])
+    #expect(formatter.members([.handler(dialog)], 0).map(\.text) == ["on display dialog m\nend display dialog"])
 
     // A place to put something has no class to name: `at after file 1`.
     let file = Specifier(kind: .index, object: Keyword(fallback: "file"), container: It(), from: NumberLiteral(integer: 1))

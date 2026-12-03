@@ -97,7 +97,19 @@ public enum ScriptLanguage: String, Sendable {
  */
 public struct DecompileResult: Sendable {
     /** The source text. */
-    public var source: String
+    public var source: String {
+        didSet {
+            // The kinds are those of the text that the printer wrote.
+            self.pieces = []
+        }
+    }
+
+    /**
+     The kind and the size of each piece of an AppleScript source, as
+     the printer wrote it: see `tokens`. Empty for a text that the
+     printer did not write.
+     */
+    var pieces: [SourceText.Piece] = []
     /** The problems the tool recovered from. */
     public var diagnostics: [Diagnostic]
     /** True when the result comes from a script stored inside the input. */
@@ -325,7 +337,9 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
             result.diagnostics.append(Diagnostic(item))
         }
     }
-    result.source = format(tree, terms: terms)
+    let text = formatPieces(tree, terms: terms)
+    result.source = text.text
+    result.pieces = text.pieces
     if options.strict, !result.diagnostics.isEmpty {
         throw StrictDecompilationError(source: result.source, diagnostics: result.diagnostics)
     }

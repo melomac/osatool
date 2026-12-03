@@ -266,7 +266,8 @@ for diagnostic in result.diagnostics {
 ```
 
 `disassemble(_:options:)` gives the listing in the same way, as text or
-as JSON.
+as JSON. `result.tokens()` says what each word of the source is, for a
+program that shows the source in colours.
 
 To add the package to another project, put it in a folder of that
 project (a git submodule, for example) and give the path of that folder:

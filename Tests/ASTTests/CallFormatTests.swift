@@ -139,7 +139,7 @@ import Testing
     ])
     #expect(formatter.expr(call, .statement) == "«event abcdefgh» 2 with «class flag» without «class nope» given «class rtyp»:text, name:v")
     // Without terminology every label is raw.
-    #expect(SourceFormatter().expr(call, .statement).hasSuffix("given «class rtyp»:«class ctxt», «class pnam»:v"))
+    #expect(SourceFormatter().expr(call, .statement).text.hasSuffix("given «class rtyp»:«class ctxt», «class pnam»:v"))
     // With its word, a flag is `with` or `without`, and a label is its word.
     let known = CommandCall(name: "display dialog", arguments: [
         DirectArgument(value: StringLiteral(value: "x")),

@@ -38,7 +38,7 @@ private func statement(at range: (UInt16, UInt16), _ children: Value...) -> Valu
 /** Each comment as one line of text: its place, its offsets, how it is printed. An empty line has its offsets only. */
 private func described(_ lines: [PlacedLine]) -> [String] {
     lines.map { line in
-        line.comment.map { "\($0.place) \(line.start)-\(line.end) \($0.printed)" } ?? "empty \(line.start)-\(line.end)"
+        line.comment.map { "\($0.place) \(line.start)-\(line.end) \($0.printed.text)" } ?? "empty \(line.start)-\(line.end)"
     }
 }
 
@@ -50,7 +50,7 @@ private func described(_ lines: [PlacedLine]) -> [String] {
         guard case let .statement(record) = line(type: type, text) else {
             return nil
         }
-        return record.comment.map { $0.comment.printed + ($0.isHeader ? " (header)" : "") }
+        return record.comment.map { $0.comment.printed.text + ($0.isHeader ? " (header)" : "") }
     }
     #expect(comment(0) == "(* x*)")
     #expect(comment(1) == "-- x")
@@ -100,7 +100,7 @@ private func described(_ lines: [PlacedLine]) -> [String] {
         line(type: 1, at: (6, 23), holds: statement(at: (6, 23), statement(at: (6, 9)), then), " E"),
     ), " F")
     let found = source.handlerSource
-    #expect(found.opening?.printed == "-- F")
+    #expect(found.opening?.printed.text == "-- F")
     #expect(described(found.placed) == [
         "ownLine 0-0 -- A",
         "endOfLine 0-5 -- B",
@@ -117,7 +117,7 @@ private func described(_ lines: [PlacedLine]) -> [String] {
     #expect(Value.null.handlerSource.placed.isEmpty)
     // The comment of the first line, of a handler with no statement.
     let empty = line(type: 3, " first line").handlerSource
-    #expect(empty.opening?.printed == "-- first line" && empty.placed.isEmpty)
+    #expect(empty.opening?.printed.text == "-- first line" && empty.placed.isEmpty)
 }
 
 /**
@@ -186,7 +186,7 @@ private func emptyLine(_ start: Int) -> PlacedLine {
 
 /** The statements of the handler as text, with the default words. */
 private func printed(_ handler: Handler) throws -> String {
-    try SourceFormatter(terms: .default()).statements(handler.body, 0)
+    try SourceFormatter(terms: .default()).statements(handler.body, 0).text
 }
 
 /** Each comment goes where its offsets say. */
@@ -255,7 +255,7 @@ private func printed(_ handler: Handler) throws -> String {
         Decompiler(script: CompiledScript(), options: RebuildOptions()).placeComments(lines, in: handler, &places)
         // The empty line of the code is kept when the source ends with one.
         #expect(block.then.count { ($0 as? Blank)?.hasCode == true } == (lines.last?.comment == nil ? 1 : 0))
-        return try SourceFormatter(terms: .default()).statements(block.then, 0)
+        return try SourceFormatter(terms: .default()).statements(block.then, 0).text
     }
     let comment = placed("last", .ownLine, 18)
     #expect(try then([emptyLine(18)]) == "1\n\n")
@@ -666,13 +666,13 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     )
     let comments = DeclarationComments(source, runItems: runItems)
     let property = try #require(comments.take(SourceTag.property, DeclarationName(word: "p")))
-    #expect(property.comments.before.map { $0.comment?.printed } == ["-- about p"])
-    #expect(property.comments.closing?.printed == "# one")
+    #expect(property.comments.before.map { $0.comment?.printed.text } == ["-- about p"])
+    #expect(property.comments.closing?.printed.text == "# one")
     // The comment of a line that is no declaration goes with the declaration that follows.
     let handler = try #require(comments.take(SourceTag.handler, DeclarationName(name("f"))))
     // The empty line after `p` is kept: it sets the two declarations apart.
-    #expect(handler.comments.before.map { $0.comment?.printed } == [nil, "(* on a line that is no declaration *)", "-- about f"])
-    #expect(handler.comments.closing?.printed == "-- after f")
+    #expect(handler.comments.before.map { $0.comment?.printed.text } == [nil, "(* on a line that is no declaration *)", "-- about f"])
+    #expect(handler.comments.closing?.printed.text == "-- after f")
     #expect(handler.body == body)
     #expect(!handler.startsWithTo && comments.hasStatements)
     // A declaration gives its comments once, and only under its own kind.
@@ -683,7 +683,7 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     // the declaration before them is left out: the statements are a block of their own.
     #expect(described(comments.beforeStatements) == ["ownLine 0-0 -- before the statement", "empty 0-0"])
     // What no declaration took is not lost.
-    #expect(comments.rest.map { $0.comment?.printed } == ["-- about a handler that the script does not have", "-- the end", nil])
+    #expect(comments.rest.map { $0.comment?.printed.text } == ["-- about a handler that the script does not have", "-- the end", nil])
 }
 
 /** A handler that the source starts with `to` has the type 256, and a script with no statement of its own says so. */
@@ -731,7 +731,7 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     let comments = DeclarationComments(source, runItems: runItems)
     #expect(comments.count(SourceTag.use, .use(hasName: false)) == 1 && comments.count(SourceTag.use, .use(hasName: true)) == 1)
     let use = try #require(comments.take(SourceTag.use, .use(hasName: false)))
-    #expect(use.comments.order == 0 && use.comments.closing?.printed == "-- on a use line")
+    #expect(use.comments.order == 0 && use.comments.closing?.printed.text == "-- on a use line")
     #expect(comments.take(SourceTag.use, .use(hasName: true))?.comments.order == 1)
     let property = try #require(comments.take(SourceTag.property, DeclarationName(word: "p")))
     #expect(property.comments.order == 2 && property.comments.before.count == 1)
@@ -752,9 +752,9 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     let source = block(line(type: 1, " before the block"), record(SourceTag.usingTerms, inside, .null), line(type: 1, " after the block"))
     let comments = DeclarationComments(source)
     let found = try #require(comments.take(SourceTag.handler, DeclarationName(word: "f")))
-    #expect(found.comments.before.map { $0.comment?.printed } == ["-- before the block", "-- on its first line", "-- before f"])
-    #expect(found.comments.closing?.printed == "-- after f")
-    #expect(comments.rest.map { $0.comment?.printed } == ["-- last in the block", "-- after the block"])
+    #expect(found.comments.before.map { $0.comment?.printed.text } == ["-- before the block", "-- on its first line", "-- before f"])
+    #expect(found.comments.closing?.printed.text == "-- after f")
+    #expect(comments.rest.map { $0.comment?.printed.text } == ["-- last in the block", "-- after the block"])
     // A block that holds itself is read once.
     let again = Statement(tag: SourceTag.usingTerms, children: [.null, .null, .null, .null, .null])
     again.children[3] = .statement(again)
@@ -809,15 +809,15 @@ private func twoOpenBlocks() throws -> (state: State, outer: UsingTerms, inner: 
     var members: [Member] = [.use(Use(framework: true)), .property(Property(name: "p")), .use(Use(scriptingAdditions: true))]
     var comments = DeclarationComments(source(2))
     decompiler.giveUseComments(comments, to: &members)
-    #expect(members[0].use?.comments.opening?.printed == "-- line 0" && members[0].use?.comments.order == 0)
-    #expect(members[2].use?.comments.opening?.printed == "-- line 1" && members[2].use?.comments.order == 1)
+    #expect(members[0].use?.comments.opening?.printed.text == "-- line 0" && members[0].use?.comments.order == 0)
+    #expect(members[2].use?.comments.opening?.printed.text == "-- line 1" && members[2].use?.comments.order == 1)
     #expect(comments.rest.isEmpty && decompiler.commentCount == 2)
     // One line more in the source than in the script: no line takes a comment, and none is lost.
     members = [.use(Use(framework: true)), .use(Use(scriptingAdditions: true))]
     comments = DeclarationComments(source(3))
     decompiler.giveUseComments(comments, to: &members)
     #expect(members[0].use?.comments.isEmpty == true && members[1].use?.comments.isEmpty == true)
-    #expect(comments.rest.map { $0.comment?.printed } == ["-- line 0", "-- line 1", "-- line 2"])
+    #expect(comments.rest.map { $0.comment?.printed.text } == ["-- line 0", "-- line 1", "-- line 2"])
 }
 
 /** A handler is found by its event too, and a property by the code of its name. */

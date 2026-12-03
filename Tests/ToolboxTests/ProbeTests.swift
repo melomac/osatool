@@ -90,7 +90,7 @@ private func chosen(_ probes: [Probe]) -> [Probe] {
 }
 
 /** The probes of every file in `testdata/probes`. */
-private let probes: [Probe] = chosen(probeGroups.flatMap { sections("\($0).txt", group: $0) })
+let probes: [Probe] = chosen(probeGroups.flatMap { sections("\($0).txt", group: $0) })
 
 /** The compiled probes: the `source` of each one is its script, as base64 text. */
 let compiledProbes: [Probe] = chosen(probeGroups.flatMap { sections("\($0).compiled.txt", group: $0) })

@@ -26,6 +26,13 @@ import Extensions
  The source of a JavaScript for Automation script is the text that the
  file stores. It can have both kinds.
 
+ The tokens of a source text have each hidden character as a token of
+ its own: see `SourceToken.Kind.hidden`. In the source of an
+ AppleScript, read the tokens: the tool writes a narrow no-break space
+ (U+202F) in the text of a date, as Apple's tools write it, and that
+ one is no hidden token. The functions here read the text alone, and
+ give it.
+
  A joiner (U+200C, U+200D) and a variation selector (U+FE0F) are of the
  second kind, but not where a text is written with them: between two
  emoji, or between two letters that are not ASCII, a joiner is shown as

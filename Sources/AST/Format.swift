@@ -65,12 +65,12 @@ package struct SourceFormatter {
      script is printed once to find these names (see `name`), and once
      more with bars around them everywhere.
      */
-    package func script(_ script: Script) -> String {
+    package func script(_ script: Script) -> SourceText {
         var whole = self
         whole.terms = self.terms?.using(script.uses.compactMap(\.applicationName), scriptingAdditions: script.uses.loadScriptingAdditions)
         let notes = NameNotes()
         whole.notes = notes
-        func text() -> String {
+        func text() -> SourceText {
             whole.declarations(script.members, then: script.comments.inside, 0, keepsLayout: script.keepsLayout, isScript: true).joined(separator: "\n") + "\n"
         }
         let first = text()
@@ -106,16 +106,16 @@ package struct SourceFormatter {
      - `isScript`: for a whole script, whose last lines are the end of
        the file: the empty lines after them are not printed.
      */
-    func declarations(_ members: [Member], then last: [SourceLine], _ indent: Int, keepsLayout: Bool, isScript: Bool) -> [String] {
+    func declarations(_ members: [Member], then last: [SourceLine], _ indent: Int, keepsLayout: Bool, isScript: Bool) -> [SourceText] {
         guard keepsLayout else {
             let blocks = self.blocks(members, then: last, indent)
             return blocks.isEmpty ? [] : [blocks.joined(separator: "\n\n")]
         }
         /** Lines of the source as they are: each comment with its margin, and an empty text for each empty line. */
-        func asTheyAre(_ lines: [SourceLine]) -> [String] {
-            lines.map { $0.comment.map { self.margin(indent) + $0.printed } ?? "" }
+        func asTheyAre(_ lines: [SourceLine]) -> [SourceText] {
+            lines.map { $0.comment.map { self.margin(indent) + $0.printed } ?? SourceText() }
         }
-        var lines: [String] = []
+        var lines: [SourceText] = []
         for member in members {
             lines += asTheyAre(member.comments.before)
             if let text = self.member(member, indent) {
@@ -134,7 +134,7 @@ package struct SourceFormatter {
      a line, or a block. `nil` for a run handler that is written as
      statements and has none.
      */
-    func member(_ member: Member, _ indent: Int) -> String? {
+    func member(_ member: Member, _ indent: Int) -> SourceText? {
         let prefix = self.margin(indent)
         switch member {
         case let .use(use):
@@ -149,7 +149,7 @@ package struct SourceFormatter {
             if !handler.isImplicit {
                 return self.handlerBlock(handler, indent)
             }
-            return handler.body.isEmpty ? nil : String(self.statements(handler.body, indent).dropLast())
+            return handler.body.isEmpty ? nil : self.statements(handler.body, indent).dropLast()
         }
     }
 
@@ -162,7 +162,7 @@ package struct SourceFormatter {
      line, when the statements are what is printed last and the source
      has no empty line there. If not, they are a block of their own.
      */
-    func blocks(_ members: [Member], then last: [SourceLine], _ indent: Int) -> [String] {
+    func blocks(_ members: [Member], then last: [SourceLine], _ indent: Int) -> [SourceText] {
         var blocks = self.members(members, indent)
         let comments = self.lastSourceLines(last, indent).joined(separator: "\n")
         if comments.isEmpty {
@@ -182,11 +182,12 @@ package struct SourceFormatter {
      that the language or Standard Additions uses is written between
      bars, like any text that is not a plain word: `|count|`, `|my name|`.
      */
-    func name(_ text: String) -> String {
-        let plain = text.identifier
+    func name(_ text: String, _ kind: PieceKind = .variable) -> SourceText {
+        let plain = text.identifier(kind)
         guard plain == text else {
             return plain
         }
+        let barred = SourceText("|" + text + "|", kind)
         let hasCapital = text != text.lowercased()
         let joins = joiningWords[text.lowercased()] != nil
         if self.terms?.isScriptWord(text) == true {
@@ -194,16 +195,16 @@ package struct SourceFormatter {
             if hasCapital, let all = self.allTerms, !all.isScriptWord(text) {
                 self.notes?.names.insert(text)
             }
-            return "|" + text + "|"
+            return barred
         }
         // The compiler takes `Start` and `|Start|` for two variables
         // when the name has a capital letter. So a name like that has
         // bars everywhere when it has bars somewhere: in front of `with`
         // (see `before`), or in a `tell` block (see `script`).
         if hasCapital, joins || self.barredNames.contains(text) {
-            return "|" + text + "|"
+            return barred
         }
-        return self.barsJoiningNames && joins ? "|" + text + "|" : plain
+        return self.barsJoiningNames && joins ? barred : plain
     }
 
     /**
@@ -226,8 +227,8 @@ package struct SourceFormatter {
      `barring`: it ends with the word between bars when the word is a
      name.
      */
-    func before(_ text: String, _ next: String, barred: @autoclosure () -> String) -> String {
-        let scalars = Array(text.unicodeScalars)
+    func before(_ text: SourceText, _ next: SourceText, barred: @autoclosure () -> SourceText) -> SourceText {
+        let scalars = Array(text.text.unicodeScalars)
         var start = scalars.count
         while start > 0, scalars[start - 1].isLetter || scalars[start - 1].isDecimalDigit || scalars[start - 1] == "_" {
             start -= 1
@@ -237,15 +238,16 @@ package struct SourceFormatter {
         let last = String(word)
         guard
             let seconds = joiningWords[last.lowercased()],
-            let second = next.split(separator: " ").first,
+            let second = next.text.split(separator: " ").first,
             seconds.contains(second.lowercased()),
-            barred().hasSuffix("|" + last + "|")
+            barred().text.hasSuffix("|" + last + "|")
         else {
             return text
         }
-        var kept = String.UnicodeScalarView()
-        kept.append(contentsOf: scalars[..<start])
-        return String(kept) + "|" + last + "|"
+        // The word is the end of a name: with its bars it is the same name.
+        var kept = text
+        kept.removeLast(utf8: last.utf8.count)
+        return kept + SourceText("|" + last + "|", text.lastKind ?? .variable)
     }
 
     /** A copy of the printer that writes every name of `joiningWords` between bars: see `before`. */
@@ -260,24 +262,27 @@ package struct SourceFormatter {
      be in front of the next (see `before`). `barred` is the same parts,
      printed by `barring`.
      */
-    func parts(_ parts: [String], barred: @autoclosure () -> [String]) -> String {
-        var printed: [String]?
-        func barredPart(_ index: Int) -> String {
+    func parts(_ parts: [SourceText], barred: @autoclosure () -> [SourceText]) -> SourceText {
+        var printed: [SourceText]?
+        func barredPart(_ index: Int) -> SourceText {
             let all = printed ?? barred()
             printed = all
             return index < all.count ? all[index] : parts[index]
         }
-        var line = ""
+        var line = SourceText()
         for (index, part) in parts.enumerated() {
-            let next = index + 1 < parts.count ? parts[index + 1] : ""
-            line += (index > 0 ? " " : "") + self.before(part, next, barred: barredPart(index))
+            let next = index + 1 < parts.count ? parts[index + 1] : SourceText()
+            if index > 0 {
+                line += " "
+            }
+            line += self.before(part, next, barred: barredPart(index))
         }
         return line
     }
 
     /** The spaces in front of a line that is `indent` blocks deep. */
-    func margin(_ indent: Int) -> String {
-        String(repeating: "    ", count: indent)
+    func margin(_ indent: Int) -> SourceText {
+        .plain(String(repeating: "    ", count: indent))
     }
 
     /**
@@ -303,10 +308,10 @@ package struct SourceFormatter {
      properties with one between them are two blocks. Before a handler
      or a script object, it sets the comments above it apart.
      */
-    func members(_ members: [Member], _ indent: Int) -> [String] {
+    func members(_ members: [Member], _ indent: Int) -> [SourceText] {
         let prefix = self.margin(indent)
-        var blocks: [String] = []
-        var lines: [String] = []
+        var blocks: [SourceText] = []
+        var lines: [SourceText] = []
         /** Ends the block of `use` lines and properties, when there is one. */
         func endLines() {
             if !lines.isEmpty {
@@ -315,7 +320,7 @@ package struct SourceFormatter {
             }
         }
         /** Adds a block, under the lines of the source that come before it. */
-        func add(_ block: String, after before: [SourceLine]) {
+        func add(_ block: SourceText, after before: [SourceLine]) {
             blocks.append((self.sourceLines(before, indent) + [block]).joined(separator: "\n"))
         }
         for member in members {
@@ -364,15 +369,15 @@ package struct SourceFormatter {
      use script "Tools"
      ```
      */
-    func use(_ use: Use) -> String {
+    func use(_ use: Use) -> SourceText {
         if use.version {
-            "use AppleScript version " + use.name.stringLiteral
+            "use " + SourceText("AppleScript", .property) + " " + SourceText("version", .parameter) + " " + use.name.stringLiteral
         } else if use.application {
-            "use application " + (use.isIdentifier ? "id " : "") + use.name.stringLiteral
+            "use " + SourceText("application", .type) + " " + (use.isIdentifier ? SourceText("id", .constant) + " " : SourceText()) + use.name.stringLiteral
         } else if use.framework {
-            "use framework " + use.name.stringLiteral
+            "use " + SourceText("framework", .type) + " " + use.name.stringLiteral
         } else if use.scriptingAdditions {
-            "use scripting additions"
+            "use " + SourceText("scripting additions", .type)
         } else if !use.alias.isEmpty {
             "use " + self.name(use.alias) + " : script " + use.name.stringLiteral
         } else {
@@ -380,8 +385,18 @@ package struct SourceFormatter {
         }
     }
 
-    /** Prints the name of a property: a user word, or a word given by its code. */
-    func propertyName(_ property: Property) -> String {
+    /**
+     Prints the name of a property: a user word, or a word given by its
+     code. A user word is a variable here, as it is where the script
+     reads the property:
+
+     ```
+     property greeting : "Hello"     variable
+     set x to greeting               variable
+     property name : "x"             property: a word of a dictionary
+     ```
+     */
+    func propertyName(_ property: Property) -> SourceText {
         if let keyword = property.keyword {
             return self.keyword(keyword)
         }
@@ -393,20 +408,25 @@ package struct SourceFormatter {
      comment of the source can end these two lines, and the comments
      after its last declaration are a block before `end script`.
      */
-    func scriptObject(_ node: ScriptObject, _ indent: Int) -> String {
+    func scriptObject(_ node: ScriptObject, _ indent: Int) -> SourceText {
         let prefix = self.margin(indent)
         let lines = self.declarations(node.members, then: node.comments.inside, indent + 1, keepsLayout: node.keepsLayout, isScript: false)
-        let body = lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
+        let body = lines.isEmpty ? SourceText() : lines.joined(separator: "\n") + "\n"
         // A script object made in a handler can have no name.
-        let header = node.name.isEmpty ? "script" : "script " + self.name(node.name)
+        let header: SourceText = node.name.isEmpty ? "script" : "script " + self.name(node.name)
         return prefix + header + self.endComment(node.comments.opening) + "\n" + body + prefix + "end script" + self.endComment(node.comments.closing)
     }
 }
 
 /** Prints a script as AppleScript source text. See `SourceFormatter`. */
 package func format(_ script: Script, terms: Registry?) -> String {
+    formatPieces(script, terms: terms).text
+}
+
+/** The same, with the kind of each piece of the text: see `SourceText`. */
+package func formatPieces(_ script: Script, terms: Registry?) -> SourceText {
     // A text is cut around a character that is not shown as it is, and a name has a mark
     // for it (see `String.stringExpression`). What is left, in a word of a terminology
     // that was learned for example, is given a mark here.
-    SourceFormatter(terms: terms).script(script).markedLines()
+    SourceFormatter(terms: terms).script(script).marked()
 }

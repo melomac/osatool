@@ -11,7 +11,7 @@ extension SourceFormatter {
      target's «event abcdefgh» 2 given «class kfil»:3
      ```
      */
-    func commandCall(_ node: CommandCall) -> String {
+    func commandCall(_ node: CommandCall) -> SourceText {
         // `get` and `set` are statements of the language, with their own
         // instructions. An event with their code can only be written raw.
         let isRawOnly = node.code == "coregetd" || node.code == "coresetd"
@@ -19,10 +19,7 @@ extension SourceFormatter {
         if name.isEmpty, !isRawOnly, let command = terms?.command(node.code) {
             name = command.name
         }
-        if name.isEmpty {
-            name = node.code.rawEvent
-        }
-        var call = name
+        var call = name.isEmpty ? node.code.rawEvent : SourceText(name, .command)
         let arguments = self.commandArguments(node.arguments, rawOnly: isRawOnly)
         if !arguments.isEmpty {
             call += " " + self.parts(arguments, barred: self.barring.commandArguments(node.arguments, rawOnly: isRawOnly))
@@ -53,18 +50,18 @@ extension SourceFormatter {
      - `words`: the words of the labels of a statement of the language,
        which no dictionary gives: see `errorLabels`.
      */
-    func commandArguments(_ arguments: [any Argument], rawOnly: Bool, words: [Code4: String] = [:]) -> [String] {
-        var args: [String] = []
-        var given: [String] = []
+    func commandArguments(_ arguments: [any Argument], rawOnly: Bool, words: [Code4: String] = [:]) -> [SourceText] {
+        var args: [SourceText] = []
+        var given: [SourceText] = []
         // `with a and b`: flags that follow each other with the same value.
-        var flags: (enabled: Bool, labels: [String])?
+        var flags: (enabled: Bool, labels: [SourceText])?
         func endFlags() {
             if let done = flags {
-                args.append((done.enabled ? "with " : "without ") + done.labels.wordList)
+                args.append(SourceText(syntax: done.enabled ? "with " : "without ") + done.labels.wordList)
                 flags = nil
             }
         }
-        func addFlag(_ label: String, _ enabled: Bool) {
+        func addFlag(_ label: SourceText, _ enabled: Bool) {
             if let open = flags, open.enabled != enabled {
                 endFlags()
             }
@@ -78,8 +75,9 @@ extension SourceFormatter {
                 // parentheses: `count (every file whose size > 9)`.
                 args.append(self.argumentValue(value.value, .or))
             case let value as NamedArgument:
-                let name = value.name.isEmpty ? words[value.code] ?? "" : value.name
-                if !rawOnly, !name.isEmpty {
+                // A label of the language itself, or the word that the command gives to the label.
+                let name = value.name.isEmpty ? words[value.code].map { SourceText($0, .parameter) } : self.parameterLabel(value.name, value.code)
+                if !rawOnly, let name {
                     endFlags()
                     args.append(name + " " + self.argumentValue(value.value, .value))
                 } else if let boolean = value.value as? BooleanLiteral {
@@ -89,7 +87,7 @@ extension SourceFormatter {
                     given.append(self.labelWord(value.code, rawOnly: rawOnly) + ":" + self.expr(value.value, .term))
                 }
             case let value as FlagArgument:
-                addFlag(rawOnly || value.name.isEmpty ? self.labelWord(value.code, rawOnly: rawOnly) : value.name, value.enabled)
+                addFlag(rawOnly || value.name.isEmpty ? self.labelWord(value.code, rawOnly: rawOnly) : self.parameterLabel(value.name, value.code), value.enabled)
             default:
                 endFlags()
             }
@@ -105,8 +103,27 @@ extension SourceFormatter {
      Returns a label as it is written after `given` or `with`: the word
      of its code where the script is, or its raw form.
      */
-    func labelWord(_ code: Code4, rawOnly: Bool) -> String {
-        rawOnly ? code.rawClass : self.terms?.term(code) ?? code.rawClass
+    func labelWord(_ code: Code4, rawOnly: Bool) -> SourceText {
+        rawOnly ? code.rawClass : self.terms?.term(code).map { SourceText($0, self.kind(of: code)) } ?? code.rawClass
+    }
+
+    /**
+     Prints the word that a command gives to one of its parameters:
+     `buttons`, `with icon`. It is a `parameter`.
+
+     One case apart: the dictionary declares the same code, with the
+     same word, as a class or a property. The word then has that kind,
+     as Apple's formatter shows it. In Standard Additions, `user name`
+     is a parameter of `do shell script` and a property of a URL, with
+     one code:
+
+     ```
+     do shell script x user name "u" password "p"
+                       └ property ┘  └ property ┘
+     ```
+     */
+    func parameterLabel(_ name: String, _ code: Code4) -> SourceText {
+        SourceText(name, self.terms?.term(code) == name ? self.kind(of: code) : .parameter)
     }
 
     /**
@@ -131,7 +148,7 @@ extension SourceFormatter {
      write x to (f as alias)         not `write x to f as alias`
      ```
      */
-    func argumentValue(_ value: any Expr?, _ place: Precedence) -> String {
+    func argumentValue(_ value: any Expr?, _ place: Precedence) -> SourceText {
         let text = self.expr(value, place)
         return value is Coerce ? "(" + text + ")" : text
     }
@@ -163,14 +180,14 @@ extension SourceFormatter {
      target's first:a second:b         see `isInterleaved`
      ```
      */
-    func handlerCall(_ node: HandlerCall) -> String {
-        let call: String
+    func handlerCall(_ node: HandlerCall) -> SourceText {
+        let call: SourceText
         if self.isInterleaved(node) {
             let parts = node.name.split(separator: "_", omittingEmptySubsequences: false).dropLast()
             // Before a colon too, a word of the language needs bars: `|error|:`, `|count|:`.
-            call = zip(parts, node.arguments).map { self.name(String($0)) + ":" + self.term($1) }.joined(separator: " ")
+            call = zip(parts, node.arguments).map { self.name(String($0), .function) + ":" + self.term($1) }.joined(separator: " ")
         } else {
-            call = self.name(node.name) + "(" + node.arguments.map { self.expr($0) }.joined(separator: ", ") + ")"
+            call = self.name(node.name, .function) + "(" + node.arguments.map { self.expr($0) }.joined(separator: ", ") + ")"
         }
         guard let target = node.target else {
             return call
@@ -186,7 +203,7 @@ extension SourceFormatter {
      written the same way, so that no parentheses are needed:
      `current application's NSString's …`.
      */
-    func owner(_ expression: any Expr) -> String {
+    func owner(_ expression: any Expr) -> SourceText {
         if let node = expression as? Specifier, node.kind == .property, let container = node.container, !(container is It) {
             return self.owner(container) + "'s " + self.propertyTerm(node.object)
         }
@@ -208,22 +225,22 @@ extension SourceFormatter {
      A value that is an operation is put in parentheses, so that it
      cannot be read as part of the next label.
      */
-    func labeledCall(_ node: LabeledCall) -> String {
+    func labeledCall(_ node: LabeledCall) -> SourceText {
         self.parts(self.labeledCallParts(node), barred: self.barring.labeledCallParts(node))
     }
 
     /** The parts of a labeled call, in order: the name, then each group of parameters with its word. */
-    func labeledCallParts(_ node: LabeledCall) -> [String] {
-        var call = [self.name(node.name)]
+    func labeledCallParts(_ node: LabeledCall) -> [SourceText] {
+        var call = [self.name(node.name, .function)]
         if node.direct != nil {
             call.append("of " + self.expr(node.direct, .term))
         }
-        var enabled: [String] = []
-        var disabled: [String] = []
-        var given: [String] = []
+        var enabled: [SourceText] = []
+        var disabled: [SourceText] = []
+        var given: [SourceText] = []
         for argument in node.arguments {
             if case let .code(code) = argument.label, let word = handlerPrepositions[code] {
-                call.append(word + " " + self.expr(argument.value, .term))
+                call.append(SourceText(word, .parameter) + " " + self.expr(argument.value, .term))
                 continue
             }
             let label = self.givenLabel(argument.label)

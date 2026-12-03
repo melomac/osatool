@@ -746,3 +746,32 @@ private func renaming(_ name: String, identifier: String = "") throws -> Scripti
     #expect(registry.using([]).command(shell)?.name == "do shell script")
     #expect(registry.using([.name("Finder")]).command(dialog)?.name == "display dialog")
 }
+
+/**
+ The dictionaries tell a class from a property: a class of an
+ application has a plural name, and the words of the language are in
+ two lists. A code that is both is a class.
+ */
+@Test func `the registry tells a class from a property`() throws {
+    let registry = try Registry.default()
+    for code: Code4 in ["ctxt", "msng", "null", "vers", "mnth", "pcls", "cobj", "jan "] {
+        #expect(registry.isClass(code) == true, "\(code)")
+    }
+    // The class of a property has no word in the language: `properties of x` is every `prop` of x.
+    #expect(registry.languageTerm("prop") == nil && registry.isClass("prop") == true)
+    for code: Code4 in ["pnam", "leng", "pi  ", "tab ", "rslt", "ascr", "ID  ", "prun"] {
+        #expect(registry.isClass(code) == false, "\(code)")
+    }
+    #expect(registry.isClass("zzzz") == nil)
+
+    // A class of an application is known inside its block. A word of it that is no class is not told.
+    let finder = registry.scoped(to: "Finder")
+    #expect(finder.term("cfol") == "folder" && finder.isClass("cfol") == true)
+    #expect(finder.term("sdsk") == "startup disk" && finder.isClass("sdsk") == nil)
+    #expect(finder.isClass("pnam") == false && finder.isClass("vers") == true)
+
+    // Every property of the list is a word of the language table.
+    let language = try #require(registry.language)
+    #expect(languageProperties.allSatisfy { language.terms[$0] != nil })
+    #expect(languageProperties.count == 64)
+}

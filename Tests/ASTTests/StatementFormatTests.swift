@@ -68,7 +68,7 @@ import Testing
     let got = try contractFormatter().stmt(node, 0)
     // The parts are printed in the order they have, which is the one of the source.
     let want = "on error messageText number numberValue from fromValue to toValue partial result partialValue"
-    try #require(got.contains(want), "try does not contain \(want):\n\(got)")
+    try #require(got.text.contains(want), "try does not contain \(want):\n\(got)")
     // A number in place of a variable: only that error is handled.
     let filter = Try(parameters: [ErrorParameter(.number, NumberLiteral(integer: -128))])
     #expect(try contractFormatter().stmt(filter, 0) == "try\non error number -128\nend try")
@@ -137,7 +137,7 @@ import Testing
 
     // A step of 1 is what the compiler stores when the source has none.
     func loop(_ step: any Expr?) -> String {
-        f.stmt(Repeat(kind: .range, variable: "i", from: number(1), to: number(3), by: step), 0)
+        f.stmt(Repeat(kind: .range, variable: "i", from: number(1), to: number(3), by: step), 0).text
     }
     #expect(loop(number(1)) == "repeat with i from 1 to 3\nend repeat")
     #expect(loop(number(2)) == "repeat with i from 1 to 3 by 2\nend repeat")
@@ -244,7 +244,7 @@ import Testing
     func oneLine(_ then: [any Stmt], else other: [any Stmt] = []) -> String {
         let node = If(condition: a, then: then, else: other)
         node.isOnOneLine = true
-        return f.stmt(node, 1)
+        return f.stmt(node, 1).text
     }
     #expect(oneLine([ExitRepeat()]) == "    if a then exit repeat")
     #expect(oneLine([Repeat(kind: .forever, body: [ExitRepeat()])]) == "    if a then repeat\n        exit repeat\n    end repeat")

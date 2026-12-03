@@ -35,7 +35,7 @@ import Testing
         "    return missing value\n",
         "end run\n",
     ] {
-        #expect(source.contains(want), "source missing \(want):\n\(source)")
+        #expect(source.text.contains(want), "source missing \(want):\n\(source)")
     }
 }
 
@@ -289,12 +289,12 @@ private func showProperty(_ name: String, _ code: String) -> SetStmt {
     // the words of the scripting additions are known only with `use scripting additions`:
     // the compiler refuses `home directory` in the first of these two scripts.
     let other = Script(uses: [Use(name: "Foundation", framework: true)], handlers: [Handler(name: "run", body: lines, isRunHandler: true, isImplicit: true)])
-    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to «class home» of x\n"))
+    #expect(try contractFormatter().script(other).text.contains("set a to «class brow»\nset b to «class home» of x\n"))
     other.uses.append(Use(scriptingAdditions: true))
-    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to home directory of x\n"))
+    #expect(try contractFormatter().script(other).text.contains("set a to «class brow»\nset b to home directory of x\n"))
     // With no `use` line at all they are known.
     other.uses = []
-    #expect(try contractFormatter().script(other).contains("set a to «class brow»\nset b to home directory of x\n"))
+    #expect(try contractFormatter().script(other).text.contains("set a to «class brow»\nset b to home directory of x\n"))
     #expect(([] as [Use]).loadScriptingAdditions && !([Use(name: "2.4", version: true)] as [Use]).loadScriptingAdditions)
 }
 
