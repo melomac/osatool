@@ -36,6 +36,9 @@ package struct Decompile: StreamCommand {
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
 
+    @Option(help: ArgumentHelp("Print the source in colours: only in a terminal (auto), always or never.", valueName: "when"))
+    var color = ColorChoice.auto
+
     @ArgumentParser.Argument(help: "The compiled script (.scpt, .scptd or .app), or - for standard input.", completion: .file())
     var file: String
 
@@ -63,8 +66,14 @@ package struct Decompile: StreamCommand {
      terminal, each such character is printed as a mark (see
      `String.readSource`). Both are told, with the numbers of the
      characters: an escape is not a no-break space.
+
+     In colours, the text is for a reader and not for a compiler: see
+     `colored`.
      */
     func shown(_ result: DecompileResult, _ streams: Streams) -> String {
+        if self.color.isOn(streams) {
+            return self.colored(result, streams)
+        }
         guard result.language == .javaScript else {
             return result.source
         }
@@ -81,25 +90,74 @@ package struct Decompile: StreamCommand {
                 marked.append(contentsOf: scalar.mark.unicodeScalars)
             }
         })
-        // The lowest numbers first: the control characters are there.
+        guard let told = self.told(found) else {
+            return result.source
+        }
+        if inTerminal {
+            streams.writeError("\(told.note): each one is printed as a mark, like \(told.mark) (written to a file, the text is as it is stored)\n")
+            return String(marked)
+        }
+        streams.writeError("\(told.note): the text is written as it is stored\n")
+        return result.source
+    }
+
+    /**
+     Returns the source text in colours: each token of the result is
+     drawn by `TerminalColors`.
+
+     A hidden character is drawn as its mark, in reverse video, in the
+     source of an AppleScript too: a no-break space in a text is seen.
+     The text that is printed is then not the source: a mark does not
+     compile to the character. This is told, with the option that
+     prints the source itself.
+
+     No character of the file is written between two control
+     sequences: an escape of a JavaScript source is a mark here, in a
+     terminal and in a file.
+     */
+    func colored(_ result: DecompileResult, _ streams: Streams) -> String {
+        var out = ""
+        var found: Set<Unicode.Scalar> = []
+        result.readTokens { token, text in
+            if token.kind == .hidden, let scalar = text.unicodeScalars.first {
+                found.insert(scalar)
+                TerminalColors.write(Substring(scalar.mark), .hidden, to: &out)
+            } else {
+                TerminalColors.write(text, token.kind, to: &out)
+            }
+        }
+        if let told = self.told(found) {
+            let other = if result.language == .appleScript {
+                "--color never prints the characters themselves"
+            } else if streams.outputIsTerminal {
+                "written to a file, the text is as it is stored"
+            } else {
+                "--color never writes the text as it is stored"
+            }
+            streams.writeError("\(told.note): each one is printed as a mark, like \(told.mark) (\(other))\n")
+        }
+        return out
+    }
+
+    /**
+     The start of the note that tells which hidden characters a source
+     text has, and the mark of the first one. `nil` when there is none.
+
+     The lowest numbers come first: the control characters are there.
+     */
+    func told(_ found: Set<Unicode.Scalar>) -> (note: String, mark: String)? {
         let sorted = found.sorted { $0.value < $1.value }
         guard let first = sorted.first else {
-            return result.source
+            return nil
         }
         var numbers = sorted.prefix(Self.namedCharacters).map(\.number).joined(separator: ", ")
         if sorted.count > Self.namedCharacters {
             numbers += " and \(sorted.count - Self.namedCharacters) more"
         }
-        let told = "note: the source text has characters that a terminal does not show as they are (\(numbers))"
-        if inTerminal {
-            streams.writeError("\(told): each one is printed as a mark, like \(first.mark) (written to a file, the text is as it is stored)\n")
-            return String(marked)
-        }
-        streams.writeError("\(told): the text is written as it is stored\n")
-        return result.source
+        return ("note: the source text has characters that a terminal does not show as they are (\(numbers))", first.mark)
     }
 
-    /** How many different characters the note of `shown` names. The others are counted. */
+    /** How many different characters the note of `told` names. The others are counted. */
     static let namedCharacters = 5
 
     package func run(_ streams: Streams) -> Int32 {

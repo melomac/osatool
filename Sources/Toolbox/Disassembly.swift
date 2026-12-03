@@ -1,3 +1,4 @@
+import AST
 import Bytecode
 import ControlFlow
 import Extensions
@@ -179,34 +180,7 @@ public extension Disassembly {
      ```
      */
     func text() -> String {
-        var out = "FAS \(version)\n"
-        for function in self.functions {
-            out += "\nfunction[\(function.offset)] \(function.name) arguments=\(function.arguments)"
-            if !function.owner.isEmpty {
-                out += " owner=\(function.owner)"
-            }
-            if !function.path.isEmpty {
-                out += " path=\(function.path)"
-            }
-            out += "\n"
-            if let first = function.findings.first {
-                let what = switch first.kind {
-                case .order: "a run may not follow the order of the listing"
-                case .values: "an instruction may not take the values that seem to be its own"
-                }
-                out += "  ; not the code of a compiler: \(what)\n"
-                for finding in function.findings {
-                    out += "  ; \(finding.offset.hex(width: 5)): \(finding.message)\n"
-                }
-            }
-            function.instructions.forEach { out += $0.line }
-            if !function.hiddenInstructions.isEmpty {
-                out += "  ; reached inside the instructions above:\n"
-                function.hiddenInstructions.forEach { out += $0.line }
-            }
-        }
-        // No character of the file, or of a terminology that was learned, reaches a terminal as it is.
-        return out.markedLines()
+        self.listing().text
     }
 
     /**
@@ -276,22 +250,128 @@ public extension Disassembly {
     }
 }
 
-extension DisassemblyInstruction {
-    /** The line of the instruction in the text listing. */
-    var line: String {
-        var out = "  \(self.offset.hex(width: 5))  \(self.rawHex.padded(to: 12)) \(self.mnemonic.padded(to: 24))"
-        for (index, operand) in self.operands.enumerated() {
-            if index > 0 {
-                out += ", "
+extension Disassembly {
+    /**
+     The text listing, with the kind of each part of it. The code that
+     writes a line knows what each part is: no text is read again to
+     find it.
+
+     The kinds are those of a source text, so that one table of colours
+     draws the source and the listing:
+
+     ```
+     comment     the offset and the bytes of an instruction
+     keyword     the mnemonic
+     number      the value of an operand
+     string      an annotation in quotes: a text, a name
+     function    the name of a function
+     note        what the tool tells of the code: a finding, `never reached`
+     mark        «U+001B», written in place of a character
+     hidden      a character that draws nothing, in a text of the file
+     plain       all the rest
+     ```
+     */
+    func listing() -> SourceText {
+        var out = SourceText("FAS \(version)\n", .plain)
+        /** A line that the tool wrote about the code: a comment of the listing. */
+        func note(_ text: String) {
+            out.append("  ", .plain)
+            out.append(text, .note)
+            out.append("\n", .plain)
+        }
+        for function in self.functions {
+            out.append("\nfunction[\(function.offset)] ", .plain)
+            out.append(function.name, .function)
+            out.append(" arguments=\(function.arguments)", .plain)
+            if !function.owner.isEmpty {
+                out.append(" owner=\(function.owner)", .plain)
             }
-            out += "\(operand.kind)=\(operand.text)"
+            if !function.path.isEmpty {
+                out.append(" path=\(function.path)", .plain)
+            }
+            out.append("\n", .plain)
+            if let first = function.findings.first {
+                let what = switch first.kind {
+                case .order: "a run may not follow the order of the listing"
+                case .values: "an instruction may not take the values that seem to be its own"
+                }
+                note("; not the code of a compiler: \(what)")
+                for finding in function.findings {
+                    note("; \(finding.offset.hex(width: 5)): \(finding.message)")
+                }
+            }
+            function.instructions.forEach { $0.write(to: &out) }
+            if !function.hiddenInstructions.isEmpty {
+                note("; reached inside the instructions above:")
+                function.hiddenInstructions.forEach { $0.write(to: &out) }
+            }
         }
-        let notes = self.annotations + (self.unreachable ? ["never reached"] : [])
-        if !notes.isEmpty {
-            out += "  ; "
-            out += notes.joined(separator: ", ")
+        // No character of the file, or of a terminology that was learned, reaches a terminal as it is.
+        return out.marked()
+    }
+
+    /**
+     Reads the text listing part by part, from its start to its end,
+     and gives the text of each part with its kind. The range of a
+     token counts bytes of UTF-8 in `text()`.
+
+     It is for a program of this package that draws the listing: the
+     command line prints it in colours.
+     */
+    package func readTokens(_ body: (SourceToken, Substring) -> Void) {
+        let listing = self.listing()
+        let utf8 = listing.text.utf8
+        var index = utf8.startIndex
+        var start = 0
+        for piece in listing.pieces {
+            let length = Int(piece.length)
+            let end = utf8.index(index, offsetBy: length)
+            body(SourceToken(kind: piece.kind.tokenKind, range: start ..< start + length), listing.text[index ..< end])
+            index = end
+            start += length
         }
-        return out + "\n"
+    }
+}
+
+private extension SourceText {
+    /** Adds a text of one kind, then spaces until the two are `width` characters long. */
+    mutating func append(_ text: String, _ kind: PieceKind, paddedTo width: Int) {
+        self.append(text, kind)
+        let count = text.unicodeScalars.count
+        if count < width {
+            self.append(String(repeating: " ", count: width - count), .plain)
+        }
+    }
+}
+
+extension DisassemblyInstruction {
+    /** Writes the line of the instruction in the text listing. */
+    func write(to out: inout SourceText) {
+        out.append("  ", .plain)
+        out.append(self.offset.hex(width: 5), .comment)
+        out.append("  ", .plain)
+        out.append(self.rawHex, .comment, paddedTo: 12)
+        out.append(" ", .plain)
+        out.append(self.mnemonic, .keyword, paddedTo: 24)
+        for (index, operand) in self.operands.enumerated() {
+            out.append("\(index > 0 ? ", " : "")\(operand.kind)=", .plain)
+            out.append(operand.text, .number)
+        }
+        if !self.annotations.isEmpty || self.unreachable {
+            out.append("  ; ", .plain)
+            for (index, annotation) in self.annotations.enumerated() {
+                if index > 0 {
+                    out.append(", ", .plain)
+                }
+                // A text of the file and a name are written in quotes.
+                out.append(annotation, annotation.hasPrefix("\"") ? .string : .plain)
+            }
+            if self.unreachable {
+                out.append(self.annotations.isEmpty ? "" : ", ", .plain)
+                out.append("never reached", .note)
+            }
+        }
+        out.append("\n", .plain)
     }
 
     /** The instruction in the JSON listing. */

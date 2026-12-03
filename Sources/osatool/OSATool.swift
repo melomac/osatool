@@ -5,8 +5,8 @@ import Foundation
  The entry point of the tool.
 
  ```
- osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] <file>
- osatool disassemble [--strict] [--json] <file>
+ osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] [--color <when>] <file>
+ osatool disassemble [--strict] [--json] [--color <when>] <file>
  osatool learn       [--output <file>] <path> ...
  ```
 

@@ -2775,7 +2775,8 @@ The source of a JXA script is the text that the file holds. When this
 text goes to a file or to another program, the tool writes it as it is
 stored. In a terminal, the tool prints a placeholder in place of such a
 character. In both cases, a note on standard error says so, and it
-names the characters.
+names the characters. In colours, the tool always prints the
+placeholder ([10.3](#103-how-decompile-works)).
 
 #### Characters that draw nothing
 
@@ -2815,6 +2816,11 @@ lists do not have the same rule:
 * **In the source of a JXA script**, the tool treats them as the
   characters of the first list: unchanged in a file, a placeholder in a
   terminal, and the same note.
+* **In colours**, the tool draws each one as a placeholder in reverse
+  video, in both languages ([10.3](#103-how-decompile-works)). The text
+  is then for a reader, not for a compiler, and a note says so. The
+  narrow no-break space that the tool writes in a date is not drawn
+  that way: the tool wrote it.
 
 A joiner and a variation selector are part of normal text: an emoji, a
 Persian word, a Hindi word. They are hidden only where they join
@@ -4292,6 +4298,40 @@ omitted. So the listing of compiled code has no `findings`, no
 | `functions[].hidden_instructions` | the same form as `instructions`                                                     |
 | `diagnostics`                     | `severity`, `stage`, `offset`, `function`, `opcode`, `message`                      |
 
+**Colours:** In a terminal, the text listing is in colours. The option
+`--color` and its rules are those of `decompile`
+([10.3](#103-how-decompile-works)). The code that writes a line knows
+what each part of it is, so nothing reads the listing again. Each part
+has a kind of a source text, and one table of colours draws the source
+and the listing:
+
+```
+ part of the listing              kind        colour
+ the offset and the bytes         comment     faint
+ the mnemonic                     keyword     bold
+ the value of an operand          number      cyan
+ an annotation in quotes          string      green
+ the name of a function           function    bold blue
+ a finding, `never reached`       note        yellow
+ a placeholder: «U+001B»          mark        reverse video
+ all the rest                     plain       no colour
+```
+
+* **An annotation in quotes** is a text of the file or a name. Every
+  other annotation has no colour: a description of a literal, the words
+  of a code.
+* **A character that draws nothing** is drawn as its placeholder, in
+  reverse video, as in the source
+  ([5.7](#57-characters-that-hide-text)). An annotation in quotes has
+  an escape for each character that is not printable, but such a
+  character is printable: without colours, a braille blank (U+2800) is
+  written as it is. No note says so: the listing is not text for a
+  compiler.
+* **The JSON form** never has colours: it is for a program.
+* **The parts** are read by the command line alone
+  (`Disassembly.readTokens`). They are not part of what the library
+  gives to another program.
+
 A finding belongs to one function. It says where the code of that
 function is not the code of a compiler. Each finding is also a
 diagnostic. The diagnostics also hold the problems of the file itself: a
@@ -4575,6 +4615,55 @@ a JXA script can be any text.
 * Each hidden character is a token of its own, of both lists of
   [5.7](#57-characters-that-hide-text): the tool did not write this
   text, so it has no mark.
+
+**Colours:** `decompile` prints the source in colours when its output
+is a terminal. The option `--color` changes this:
+
+| `--color` | In a terminal  | In a file, or for another program |
+|-----------|----------------|-----------------------------------|
+| `auto`    | colours        | the text alone                    |
+| `always`  | colours        | colours                           |
+| `never`   | the text alone | the text alone                    |
+
+`auto` is the default. With `auto`, two variables of the environment
+stop the colours in a terminal: `NO_COLOR` with a value that is not
+empty, and `TERM` with the value `dumb`. `always` is for a pager:
+`osatool decompile --color always a.scpt | less -R`.
+
+Each token is written between two control sequences. The first one
+sets a colour or a weight, and the second one sets the terminal back.
+The colours are the colours of the terminal itself, so they follow its
+theme, light or dark:
+
+```
+ keyword     bold                 type        bright magenta
+ comment     faint                property    magenta
+ note        yellow               function    bold blue
+ string      green                raw         red
+ number      cyan                 mark        reverse video
+ constant    cyan                 hidden      reverse video
+ command     blue
+ parameter   bright blue          plain, operator, variable: no colour
+```
+
+* **A token of several lines** is closed at the end of each line, and
+  opened again on the next line. A pager starts each line without a
+  colour.
+* **A hidden character** is drawn as its placeholder, in reverse video,
+  in both languages. So no character of the file is written between two
+  control sequences: the only escapes of the output are those of the
+  tool.
+* **The text in colours:** It is not the source. It has control
+  sequences, and a placeholder does not compile to its character. When
+  the tool drew a placeholder, a note says so:
+
+```
+note: the source text has characters that a terminal does not show as they are (U+00A0): each one is printed as a mark, like «U+00A0» (--color never prints the characters themselves)
+```
+
+Without colours, nothing changes: the source of an AppleScript is the
+same in a terminal and in a file, and the source of a JXA script
+follows the rule of [5.7](#57-characters-that-hide-text).
 
 **Strict mode:** Without strict mode, the tool continues after a
 problem, and reports it. In strict mode, the first problem of a function

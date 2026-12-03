@@ -18,10 +18,35 @@ package struct Disassemble: StreamCommand {
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
 
+    @Option(help: ArgumentHelp("Print the listing in colours: only in a terminal (auto), always or never.", valueName: "when"))
+    var color = ColorChoice.auto
+
     @ArgumentParser.Argument(help: "The compiled script (.scpt, .scptd or .app), or - for standard input.", completion: .file())
     var file: String
 
     package init() {}
+
+    /**
+     Returns the text listing in colours: each part of it is drawn by
+     `TerminalColors`, with the colours of the source.
+
+     An annotation in quotes has an escape for each character of the
+     file that is not printable, but a character that draws nothing is
+     printable: a braille blank (U+2800) is written as it is. Here it
+     is drawn as its mark, in reverse video, as in the source. The
+     listing is not text for a compiler, so no note tells it.
+     */
+    func colored(_ listing: Disassembly) -> String {
+        var out = ""
+        listing.readTokens { token, text in
+            if token.kind == .hidden, let scalar = text.unicodeScalars.first {
+                TerminalColors.write(Substring(scalar.mark), .hidden, to: &out)
+            } else {
+                TerminalColors.write(text, token.kind, to: &out)
+            }
+        }
+        return out
+    }
 
     package func run(_ streams: Streams) -> Int32 {
         do {
@@ -35,7 +60,12 @@ package struct Disassemble: StreamCommand {
             if self.strict, !result.diagnostics.isEmpty {
                 return Status.failure
             }
-            streams.writeOutput(self.json ? result.json() : result.text())
+            if self.json {
+                // JSON is for a program: it has no colours.
+                streams.writeOutput(result.json())
+            } else {
+                streams.writeOutput(self.color.isOn(streams) ? self.colored(result) : result.text())
+            }
             return Status.success
         } catch {
             streams.writeError(error.message.marked() + "\n")

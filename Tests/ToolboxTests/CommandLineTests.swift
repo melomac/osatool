@@ -12,12 +12,14 @@ import TestSupport
  line, run the subcommand, and turn a thrown error into a message and an
  exit status.
  */
-func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, terminal: Bool = false) -> (code: Int32, output: String, error: String) {
+func runTool(
+    _ args: [String], input: [UInt8] = [], learned: URL? = nil, terminal: Bool = false, environment: [String: String] = [:],
+) -> (code: Int32, output: String, error: String) {
     var written = ""
     var complaints = ""
     let streams = Streams(
         readInput: { input }, writeOutput: { written += $0 }, writeError: { complaints += $0 }, learnedTerminology: learned,
-        outputIsTerminal: terminal,
+        outputIsTerminal: terminal, environment: environment,
     )
     do {
         var command = try OSATool.parseAsRoot(args)
@@ -453,6 +455,9 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, termina
  sequence in it can erase a line of what a terminal shows: in a
  terminal such a character is printed as a mark. Written to a file,
  the text is as it is stored. Both are told.
+
+ These runs are without colours: see `the source of a JXA script in
+ colours` for the other ones.
  */
 @Test func `the source of a JXA script is marked in a terminal`() throws {
     var script = try TestData.bytes("jxa/hello.scpt")
@@ -461,7 +466,7 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, termina
     // `"hello"` becomes `"`, ESC, `ello"`.
     script[place + 1] = 0x1b
 
-    let shown = runTool(["decompile", "-"], input: script, terminal: true)
+    let shown = runTool(["decompile", "--color", "never", "-"], input: script, terminal: true)
     #expect(shown.code == 0)
     #expect(shown.output.contains("return \"\u{ab}U+001B\u{bb}ello\";") && !shown.output.contains("\u{1b}"))
     #expect(shown.error == "note: the source text has characters that a terminal does not show as they are (U+001B): each one is printed as a mark, like «U+001B» (written to a file, the text is as it is stored)\n")
@@ -471,7 +476,7 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, termina
     #expect(kept.error == "note: the source text has characters that a terminal does not show as they are (U+001B): the text is written as it is stored\n")
 
     // A source without such a character is the same in both, and nothing is told.
-    let plain = try runTool(["decompile", "-"], input: TestData.bytes("jxa/hello.scpt"), terminal: true)
+    let plain = try runTool(["decompile", "--color", "never", "-"], input: TestData.bytes("jxa/hello.scpt"), terminal: true)
     #expect(try plain.output == TestData.text("jxa/hello.js") && plain.error.isEmpty)
 }
 
@@ -485,7 +490,7 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, termina
     let source = "var \u{3164} = \"cu\u{200d}rl\";\u{a0}// 👨\u{200d}👩\n"
     let script = TestData.withTrailer(Array(source.utf8))
 
-    let shown = runTool(["decompile", "-"], input: script, terminal: true)
+    let shown = runTool(["decompile", "--color", "never", "-"], input: script, terminal: true)
     #expect(shown.code == 0)
     #expect(shown.output == "var «U+3164» = \"cu«U+200D»rl\";«U+00A0»// 👨\u{200d}👩\n")
     #expect(shown.error == "note: the source text has characters that a terminal does not show as they are (U+00A0, U+200D, U+3164): each one is printed as a mark, like «U+00A0» (written to a file, the text is as it is stored)\n")
@@ -500,16 +505,247 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, termina
 }
 
 /**
- The source of an AppleScript is the same in a terminal and in a file.
- The tool writes a narrow no-break space (U+202F) itself in a date,
- as Apple's tools do: it is not a mark, and nothing is told about it.
+ Without colours, the source of an AppleScript is the same in a
+ terminal and in a file. The tool writes a narrow no-break space
+ (U+202F) itself in a date, as Apple's tools do, and a text of the
+ file can have a no-break space: the source must compile to the same
+ text. Nothing is a mark, and nothing is told.
  */
 @Test func `the source of an AppleScript is not marked in a terminal`() throws {
     for name in TestData.compiledFixtures {
         let script = try TestData.bytes("compiled/\(name).scpt")
-        let shown = runTool(["decompile", "-"], input: script, terminal: true)
+        let shown = runTool(["decompile", "--color", "never", "-"], input: script, terminal: true)
         let kept = runTool(["decompile", "-"], input: script)
         #expect(shown.output == kept.output && shown.error == kept.error, "\(name)")
         #expect(!shown.error.contains("does not show as they are"), "\(name)")
     }
+}
+
+/** A text without the control sequences that give it colours. */
+func withoutColors(_ text: String) -> String {
+    text.replacing(#/\u{1b}\[[0-9;]*m/#, with: "")
+}
+
+/**
+ The source is in colours in a terminal, and where the user asks for
+ them. In a file and for another program it is the text alone: what
+ reads it is not a terminal.
+ */
+@Test func `the source is in colours in a terminal`() throws {
+    let script = try TestData.bytes("demo.scpt")
+    let plain = runTool(["decompile", "-"], input: script)
+    #expect(!plain.output.contains("\u{1b}"))
+
+    func isColored(_ args: [String], terminal: Bool, _ environment: [String: String] = [:]) -> Bool {
+        let result = runTool(["decompile"] + args + ["-"], input: script, terminal: terminal, environment: environment)
+        #expect(result.code == 0 && result.error == plain.error, "\(args)")
+        // The colours change nothing else of the text.
+        #expect(withoutColors(result.output) == plain.output, "\(args)")
+        return result.output != plain.output
+    }
+    #expect(isColored([], terminal: true))
+    #expect(!isColored([], terminal: false))
+    #expect(isColored(["--color", "auto"], terminal: true))
+    #expect(!isColored(["--color", "auto"], terminal: false))
+    #expect(isColored(["--color", "always"], terminal: false))
+    #expect(isColored(["--color=always"], terminal: true))
+    #expect(!isColored(["--color", "never"], terminal: true))
+
+    // Two variables of the environment stop the colours that nobody asked for.
+    #expect(!isColored([], terminal: true, ["NO_COLOR": "1"]))
+    #expect(isColored([], terminal: true, ["NO_COLOR": ""]))
+    #expect(!isColored([], terminal: true, ["TERM": "dumb"]))
+    #expect(isColored([], terminal: true, ["TERM": "xterm-256color"]))
+    #expect(isColored(["--color", "always"], terminal: true, ["NO_COLOR": "1", "TERM": "dumb"]))
+
+    let wrong = runTool(["decompile", "--color", "sometimes", "-"], input: script)
+    #expect(wrong.code == 64 && wrong.output.isEmpty)
+}
+
+/**
+ Each token is between a sequence that sets its colour and one that
+ sets the terminal back. A word that is no token of a kind with a
+ colour is written alone.
+ */
+@Test func `each kind of token has its colour`() throws {
+    let colored = try runTool(["decompile", "--color", "always", "-"], input: TestData.bytes("demo.scpt")).output
+    let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
+    for want in [
+        "\(esc)1mproperty\(reset) current_prefix : \(esc)32m\"LOG: \"\(reset)\n",
+        "\(esc)1mto\(reset) \(esc)35mname\(reset) \(esc)1mof\(reset) \(esc)1mevery\(reset) \(esc)95mprocess\(reset)\n",
+        "\(esc)1mon\(reset) \(esc)34mrun\(reset)\n",
+        "    \(esc)1mset\(reset) cmdResult \(esc)1mto\(reset) \(esc)34mdo shell script\(reset) cmd\n",
+        "\(esc)95mPOSIX file\(reset) \(esc)32m\"/path/to/Logger.scpt\"\(reset) \(esc)1mof\(reset) \(esc)1mme\(reset)\n",
+        "other_script\(esc)1m's\(reset) \(esc)1;34mlogMessage\(reset)(\(esc)32m\"Hello\"\(reset))\n",
+        "    \(esc)1mmy\(reset) \(esc)1;34mlogMessage\(reset)(current_prefix)\n",
+        "        \(esc)36m1\(reset) + \(esc)36m2\(reset)\n",
+    ] {
+        #expect(colored.contains(want), "\(want.debugDescription)")
+    }
+}
+
+/**
+ A pager that shows colours (`less -R`) starts each line without one:
+ a token of several lines is closed at the end of each line, and
+ opened again on the next one. So every line can be read alone.
+ */
+@Test func `no colour goes on after the end of a line`() throws {
+    let source = "/* one\n\n   two */\nvar a = `x\r\ny`;\n"
+    let colored = runTool(["decompile", "--color", "always", "-"], input: TestData.withTrailer(Array(source.utf8)))
+    let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
+    #expect(colored.output == "\(esc)2m/* one\(reset)\n\n\(esc)2m   two */\(reset)\n\(esc)1mvar\(reset) a = \(esc)32m`x\r\(reset)\n\(esc)32my`\(reset);\n")
+    #expect(colored.error.isEmpty)
+
+    for name in TestData.compiledFixtures {
+        let output = try runTool(["decompile", "--color", "always", "-"], input: TestData.bytes("compiled/\(name).scpt")).output
+        for line in output.split(separator: "\n") {
+            let sequences = line.matches(of: #/\u{1b}\[[0-9;]*m/#).map { String($0.output) }
+            #expect(sequences.count.isMultiple(of: 2), "\(name): \(line.debugDescription)")
+            for (index, sequence) in sequences.enumerated() {
+                #expect((sequence == reset) == !index.isMultiple(of: 2), "\(name): \(line.debugDescription)")
+            }
+        }
+    }
+}
+
+/**
+ In colours, a hidden character is drawn as its mark, in reverse
+ video, in the source of an AppleScript too. The text that is printed
+ is then not the source, and this is told with the option that prints
+ the source itself.
+ */
+@Test func `a hidden character of an AppleScript is a mark in colours`() throws {
+    let script = try TestData.bytes("compiled/hidden_characters.scpt")
+    let source = try TestData.text("compiled/hidden_characters.expected.applescript")
+    #expect(source.contains("\"prix\u{a0}: 10\u{202f}€\"") && source.contains("\"👨\u{200d}👩 cu\u{200d}rl\""))
+
+    let plain = runTool(["decompile", "-"], input: script, terminal: true, environment: ["NO_COLOR": "1"])
+    #expect(plain.output == source && plain.error.isEmpty)
+
+    let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
+    let note = "note: the source text has characters that a terminal does not show as they are (U+00A0, U+200D, U+202F): each one is printed as a mark, like «U+00A0» (--color never prints the characters themselves)\n"
+    for terminal in [true, false] {
+        let colored = runTool(["decompile", "--color", terminal ? "auto" : "always", "-"], input: script, terminal: terminal)
+        #expect(colored.error == note)
+        #expect(colored.output.contains("\(esc)32m\"prix\(reset)\(esc)7m«U+00A0»\(reset)\(esc)32m: 10\(reset)\(esc)7m«U+202F»\(reset)\(esc)32m€\"\(reset)\n"))
+        // A joiner inside an emoji is part of the emoji.
+        #expect(colored.output.contains("\(esc)32m\"👨\u{200d}👩 cu\(reset)\(esc)7m«U+200D»\(reset)\(esc)32mrl\"\(reset)\n"))
+        #expect(withoutColors(colored.output) == HiddenCharacter.marked(source))
+    }
+
+    // The space that the tool writes in a date is not one: nothing is told.
+    let date = try runTool(["decompile", "--color", "always", "-"], input: TestData.bytes("compiled/date_record_labels.scpt"))
+    #expect(date.output.contains("\u{202f}") && !date.output.contains("«U+202F»") && date.error.isEmpty)
+}
+
+/**
+ In colours, the source of a JXA script has a mark for each hidden
+ character, in a terminal and in a file: no character of the file is
+ written between two control sequences, so the only escapes of the
+ output are those of the tool.
+ */
+@Test func `the source of a JXA script in colours`() {
+    let source = "var cu\u{200d}rl = \"a\u{a0}b\"; // x\u{1b}[2K\u{2028}run(1)\n"
+    let script = TestData.withTrailer(Array(source.utf8))
+    let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
+    let want = "\(esc)1mvar\(reset) cu\(esc)7m«U+200D»\(reset)rl = \(esc)32m\"a\(reset)\(esc)7m«U+00A0»\(reset)\(esc)32mb\"\(reset); "
+        + "\(esc)2m// x\(reset)\(esc)7m«U+001B»\(reset)\(esc)2m[2K\(reset)\(esc)7m«U+2028»\(reset)\(esc)1;34mrun\(reset)(\(esc)36m1\(reset))\n"
+    let told = "note: the source text has characters that a terminal does not show as they are (U+001B, U+00A0, U+200D, U+2028): each one is printed as a mark, like «U+001B»"
+
+    let shown = runTool(["decompile", "-"], input: script, terminal: true)
+    #expect(shown.output == want)
+    #expect(shown.error == "\(told) (written to a file, the text is as it is stored)\n")
+
+    let asked = runTool(["decompile", "--color", "always", "-"], input: script)
+    #expect(asked.output == want)
+    #expect(asked.error == "\(told) (--color never writes the text as it is stored)\n")
+
+    #expect(withoutColors(want) == HiddenCharacter.marked(source))
+    #expect(runTool(["decompile", "-"], input: script).output == source)
+}
+
+/**
+ The listing is in colours where the source is: in a terminal, and
+ where the user asks for them. The colours change nothing else of the
+ text, and JSON, which is for a program, never has them.
+ */
+@Test func `the listing is in colours in a terminal`() throws {
+    let script = try TestData.bytes("demo.scpt")
+    let plain = runTool(["disassemble", "-"], input: script)
+    #expect(plain.code == 0 && !plain.output.contains("\u{1b}"))
+
+    func isColored(_ args: [String], terminal: Bool, _ environment: [String: String] = [:]) -> Bool {
+        let result = runTool(["disassemble"] + args + ["-"], input: script, terminal: terminal, environment: environment)
+        #expect(result.code == 0 && result.error == plain.error, "\(args)")
+        #expect(withoutColors(result.output) == plain.output, "\(args)")
+        return result.output != plain.output
+    }
+    #expect(isColored([], terminal: true))
+    #expect(!isColored([], terminal: false))
+    #expect(isColored(["--color", "always"], terminal: false))
+    #expect(!isColored(["--color", "never"], terminal: true))
+    #expect(!isColored([], terminal: true, ["NO_COLOR": "1"]))
+    #expect(!isColored([], terminal: true, ["TERM": "dumb"]))
+
+    let json = runTool(["disassemble", "--json", "-"], input: script)
+    for terminal in [true, false] {
+        let asked = runTool(["disassemble", "--json", "--color", "always", "-"], input: script, terminal: terminal)
+        #expect(asked.output == json.output && !asked.output.contains("\u{1b}"))
+    }
+
+    let wrong = runTool(["disassemble", "--color", "sometimes", "-"], input: script)
+    #expect(wrong.code == 64 && wrong.output.isEmpty)
+}
+
+/**
+ Each part of a line of the listing is between a sequence that sets its
+ colour and one that sets the terminal back, and no colour goes on
+ after the end of a line.
+ */
+@Test func `each part of the listing has its colour`() throws {
+    let colored = try runTool(["disassemble", "--color", "always", "-"], input: TestData.bytes("compiled/global_references.scpt")).output
+    let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
+    for want in [
+        "function[3] \(esc)1;34m\"globalProbe\"\(reset) arguments=[]\n",
+        "  \(esc)2m00000\(reset)  \(esc)2me0\(reset)           \(esc)1mPushLiteral\(reset)             literal-index=\(esc)36m0\(reset)  ; \(esc)32m\"changed\"\(reset)\n",
+        "  \(esc)2m00006\(reset)  \(esc)2m0c0002\(reset)       \(esc)1mMessageSend\(reset)             literal-index=\(esc)36m2\(reset)  ; event(\"syso\",\"dlog\",\"askr\",0x00000000,\"TEXT\",0x00000000) display dialog\n",
+        "  \(esc)2m0000c\(reset)  \(esc)2m0f\(reset)           \(esc)1mReturn\(reset)                  \n",
+    ] {
+        #expect(colored.contains(want), "\(want.debugDescription)")
+    }
+
+    // What the tool tells of code that no compiler wrote has the colour of a note.
+    let changed = try runTool(["disassemble", "--color", "always", "-"], input: changedScript(at: 6, jumpIntoTestIf))
+    #expect(changed.output.contains("  \(esc)33m; not the code of a compiler: a run may not follow the order of the listing\(reset)\n"))
+    #expect(changed.output.contains("  \(esc)33m; reached inside the instructions above:\(reset)\n"))
+    #expect(changed.output.contains("\(esc)33mnever reached\(reset)\n"))
+
+    for name in TestData.compiledFixtures {
+        let output = try runTool(["disassemble", "--color", "always", "-"], input: TestData.bytes("compiled/\(name).scpt")).output
+        for line in output.split(separator: "\n") {
+            let sequences = line.matches(of: #/\u{1b}\[[0-9;]*m/#).map { String($0.output) }
+            #expect(sequences.count.isMultiple(of: 2), "\(name): \(line.debugDescription)")
+            for (index, sequence) in sequences.enumerated() {
+                #expect((sequence == reset) == !index.isMultiple(of: 2), "\(name): \(line.debugDescription)")
+            }
+        }
+    }
+}
+
+/**
+ An annotation in quotes can hold a character that draws nothing: the
+ listing writes it as it is. In colours it is drawn as its mark, in
+ reverse video, as in the source.
+ */
+@Test func `a hidden character of the listing is a mark in colours`() throws {
+    let listing = Disassembly(version: "1.10", functions: [
+        DisassemblyFunction(offset: 2, name: "\"run\"", arguments: "nil", instructions: [
+            DisassemblyInstruction(offset: 0, opcode: 0xe0, mnemonic: "PushLiteral", rawHex: "e0", annotations: ["\"a\u{2800}b\""]),
+        ]),
+    ])
+    #expect(listing.text().contains("  ; \"a\u{2800}b\"\n"))
+    let colored = try Disassemble.parse(["-"]).colored(listing)
+    let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
+    #expect(colored.contains("  ; \(esc)32m\"a\(reset)\(esc)7m«U+2800»\(reset)\(esc)32mb\"\(reset)\n"))
+    #expect(!colored.contains("\u{2800}"))
 }

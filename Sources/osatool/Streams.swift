@@ -20,16 +20,19 @@ package struct Streams {
     package var learnedTerminology: URL?
     /** True when what `writeOutput` writes is shown in a terminal, not kept in a file or read by a program. */
     package var outputIsTerminal: Bool
+    /** The variables of the environment. `NO_COLOR` and `TERM` are read: see `ColorChoice`. */
+    package var environment: [String: String]
 
     package init(
         readInput: @escaping () -> [UInt8], writeOutput: @escaping (String) -> Void, writeError: @escaping (String) -> Void,
-        learnedTerminology: URL? = nil, outputIsTerminal: Bool = false,
+        learnedTerminology: URL? = nil, outputIsTerminal: Bool = false, environment: [String: String] = [:],
     ) {
         self.readInput = readInput
         self.writeOutput = writeOutput
         self.writeError = writeError
         self.learnedTerminology = learnedTerminology
         self.outputIsTerminal = outputIsTerminal
+        self.environment = environment
     }
 
     /**
@@ -44,6 +47,7 @@ package struct Streams {
             learnedTerminology: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
                 .appendingPathComponent("osatool").appendingPathComponent("terminology.json"),
             outputIsTerminal: isatty(STDOUT_FILENO) != 0,
+            environment: ProcessInfo.processInfo.environment,
         )
     }
 }

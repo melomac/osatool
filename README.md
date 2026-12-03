@@ -155,7 +155,8 @@ osatool learn /Applications                    # the words of your applications
 ```
 
 The source or the listing goes to standard output. The diagnostics go to
-standard error.
+standard error. In a terminal, the source and the listing are in
+colours. In a file, or for another program, they are the text alone.
 
 * `osatool help decompile` lists the options of a command.
 * `osatool --version` prints the version of the tool.
