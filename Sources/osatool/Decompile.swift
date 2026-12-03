@@ -57,26 +57,50 @@ package struct Decompile: StreamCommand {
      character in it that changes how a terminal shows the text around
      it (see `format`). The source of a JavaScript for Automation (JXA)
      script is the text that the file holds: an escape sequence in it
-     can erase a line of what a terminal shows. Written to a file or to
-     another program, that text is kept as it is stored. In a terminal,
-     such a character is printed as a mark. Both are told.
+     can erase a line of what a terminal shows, and a character that
+     draws nothing can make two words look like one. Written to a file
+     or to another program, that text is kept as it is stored. In a
+     terminal, each such character is printed as a mark (see
+     `String.readSource`). Both are told, with the numbers of the
+     characters: an escape is not a no-break space.
      */
     func shown(_ result: DecompileResult, _ streams: Streams) -> String {
         guard result.language == .javaScript else {
             return result.source
         }
-        let marked = result.source.markedSource()
-        if marked == result.source {
-            return marked
+        let inTerminal = streams.outputIsTerminal
+        var marked = String.UnicodeScalarView()
+        var found: Set<Unicode.Scalar> = []
+        result.source.readSource(shown: { run in
+            if inTerminal {
+                marked.append(contentsOf: run.unicodeScalars)
+            }
+        }, hidden: { scalar in
+            found.insert(scalar)
+            if inTerminal {
+                marked.append(contentsOf: scalar.mark.unicodeScalars)
+            }
+        })
+        // The lowest numbers first: the control characters are there.
+        let sorted = found.sorted { $0.value < $1.value }
+        guard let first = sorted.first else {
+            return result.source
         }
-        let found = "note: the source text has characters that a terminal does not show as they are"
-        if streams.outputIsTerminal {
-            streams.writeError("\(found): each one is printed as a mark, like «U+001B» (written to a file, the text is as it is stored)\n")
-            return marked
+        var numbers = sorted.prefix(Self.namedCharacters).map(\.number).joined(separator: ", ")
+        if sorted.count > Self.namedCharacters {
+            numbers += " and \(sorted.count - Self.namedCharacters) more"
         }
-        streams.writeError("\(found): the text is written as it is stored\n")
+        let told = "note: the source text has characters that a terminal does not show as they are (\(numbers))"
+        if inTerminal {
+            streams.writeError("\(told): each one is printed as a mark, like \(first.mark) (written to a file, the text is as it is stored)\n")
+            return String(marked)
+        }
+        streams.writeError("\(told): the text is written as it is stored\n")
         return result.source
     }
+
+    /** How many different characters the note of `shown` names. The others are counted. */
+    static let namedCharacters = 5
 
     package func run(_ streams: Streams) -> Int32 {
         do {

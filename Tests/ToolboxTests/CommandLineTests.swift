@@ -464,13 +464,52 @@ func runTool(_ args: [String], input: [UInt8] = [], learned: URL? = nil, termina
     let shown = runTool(["decompile", "-"], input: script, terminal: true)
     #expect(shown.code == 0)
     #expect(shown.output.contains("return \"\u{ab}U+001B\u{bb}ello\";") && !shown.output.contains("\u{1b}"))
-    #expect(shown.error.hasPrefix("note: the source text has characters that a terminal does not show as they are: each one is printed as a mark"))
+    #expect(shown.error == "note: the source text has characters that a terminal does not show as they are (U+001B): each one is printed as a mark, like «U+001B» (written to a file, the text is as it is stored)\n")
 
     let kept = runTool(["decompile", "-"], input: script)
     #expect(kept.output.contains("return \"\u{1b}ello\";"))
-    #expect(kept.error == "note: the source text has characters that a terminal does not show as they are: the text is written as it is stored\n")
+    #expect(kept.error == "note: the source text has characters that a terminal does not show as they are (U+001B): the text is written as it is stored\n")
 
     // A source without such a character is the same in both, and nothing is told.
     let plain = try runTool(["decompile", "-"], input: TestData.bytes("jxa/hello.scpt"), terminal: true)
     #expect(try plain.output == TestData.text("jxa/hello.js") && plain.error.isEmpty)
+}
+
+/**
+ A character that draws nothing is a mark in a terminal too: a space
+ that is not U+0020, a joiner between two ASCII letters, a name made
+ of letters that draw nothing. A joiner inside an emoji is part of the
+ emoji. The note names the characters, the lowest numbers first.
+ */
+@Test func `a character that draws nothing in a JXA script is marked in a terminal`() {
+    let source = "var \u{3164} = \"cu\u{200d}rl\";\u{a0}// 👨\u{200d}👩\n"
+    let script = TestData.withTrailer(Array(source.utf8))
+
+    let shown = runTool(["decompile", "-"], input: script, terminal: true)
+    #expect(shown.code == 0)
+    #expect(shown.output == "var «U+3164» = \"cu«U+200D»rl\";«U+00A0»// 👨\u{200d}👩\n")
+    #expect(shown.error == "note: the source text has characters that a terminal does not show as they are (U+00A0, U+200D, U+3164): each one is printed as a mark, like «U+00A0» (written to a file, the text is as it is stored)\n")
+
+    let kept = runTool(["decompile", "-"], input: script)
+    #expect(kept.output == source)
+    #expect(kept.error == "note: the source text has characters that a terminal does not show as they are (U+00A0, U+200D, U+3164): the text is written as it is stored\n")
+
+    // The note names five characters, and counts the others.
+    let many = TestData.withTrailer(Array("\u{1b}\u{7}\u{a0}\u{ad}\u{3000}\u{3164}\u{e0041}\u{7}\n".utf8))
+    #expect(runTool(["decompile", "-"], input: many).error == "note: the source text has characters that a terminal does not show as they are (U+0007, U+001B, U+00A0, U+00AD, U+3000 and 2 more): the text is written as it is stored\n")
+}
+
+/**
+ The source of an AppleScript is the same in a terminal and in a file.
+ The tool writes a narrow no-break space (U+202F) itself in a date,
+ as Apple's tools do: it is not a mark, and nothing is told about it.
+ */
+@Test func `the source of an AppleScript is not marked in a terminal`() throws {
+    for name in TestData.compiledFixtures {
+        let script = try TestData.bytes("compiled/\(name).scpt")
+        let shown = runTool(["decompile", "-"], input: script, terminal: true)
+        let kept = runTool(["decompile", "-"], input: script)
+        #expect(shown.output == kept.output && shown.error == kept.error, "\(name)")
+        #expect(!shown.error.contains("does not show as they are"), "\(name)")
+    }
 }

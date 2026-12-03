@@ -30,7 +30,8 @@ package extension Unicode.Scalar {
      A script can hold them in a text or in a name. Printed as they
      are, they could make the source read as another one. The marks
      that join letters (U+200C, U+200D) are not in the list: some
-     languages, and many emoji, are written with them.
+     languages, and many emoji, are written with them. They are in
+     the list of `drawsNothing`.
      */
     var hidesText: Bool {
         switch self.value {
@@ -41,9 +42,64 @@ package extension Unicode.Scalar {
         }
     }
 
-    /** The mark printed in place of a character that `hidesText`: `«U+001B»`. */
+    /**
+     True for a character that draws nothing, or that draws as a space
+     and is not U+0020. It changes nothing of the text around it, but
+     a reader does not see it, or takes it for another character:
+
+     ```
+     U+00A0, U+2000 – U+200A, U+202F, U+3000   a space that is not U+0020
+     U+00AD, U+061C, U+200E, U+200F            format characters: they draw nothing
+     U+115F, U+1160, U+3164, U+FFA0            letters that draw nothing: a name
+                                               can be made of them
+     U+E0000 – U+E007F                         tags: a copy of ASCII that draws nothing
+     U+2800                                    the braille pattern that has no dot
+     U+E000 – U+F8FF, U+F0000 and above        private use: the font says what is drawn
+     U+0378, U+FFFF                            not assigned: this system has no
+                                               character for the number
+     U+200C, U+200D                            joiners: see `readSource`
+     U+FE00 – U+FE0F, U+E0100 – U+E01EF        selectors: see `readSource`
+     ```
+
+     The rows are examples. The rule is the category that Unicode gives
+     to the character (format, space, private use, not assigned), and
+     its property `Default_Ignorable_Code_Point`.
+
+     A text of the file can have such a character with good reason: a
+     no-break space in a French text, a wide space in a Japanese one.
+     So the printer writes it as it is, and the source still compiles
+     to the same text. A program that shows the source to a reader
+     draws a mark in its place.
+     */
+    var drawsNothing: Bool {
+        // Most of a source text is printable ASCII.
+        if self.value >= 0x20, self.value < 0x7f {
+            return false
+        }
+        if self.value == 0x2800 {
+            return true
+        }
+        switch self.properties.generalCategory {
+        case .control, .format, .spaceSeparator, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned:
+            return true
+        default:
+            return self.properties.isDefaultIgnorableCodePoint
+        }
+    }
+
+    /** The number of the character: `U+` and its value, in four hexadecimal digits or more: `U+001B`. */
+    var number: String {
+        "U+" + Int(self.value).hex(width: 4).uppercased()
+    }
+
+    /** The mark printed in place of a character that is not shown as it is: `«U+001B»`. */
     var mark: String {
-        "«U+" + Int(self.value).hex(width: 4).uppercased() + "»"
+        "«" + self.number + "»"
+    }
+
+    /** True for a character that a joiner can join to another one: it is not ASCII, and it is shown as it is. */
+    var canBeJoined: Bool {
+        self.value >= 0x80 && !self.hidesText && !self.drawsNothing
     }
 
     /**
@@ -69,6 +125,53 @@ package extension Unicode.Scalar {
     }
 }
 
+/**
+ Tells, for each character of a source text, whether it is hidden: see
+ `String.readSource` for the rule. What it says of a joiner and of a
+ selector depends on the character before, so it must be given every
+ character of the text, in the order of the text.
+
+ ```swift
+ var reader = SourceReader()
+ reader.hides("a", before: "\u{200d}")           // false
+ reader.hides("\u{200d}", before: "b")           // true: it joins nothing
+ ```
+ */
+package struct SourceReader {
+    /** True when the character before is one that a joiner can join: it is not ASCII, and it is shown as it is. */
+    private var joins = false
+    /** True when the character before is a selector that is shown as it is. */
+    private var isSelector = false
+
+    package init() {}
+
+    /** Notes that a printable ASCII character was read. It is never hidden, and it is no part of a joined text. */
+    package mutating func passASCII() {
+        self.joins = false
+        self.isSelector = false
+    }
+
+    /** True when `scalar` is hidden, where `following` is the character after it (`nil` at the end of the text). */
+    package mutating func hides(_ scalar: Unicode.Scalar, before following: Unicode.Scalar?) -> Bool {
+        let isHidden: Bool = if scalar == "\n" || scalar == "\t" {
+            false
+        } else if scalar == "\r" {
+            following != "\n"
+        } else if scalar.value >= 0x20, scalar.value < 0x7f {
+            false
+        } else if scalar.properties.isJoinControl {
+            !(self.joins && following?.canBeJoined == true)
+        } else if scalar.properties.isVariationSelector {
+            !self.joins || self.isSelector
+        } else {
+            scalar.hidesText || scalar.drawsNothing
+        }
+        self.joins = !isHidden && scalar.value >= 0x80
+        self.isSelector = !isHidden && scalar.properties.isVariationSelector
+        return isHidden
+    }
+}
+
 package extension String {
     /**
      The text on one line, with a mark in place of each character that
@@ -91,39 +194,82 @@ package extension String {
     }
 
     /**
-     The same for the source text of a program, which the tool did not
-     make: its line feeds stay, and so do its tabs and a carriage
-     return that comes before a line feed. Those change nothing of
-     what a terminal shows of the lines around them.
+     Reads a source text from its start to its end. It gives each run
+     of characters that are shown as they are, and each character
+     between two runs that is not: one that `hidesText`, or one that
+     `drawsNothing`.
+
+     Three characters of the first kind are part of the lines of a
+     source text, and are shown as they are: a line feed, a tab, and a
+     carriage return in front of a line feed (the end of a line of a
+     file made on Windows). They change nothing of what a terminal
+     shows of the lines around them.
+
+     Two characters of the second kind are shown as they are where a
+     text is written with them, and only there:
+
+     ```
+     a joiner     U+200C, U+200D    between two characters that are not
+                                    ASCII and are shown as they are
+
+     a selector   U+FE0F, …         after such a character, when that one
+                                    is not a selector
+     ```
+
+     ```
+     👨 U+200D 👩      one emoji               shown as it is
+     ❤ U+FE0F          a red heart             shown as it is
+     cu U+200D rl      reads as `curl`         a mark
+     a U+FE0F          nothing to select       a mark
+     ❤ U+FE0F U+FE01   one selector too many   a mark for the second one
+     ```
+
+     A keycap emoji is a digit, a selector and U+20E3: its selector
+     comes after an ASCII character, and is a mark. The flag of a
+     region that is not a country is written with tags, which are
+     marks.
+     */
+    func readSource(shown: (Substring) -> Void, hidden: (Unicode.Scalar) -> Void) {
+        let scalars = self.unicodeScalars
+        var runStart = scalars.startIndex
+        var index = scalars.startIndex
+        var reader = SourceReader()
+        while index != scalars.endIndex {
+            let scalar = scalars[index]
+            let next = scalars.index(after: index)
+            // Most of a source text is printable ASCII.
+            if scalar.value >= 0x20, scalar.value < 0x7f {
+                reader.passASCII()
+                index = next
+                continue
+            }
+            if reader.hides(scalar, before: next == scalars.endIndex ? nil : scalars[next]) {
+                if runStart != index {
+                    shown(Substring(scalars[runStart ..< index]))
+                }
+                hidden(scalar)
+                runStart = next
+            }
+            index = next
+        }
+        if runStart != scalars.endIndex {
+            shown(Substring(scalars[runStart...]))
+        }
+    }
+
+    /**
+     The source text of a program, which the tool did not make, with a
+     mark in place of each character that is not shown as it is: see
+     `readSource`. Its line feeds stay, and so do its tabs and a
+     carriage return that comes before a line feed.
      */
     func markedSource() -> String {
         var out = String.UnicodeScalarView()
         var changed = false
-        var previous: Unicode.Scalar?
-        // A carriage return is kept or not when the character after it is known.
-        func end(_ next: Unicode.Scalar?) {
-            if previous == "\r" {
-                if next == "\n" {
-                    out.append("\r")
-                } else {
-                    out.append(contentsOf: ("\r" as Unicode.Scalar).mark.unicodeScalars)
-                    changed = true
-                }
-            }
-        }
-        for scalar in self.unicodeScalars {
-            end(scalar)
-            if scalar == "\r" {
-                // Written by `end`.
-            } else if scalar.hidesText, scalar != "\n", scalar != "\t" {
-                out.append(contentsOf: scalar.mark.unicodeScalars)
-                changed = true
-            } else {
-                out.append(scalar)
-            }
-            previous = scalar
-        }
-        end(nil)
+        self.readSource(shown: { out.append(contentsOf: $0.unicodeScalars) }, hidden: { scalar in
+            out.append(contentsOf: scalar.mark.unicodeScalars)
+            changed = true
+        })
         return changed ? String(out) : self
     }
 

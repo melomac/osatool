@@ -4,7 +4,7 @@ import OSAToolbox
 import Testing
 import TestSupport
 
-let compiledFixtureCount = 85
+let compiledFixtureCount = 86
 
 @Test func `demo decompiles`() throws {
     let result = try decompile(TestData.bytes("demo.scpt"))

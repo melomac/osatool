@@ -180,3 +180,100 @@ import Testing
     #expect("a\u{1b}[2Kb\rc\r".markedSource() == "a\u{ab}U+001B\u{bb}[2Kb\u{ab}U+000D\u{bb}c\u{ab}U+000D\u{bb}")
     #expect("\u{202e}x".markedSource() == "\u{ab}U+202E\u{bb}x")
 }
+
+/**
+ A character that draws nothing, or that draws as a space and is not
+ U+0020, changes nothing of the text around it. The printer writes it
+ as it is, and what shows a source text to a reader marks it.
+ */
+@Test func `a character that draws nothing`() {
+    let hidden: [Unicode.Scalar] = [
+        "\u{a0}", "\u{2003}", "\u{202f}", "\u{3000}", // spaces
+        "\u{ad}", "\u{61c}", "\u{200e}", "\u{200f}", // format characters
+        "\u{115f}", "\u{1160}", "\u{3164}", "\u{ffa0}", "\u{34f}", // letters and a mark that draw nothing
+        "\u{e0001}", "\u{e0041}", "\u{e007f}", // tags
+        "\u{2800}", "\u{f8ff}", "\u{f0000}", "\u{ffff}", // no dot, private use, not a character
+        "\u{200c}", "\u{200d}", "\u{fe0f}", "\u{e0100}", // joiners and selectors
+    ]
+    for scalar in hidden {
+        #expect(scalar.drawsNothing, "\(scalar.number)")
+    }
+    let shown: [Unicode.Scalar] = [" ", "a", "~", "é", "\u{301}", "漢", "ف", "👨", "\u{1f3fd}", "\u{20e3}", "«"]
+    for scalar in shown {
+        #expect(!scalar.drawsNothing && !scalar.hidesText, "\(scalar.number)")
+    }
+    // The two lists are one rule for a reader, and two for the printer.
+    #expect(("\u{1b}" as Unicode.Scalar).hidesText && ("\u{202e}" as Unicode.Scalar).hidesText)
+    #expect(!("\u{a0}" as Unicode.Scalar).hidesText && !("\u{200d}" as Unicode.Scalar).hidesText)
+    #expect(("\u{1f600}" as Unicode.Scalar).number == "U+1F600" && ("\u{a0}" as Unicode.Scalar).mark == "\u{ab}U+00A0\u{bb}")
+}
+
+/** A source text is read as runs of text, with each character that is not shown as it is between two runs. */
+@Test func `a source text is read in runs`() {
+    func read(_ text: String) -> [String] {
+        var pieces: [String] = []
+        text.readSource(shown: { pieces.append(String($0)) }, hidden: { pieces.append($0.number) })
+        return pieces
+    }
+    #expect(read("") == [])
+    #expect(read("a\tb\r\nc\n") == ["a\tb\r\nc\n"])
+    #expect(read("a\u{a0}b") == ["a", "U+00A0", "b"])
+    #expect(read("\u{1b}[2K\u{3000}") == ["U+001B", "[2K", "U+3000"])
+    #expect(read("a\rb") == ["a", "U+000D", "b"])
+    // A name made of letters that draw nothing.
+    #expect(read("var \u{3164}\u{3164} = 1") == ["var ", "U+3164", "U+3164", " = 1"])
+    // A copy of `curl` in tags.
+    #expect("x\u{e0063}\u{e0075}\u{e0072}\u{e006c}".markedSource() == "x«U+E0063»«U+E0075»«U+E0072»«U+E006C»")
+}
+
+/**
+ A joiner and a selector are shown as they are where a text is written
+ with them: an emoji, a word of a language that needs them. Next to an
+ ASCII character, at an end of the text, or after another one, they
+ hide something.
+ */
+@Test func `a joiner and a selector are marks where they join nothing`() {
+    let written = [
+        "👨\u{200d}👩\u{200d}👧", // a family
+        "❤\u{fe0f}\u{200d}🔥", // a heart on fire: a selector, then a joiner
+        "🏳\u{fe0f}\u{200d}🌈",
+        "👍\u{1f3fd}",
+        "می\u{200c}خواهم", // Persian
+        "क\u{94d}\u{200d}ष", // Devanagari
+        "葛\u{e0100}", // a form of an ideograph
+        "\"⚠\u{fe0f} Café\"",
+    ]
+    for text in written {
+        #expect(text.markedSource() == text, "\(text)")
+    }
+    #expect("cu\u{200d}rl".markedSource() == "cu«U+200D»rl")
+    #expect("\u{200d}é".markedSource() == "«U+200D»é")
+    #expect("é\u{200d}".markedSource() == "é«U+200D»")
+    #expect("é\u{200d}\"".markedSource() == "é«U+200D»\"")
+    #expect("é\u{200d}\u{200d}é".markedSource() == "é«U+200D»«U+200D»é")
+    #expect("é\u{200c}\u{a0}é".markedSource() == "é«U+200C»«U+00A0»é")
+    #expect("a\u{fe0f}".markedSource() == "a«U+FE0F»")
+    #expect("\u{fe0f}".markedSource() == "«U+FE0F»")
+    // Data can be hidden as a run of selectors after one character: all but the first are marks.
+    #expect("😀\u{fe00}\u{fe01}\u{e0101}".markedSource() == "😀\u{fe00}«U+FE01»«U+E0101»")
+    #expect("\u{a0}\u{fe0f}".markedSource() == "«U+00A0»«U+FE0F»")
+    // A keycap is written with a selector after a digit.
+    #expect("1\u{fe0f}\u{20e3}".markedSource() == "1«U+FE0F»\u{20e3}")
+}
+
+/** The system gives no name to a control character: the table has the alias that Unicode gives. */
+@Test func `a control character has a name`() {
+    #expect(("\u{0}" as Unicode.Scalar).unicodeName == "NULL")
+    #expect(("\u{7}" as Unicode.Scalar).unicodeName == "ALERT")
+    #expect(("\u{1b}" as Unicode.Scalar).unicodeName == "ESCAPE")
+    #expect(("\u{1f}" as Unicode.Scalar).unicodeName == "INFORMATION SEPARATOR ONE")
+    #expect(("\u{7f}" as Unicode.Scalar).unicodeName == "DELETE")
+    #expect(("\u{85}" as Unicode.Scalar).unicodeName == "NEXT LINE")
+    #expect(("\u{9b}" as Unicode.Scalar).unicodeName == "CONTROL SEQUENCE INTRODUCER")
+    #expect(("\u{9f}" as Unicode.Scalar).unicodeName == "APPLICATION PROGRAM COMMAND")
+    #expect(("\u{a0}" as Unicode.Scalar).unicodeName == "NO-BREAK SPACE")
+    #expect(("\u{202e}" as Unicode.Scalar).unicodeName == "RIGHT-TO-LEFT OVERRIDE")
+    #expect(("\u{f8ff}" as Unicode.Scalar).unicodeName == nil)
+    // Every control character has one.
+    #expect((0 ... 0x9f).compactMap(Unicode.Scalar.init).allSatisfy { $0.unicodeName?.isEmpty == false })
+}

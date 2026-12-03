@@ -2774,7 +2774,85 @@ The tool prints none of these characters unchanged:
 The source of a JXA script is the text that the file holds. When this
 text goes to a file or to another program, the tool writes it as it is
 stored. In a terminal, the tool prints a placeholder in place of such a
-character. In both cases, a note on standard error says so.
+character. In both cases, a note on standard error says so, and it
+names the characters.
+
+#### Characters that draw nothing
+
+A second list has the characters that change nothing of the text around
+them. A reader does not see such a character, or reads it as another
+character:
+
+```
+ U+00A0, U+2000 – U+200A, U+202F, U+3000   a space that is not U+0020
+ U+00AD, U+061C, U+200E, U+200F            format characters: they draw nothing
+ U+115F, U+1160, U+3164, U+FFA0            letters that draw nothing: a name can
+                                           be made of these letters
+ U+E0000 – U+E007F                         tags: a copy of ASCII that draws nothing
+ U+2800                                    the braille pattern that has no dot
+ U+E000 – U+F8FF, U+F0000 and above        private use: the font decides what is drawn
+ U+0378, U+FFFF                            not assigned: the system has no
+                                           character for this number
+ U+200C, U+200D                            joiners
+ U+FE00 – U+FE0F, U+E0100 – U+E01EF        variation selectors
+```
+
+The rows are examples. The rule uses the general category that Unicode
+gives to the character (format, space, private use, not assigned), and
+the property `Default_Ignorable_Code_Point`. Which numbers are not
+assigned depends on the version of macOS.
+
+A text can hold such a character for a good reason: a no-break space in
+a French text, a wide space in a Japanese text. The tool itself prints
+a narrow no-break space (U+202F) in a date
+([7.3](#73-what-is-known-to-differ-from-apples-tools)). So the two
+lists do not have the same rule:
+
+* **In the source of an AppleScript**, the tool writes the characters
+  of the second list unchanged, in a terminal and in a file. The source
+  still compiles to the same script: the fixture `hidden_characters`
+  checks this.
+* **In the source of a JXA script**, the tool treats them as the
+  characters of the first list: unchanged in a file, a placeholder in a
+  terminal, and the same note.
+
+A joiner and a variation selector are part of normal text: an emoji, a
+Persian word, a Hindi word. They are hidden only where they join
+nothing or select nothing:
+
+* **A joiner** is shown unchanged between two characters that are not
+  ASCII and that are shown unchanged.
+* **A variation selector** is shown unchanged after such a character,
+  when that character is not a selector.
+
+```
+ 👨 U+200D 👩      one emoji               unchanged
+ ❤ U+FE0F          a red heart             unchanged
+ cu U+200D rl      it reads as `curl`      a placeholder
+ a U+FE0F          nothing to select       a placeholder
+ ❤ U+FE0F U+FE01   one selector too many   a placeholder for the second selector
+```
+
+A program can hide data as a long run of selectors after one visible
+character. Every selector after the first one is then a placeholder.
+
+Two forms of emoji get a placeholder with this rule:
+
+* **A keycap:** it is a digit, a selector and U+20E3. Its selector
+  comes after an ASCII character.
+* **The flag of England, Scotland or Wales:** it is written with tags.
+
+The note names five characters at most, the lowest numbers first. So
+the control characters come first, and an escape is not read as a
+no-break space:
+
+```
+note: the source text has characters that a terminal does not show as they are (U+001B, U+00A0): the text is written as it is stored
+```
+
+The library gives the two lists to other programs, as `HiddenCharacter`
+([The library](#the-library)). A program that shows a source can then
+mark the same characters as the tool.
 
 ### 5.8 A stored source that is not the source
 
@@ -4100,6 +4178,7 @@ result:
 | `Diagnostic`               | a problem the tool recovered from                                            |
 | `Limits`                   | upper bounds for a damaged or hostile file                                   |
 | `ScriptingTerminology`     | the dictionaries: built in, saved, or learned                                |
+| `HiddenCharacter`          | a character of a source text that a reader does not see as it is: `read(_:shown:hidden:)`, `count(in:)`, `marked(_:)` |
 | `StrictDecompilationError` | thrown in strict mode when the source was made with diagnostics: it has both |
 
 The result gives the source in two forms:
@@ -4596,7 +4675,7 @@ OSATOOL_APPLE_TOOLS=1 swift test
 ```
 
 * **Unit tests:** Every target has unit tests.
-* **Fixtures:** The 85 compiled scripts in `Tests/testdata/compiled`
+* **Fixtures:** The 86 compiled scripts in `Tests/testdata/compiled`
   must decompile to their `.expected.applescript` file.
   `Scripts/update-expected.sh` writes these files again when a change is
   wanted.
