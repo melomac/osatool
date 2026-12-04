@@ -1397,6 +1397,10 @@ The values are listed from the lowest one to the top of the stack. For
 in `window before window 2`. For `whose`, the lowest value is the
 object that is filtered: `every item of x`.
 
+For `property`, one form of compiled code has no container: the word of
+a command as a target
+([4.11](#411-the-word-of-a-command-as-a-target)).
+
 The key form is a constant of eight characters: the enumeration `kfrm`,
 then `ID  ` for `id`, `name` for `named`, or `indx` for `index`. So
 `window id 7 of x` has the constant `kfrmID  `. A property with a name
@@ -2037,6 +2041,26 @@ record pattern, `{name:a}`, the part is a property:
 `PushLiteral 'pnam'`, `MakeObjectAlias`. `copy x to {a, b}` has the
 same code, with `Clone` before each `PopVariable`.
 
+A name of a pattern can be a reference, like `name of y`. The compiler
+then writes the reference above the part, and the part has no
+`GetData`. `SetData` stores the part, in the place of `PopVariable`.
+For `copy`, `CopyData` copies it, and there is no `Clone`:
+
+```
+ set {name of y, a} to x
+   PushVariable x, GetData
+   Dup, item 1                                             item 1 of the value
+     PushVariable y, PushLiteral 'pnam', MakeObjectAlias   name of y
+     SetData, Pop                                          `copy`: CopyData, Pop
+   Dup, item 2, GetData
+     PopVariable a, Pop                                    `copy`: Clone, PopVariable a, Pop
+```
+
+`CopyData` leaves a result, as it does for a statement
+([3.4](#34-instruction-set)). Here `Pop` removes it, and the value that
+`Dup` kept stays for the next part. No other compiled code that was
+seen has `Pop` after `CopyData`.
+
 **Several parts of one object:** In `{length, class} of x`, the
 compiler computes `x` once, and each item uses a copy of it:
 
@@ -2186,6 +2210,111 @@ form. The tool prints the form of the source.
   constants, they are `'boov' 'true'` and `'boov' 'fals'`: the
   terminology of the language lists them as enumerators with these
   codes.
+
+### 4.11 The word of a command as a target
+
+The word of a command can name the target of `copy` and of `set`. The
+compiler then writes a property specifier, and the property is the
+event of the command ([1.6](#16-identifiers)). This was found with the
+compiler: each line below was compiled, and the listings were compared.
+
+```
+ copy x to name               PushVariable x, PushIt, PushLiteral 'pnam', MakeObjectAlias, CopyData
+ copy x to duplicate          PushVariable x, PushLiteral «duplicate», MakeObjectAlias, CopyData
+ copy x to duplicate of y     PushVariable x, PushVariable y, PushLiteral «duplicate», MakeObjectAlias, CopyData
+ copy x to duplicate of it    PushVariable x, PushIt, PushLiteral «duplicate», MakeObjectAlias, CopyData
+ set (duplicate) to x         PushVariable x, PushLiteral «duplicate», MakeObjectAlias, SetData
+```
+
+For a word that names a property, like `name`, the compiler adds the
+container `it` ([2.4](#24-names-four-ways-to-reach-a-value)). For the
+word of a command, it adds no container. It pushes a container only
+when the source names one. So `duplicate` and `duplicate of it` do not
+compile to the same code.
+
+With the word alone, the code has one value for `MakeObjectAlias`: the
+event. The system counts two values for a property specifier, the
+container and the property (`_UASScriptSize`). So this code is one
+value short, and it is still the code of a compiler. What a run does
+with it is not known: this was not read in the framework, and the tool
+never runs a script.
+
+The compiler does this for every command:
+
+| The word                                         | Example                      |
+|--------------------------------------------------|------------------------------|
+| a command of the language                        | `copy x to count`            |
+| a command of two words                           | `copy x to display dialog`   |
+| a command of an application, in its `tell` block | `copy x to reveal`           |
+| a command that is given by its code              | `copy x to «event abcdefgh»` |
+
+**In a pattern:** A part of a pattern can be such a word. The part of
+the value is then under the event, and the copy that `Dup` kept is
+under this part ([4.8](#48-forms-that-use-dup-gcswap-and-pop)):
+
+```
+ set {duplicate, y} to x
+   PushVariable x, GetData              the value
+   Dup, item 1                          item 1 of the value
+     PushLiteral «duplicate»            the target, with no container
+     MakeObjectAlias, SetData, Pop
+   Dup, item 2, GetData
+     PopVariable y, Pop
+```
+
+A record pattern has the same code, with a property in the place of
+`item 1`: `set {a:duplicate, b:y} to x`. `copy x to {duplicate, y}` has
+`CopyData` in the place of `SetData`.
+
+**Where the compiler accepts the word:** The word names a target only
+in these two statements. `set` needs parentheses around the target, and
+`copy` needs none. A part of a pattern needs none.
+
+| Source                                                   | The compiler                                    |
+|----------------------------------------------------------|-------------------------------------------------|
+| `copy x to duplicate`, `copy x to duplicate of y`        | compiles it                                     |
+| `set (duplicate) to x`, `set (duplicate of y) to x`      | compiles it                                     |
+| `set {duplicate, y} to x`, `set {a:duplicate} to x`      | compiles it                                     |
+| `copy x to {duplicate, y}`                               | compiles it                                     |
+| `set duplicate to x`, `set duplicate of y to x`          | "A end of line can’t go after this identifier." |
+| `copy x to my duplicate`                                 | "A command name can’t go after this “my”."      |
+| `copy x to y's duplicate`, `copy x to name of duplicate` | "Expected expression but found command name."   |
+
+`copy x to (duplicate)` and `set {(duplicate), y} to x` compile to the
+same code as the forms with no parentheses. In an expression, the word
+is a call to the command: `a reference to duplicate` compiles to
+`PushIt`, `Push0`, `MessageSend «duplicate»`.
+
+**What the tool prints:** The tool prints the source that compiles back
+to the same code:
+
+* The target is the word of the command. When no dictionary has the
+  event where the statement is, the target is the raw form:
+  `copy x to «event abcdefgh»`.
+* The container is printed where the code has one, also when it is
+  `it`: `copy x to duplicate of it`.
+* In `set`, the target has parentheses: `set (duplicate) to x`. A part
+  of a pattern has none.
+* For the tokens of the source, the word is a command.
+
+**How the tool finds the form:** The event is the top value in front of
+`MakeObjectAlias`, and `CopyData` or `SetData` follows. These two
+instructions take the target and the value that is assigned. So the
+tool reads what is under the event:
+
+| Under the event                             | What the tool reads                    |
+|---------------------------------------------|----------------------------------------|
+| one value, and the statement starts with it | the word alone: the value is assigned  |
+| one value, above a copy that `Dup` kept     | the word alone, as a part of a pattern |
+| two values                                  | the upper value is the container       |
+
+`decompile` and the two checks of the stack
+([5.2](#52-code-that-does-not-run-with-the-values-that-are-read))
+follow this rule. So `MakeObjectAlias` takes one value for the word
+alone, and the code has no finding. In every other place, the
+instruction takes two values for a property. An event that is not such
+a target has no word in a source: the tool prints
+`«unsupported event-identifier»`.
 
 ## 5. What a file changed by hand can do
 
@@ -2353,6 +2482,10 @@ Other cases of the same kind:
 The tool follows the stack of every function, with the effect that each
 instruction has in the system. It reports each place where the code
 breaks the rule.
+
+The tool counts one form as the compiler writes it: the word of a
+command as a target
+([4.11](#411-the-word-of-a-command-as-a-target)).
 
 **`decompile`** prints the handler with this first line:
 

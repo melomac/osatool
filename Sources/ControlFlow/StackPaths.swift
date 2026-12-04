@@ -10,6 +10,10 @@ enum PathSlot: Equatable {
     case value
     /** A whole number written in the code: a count is one. */
     case number(Int)
+    /** A value that `Dup` copied, under its copy: see `Slot.copied`. */
+    case copied
+    /** A literal that is an event identifier: the word of a command (see `StackScan.commandIsAlone`). */
+    case command
     /** What `PushUndefined` pushes: the place of a value that is missing. */
     case undefined
     /** The value that a finished statement, or a block, leaves. */
@@ -27,7 +31,7 @@ enum PathSlot: Equatable {
 
     var isOperand: Bool {
         switch self {
-        case .value, .number: true
+        case .value, .number, .copied, .command: true
         default: false
         }
     }
@@ -35,8 +39,21 @@ enum PathSlot: Equatable {
     /** True for what a statement leaves or takes: a value, or the place of one. */
     var isValueLike: Bool {
         switch self {
-        case .value, .number, .undefined, .result: true
+        case .value, .number, .copied, .command, .undefined, .result: true
         default: false
+        }
+    }
+
+    /** True for a value that `CopyData` or `SetData` can take as the value to assign: see `Slot.isAssigned`. */
+    var isAssigned: Bool {
+        self.isOperand && self != .copied
+    }
+
+    /** What `Dup` leaves for a value: the value that stays, and its copy on top. */
+    var duplicated: (kept: PathSlot, copy: PathSlot) {
+        switch self {
+        case .value, .copied: (.copied, .value)
+        default: (self, self)
         }
     }
 
@@ -115,12 +132,14 @@ let maximumPathDepth = 4096
  in proportion to the size of the code; it is stopped after a number of
  steps that only code made for it reaches.
 
+ - `command`: true for a literal that is an event identifier, the word
+   of a command (see `StackScan.commandIsAlone`).
  - `number`: the whole number that a literal of the function is, or
    `nil` for another literal.
  */
-package func stackPathFindings(_ code: [UInt8], number: (Int) -> Int?) -> [Finding] {
+package func stackPathFindings(_ code: [UInt8], command: (Int) -> Bool = { _ in false }, number: (Int) -> Int?) -> [Finding] {
     var scan = PathScan(code: code)
-    scan.run(number)
+    scan.run(number, command)
     return scan.findings.listed
 }
 
@@ -193,7 +212,7 @@ struct PathScan {
             return .value
         }
         switch node.slot {
-        case .value, .number:
+        case .value, .number, .copied, .command:
             if !kinds.contains(.operand) {
                 self.find("\(name) takes a value where a compiler has none")
             }
@@ -243,6 +262,30 @@ struct PathScan {
         }
         self.take()
         return count
+    }
+
+    /** The instruction after the one being read, or `nil` at the end of the code. */
+    var following: Opcode? {
+        let next = self.current.end
+        return self.code.indices.contains(next) ? decodeInstruction(self.code, at: next).opcode : nil
+    }
+
+    /**
+     True when `MakeObjectAlias` gets the word of a command as its
+     property, and no container for it: see `StackScan.commandIsAlone`.
+     Here the start of the statement is what is under its values: a
+     frame, what a block holds, or nothing.
+     */
+    var commandIsAlone: Bool {
+        guard
+            self.following == .copyData || self.following == .setData,
+            self.top?.slot == .command,
+            let value = self.top?.below,
+            value.slot.isAssigned
+        else {
+            return false
+        }
+        return value.below?.slot.isAssigned != true
     }
 
     /** The number of values, and of places of values, above what the newest block keeps. */
@@ -442,7 +485,7 @@ struct PathScan {
         return count
     }
 
-    mutating func run(_ number: (Int) -> Int?) {
+    mutating func run(_ number: (Int) -> Int?, _ command: (Int) -> Bool) {
         // The places still to read, each with the stack of the path that leads to it.
         var waiting: [(offset: Int, stack: PathNode?)] = self.code.isEmpty ? [] : [(0, nil)]
         // A place is read again when a path changes what is known of its stack: this has an end, which
@@ -470,7 +513,7 @@ struct PathScan {
             self.current = instruction
             self.top = self.stacks[offset]
             self.goesOn = true
-            for (target, stack) in self.read(instruction, number) where self.goesOn && self.code.indices.contains(target) {
+            for (target, stack) in self.read(instruction, number, command) where self.goesOn && self.code.indices.contains(target) {
                 waiting.append((target, stack))
             }
         }
@@ -481,13 +524,13 @@ struct PathScan {
      it leads, each place with the stack on arrival. The effect of each
      one is that of its `BC…` function in AppleScript.framework.
      */
-    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?) -> [(Int, PathNode?)] {
+    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?, _ command: (Int) -> Bool) -> [(Int, PathNode?)] {
         let name = instruction.mnemonic
         let next = instruction.end
         switch instruction.opcode {
         // Values
         case let .pushLiteral(index):
-            self.push(number(index).map(PathSlot.number) ?? .value)
+            self.push(command(index) ? .command : number(index).map(PathSlot.number) ?? .value)
         case let .pushInteger(value):
             self.push(.number(value))
         case .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushGlobal, .pushParentVariable:
@@ -502,10 +545,9 @@ struct PathScan {
             self.push(slot)
         case .dup:
             // The last statement of a block keeps a copy of its value: that one can be any value.
-            let followed = self.code.indices.contains(next) ? decodeInstruction(self.code, at: next).opcode : nil
-            let slot = self.take(followed == .storeResult ? .anyValue : .operand)
-            self.push(slot)
-            self.push(slot)
+            let slot = self.take(self.following == .storeResult ? .anyValue : .operand).duplicated
+            self.push(slot.kept)
+            self.push(slot.copy)
         case .gcSwap:
             let above = self.take()
             let under = self.take()
@@ -525,7 +567,7 @@ struct PathScan {
             self.take(count)
             self.push(.value)
         case let .makeObjectAlias(form):
-            self.take(form.operandCount)
+            self.take(form == .property && self.commandIsAlone ? 1 : form.operandCount)
             self.push(.value)
         case let .makeComp(index):
             self.take(index == 11 ? 1 : 2)

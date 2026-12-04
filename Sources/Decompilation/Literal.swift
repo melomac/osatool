@@ -335,7 +335,12 @@ struct LiteralPath {
             return Record(fields: fields)
         case let .vector(vector):
             return self.literal(vector)
-        case .eventIdentifier, .statement, .secondActor:
+        case let .eventIdentifier(event):
+            // The word of a command: it can name a target (see `State.propertySpecifier`).
+            let word = Keyword(fallback: "«unsupported \(value.typeName)»")
+            word.event = event.code
+            return word
+        case .statement, .secondActor:
             return Keyword(fallback: "«unsupported \(value.typeName)»")
         }
     }

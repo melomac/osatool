@@ -27,7 +27,9 @@ extension SourceFormatter {
         case .key:
             self.keySpecifier(node)
         case .property:
-            if let raw = self.rawPluralProperty(node) ?? self.rawTargetProperty(node) {
+            if let word = node.object as? CommandWord {
+                self.commandTarget(word, of: node.container)
+            } else if let raw = self.rawPluralProperty(node) ?? self.rawTargetProperty(node) {
                 self.inContainer(raw, node)
             } else if self.needsIts(node) {
                 "its " + self.propertyTerm(node.object)
@@ -49,6 +51,50 @@ extension SourceFormatter {
         case .some:
             self.inContainer("some " + self.classTerm(node.object), node)
         }
+    }
+
+    /**
+     Prints the target of `copy` or `set` that is named by the word of
+     a command (see `CommandWord`). The word is printed as in a call:
+     with the word of the dictionary, or with its raw form.
+
+     ```
+     copy x to duplicate
+     copy x to «event abcdefgh» of y
+     ```
+
+     The compiler stores no container for the word alone. So a
+     container is always printed, `it` too: `duplicate of it` and
+     `duplicate` do not compile to the same code.
+     */
+    func commandTarget(_ word: CommandWord, of container: any Expr?) -> SourceText {
+        // As in `commandCall`: the events of `get` and `set` have no word.
+        let isRawOnly = word.code == "coregetd" || word.code == "coresetd"
+        let name = isRawOnly ? "" : word.name.isEmpty ? self.terms?.command(word.code)?.name ?? "" : word.name
+        let text = name.isEmpty ? word.code.rawEvent : SourceText(name, .command)
+        guard let container else {
+            return text
+        }
+        return text + " of " + self.expr(container, .reference)
+    }
+
+    /**
+     Prints the target of `set`. A target named by the word of a
+     command has parentheses, in the statement itself: without them the
+     compiler reads a call to the command. In a pattern it needs none.
+
+     ```
+     set (duplicate) to x          not `set duplicate to x`
+     set (duplicate of y) to x
+     set {duplicate, y} to x
+     ```
+     */
+    func setTarget(_ target: any Expr?) -> SourceText {
+        let text = self.expr(target)
+        if (target as? Specifier)?.object is CommandWord {
+            return "(" + text + ")"
+        }
+        return text
     }
 
     /**

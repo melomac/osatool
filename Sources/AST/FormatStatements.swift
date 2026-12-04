@@ -219,7 +219,7 @@ extension SourceFormatter {
     func line(_ statement: any Stmt) -> SourceText {
         switch statement {
         case let node as SetStmt:
-            "set " + self.expr(node.target) + " to " + self.expr(node.value, .statement)
+            "set " + self.setTarget(node.target) + " to " + self.expr(node.value, .statement)
         case let node as Copy:
             "copy " + self.expr(node.source, .or) + " to " + self.expr(node.target)
         case let node as Expression:

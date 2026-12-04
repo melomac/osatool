@@ -123,3 +123,68 @@ import Testing
     #expect(s.sharedContainer(s.stack) != nil)
     #expect(s.sharedContainer([NumberLiteral(integer: 1), property("name", of: x)]) == nil)
 }
+
+/**
+ The word of a command names the target of `copy` and of `set`. The
+ compiler pushes its event identifier, and a container only when the
+ source has one:
+
+ ```
+ copy x to duplicate          x, PushLiteral «duplicate», MakeObjectAlias, CopyData
+ copy x to duplicate of y     x, y, PushLiteral «duplicate», MakeObjectAlias, CopyData
+ ```
+ */
+@Test func `the word of a command is the target of copy and set`() throws {
+    /** Pushes the word above `values`, and makes the property; `following` is the instruction after it. */
+    func target(above values: [any Expr], before following: Opcode?) throws -> (state: State, made: Specifier) {
+        let s = try contractState(eventIdentifier("core", "clon"))
+        // The words of the script: the command has its word there.
+        s.decompiler.scriptTerms = try Registry.default()
+        s.stack = values
+        try s.instruction(instruction(224, "PushLiteral", 0, Operand(kind: .literalIndex, value: 0)))
+        // The literal is the node that it is in every other place: a value that the tool cannot write.
+        #expect((s.stack.last as? Keyword)?.event == "coreclon" && (s.stack.last as? Keyword)?.fallback == "«unsupported event-identifier»")
+        s.following = following
+        try s.instruction(instruction(44, "MakeObjectAlias", 1))
+        return try (s, #require(s.stack.last as? Specifier))
+    }
+    let x = Variable(name: "x")
+    let y = Variable(name: "y")
+
+    // The value that is assigned is under the word: no container.
+    var (s, made) = try target(above: [x], before: .copyData)
+    #expect(made.container == nil && s.stack.count == 2 && s.stack.first === x)
+    #expect((made.object as? CommandWord)?.name == "duplicate" && (made.object as? CommandWord)?.code == "coreclon")
+    try s.instruction(instruction(71, "CopyData", 2))
+    let copy = try #require(s.handler.body.first as? Copy)
+    #expect(copy.source === x && copy.target === made && !s.underflow)
+
+    // One value more: the container.
+    (s, made) = try target(above: [x, y], before: .setData)
+    #expect(made.container === y && made.object is CommandWord && s.stack.count == 2 && s.stack.first === x)
+
+    // A part of a pattern: the value under it is the one that `Dup` kept, not a container.
+    let part = Specifier(kind: .index, object: Keyword(code: .four("cobj")), container: x, from: NumberLiteral(integer: 1))
+    (s, made) = try target(above: [x, part], before: .setData)
+    #expect(made.container == nil && s.stack.count == 3)
+    try s.instruction(instruction(70, "SetData", 2))
+    s.discard()
+    #expect(s.patternParts.count == 1 && s.patternParts.first?.target === made && s.stack.count == 1)
+    // The same part with a container above it.
+    (_, made) = try target(above: [x, part, y], before: .setData)
+    #expect(made.container === y)
+
+    // Inside a block, the values of the statements around it do not count.
+    s = try contractState(eventIdentifier("core", "clon"))
+    s.stack = [y]
+    s.open(Block(.tell(Tell(target: y))))
+    s.stack.append(x)
+    try s.instruction(instruction(224, "PushLiteral", 0, Operand(kind: .literalIndex, value: 0)))
+    s.following = .copyData
+    try s.instruction(instruction(44, "MakeObjectAlias", 1))
+    #expect((s.stack.last as? Specifier)?.container == nil && s.stack.count == 3)
+
+    // Not a target: the word takes the value under it, and it is not printed as a word of the source.
+    (s, made) = try target(above: [x], before: .return)
+    #expect(made.container === x && (made.object as? Keyword)?.fallback == "«unsupported event-identifier»" && s.stack.count == 1)
+}

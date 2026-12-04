@@ -102,6 +102,40 @@ import Testing
     try #require(got == want, "control statement =\n\(got)\nwant:\n\(want)")
 }
 
+/**
+ The word of a command as the target of `copy` and of `set` (see
+ `CommandWord`). Each line was compiled: it gives the same code as the
+ probe it comes from.
+ */
+@Test func `a target named by the word of a command`() throws {
+    let f = try contractFormatter()
+    let x = Variable(name: "x")
+    func word(_ code: EventCode, _ name: String = "", of container: any Expr? = nil) -> Specifier {
+        Specifier(kind: .property, object: CommandWord(code: code, name: name), container: container)
+    }
+    let y = Variable(name: "y")
+    #expect(f.stmt(Copy(source: x, target: word("coreclon", "duplicate")), 0) == "copy x to duplicate")
+    #expect(f.stmt(Copy(source: x, target: word("coreclon", "duplicate", of: y)), 0) == "copy x to duplicate of y")
+    // The compiler stores `it` as a container only when the source names it: it is printed.
+    #expect(f.stmt(Copy(source: x, target: word("coreclon", "duplicate", of: It())), 0) == "copy x to duplicate of it")
+    #expect(f.stmt(Copy(source: x, target: word("coreclon", "duplicate", of: CommandCall(code: "corecnte", name: "count", arguments: [DirectArgument(value: y)]))), 0)
+        == "copy x to duplicate of (count y)")
+    // The word comes from the dictionary when the node has none; with no word, the raw form.
+    #expect(f.stmt(Copy(source: x, target: word("corecnte")), 0) == "copy x to count")
+    #expect(f.stmt(Copy(source: x, target: word("abcdefgh", of: y)), 0) == "copy x to «event abcdefgh» of y")
+    // In `set` the target has parentheses; in a pattern it has none.
+    #expect(f.stmt(SetStmt(target: word("coreclon", "duplicate"), value: x), 0) == "set (duplicate) to x")
+    #expect(f.stmt(SetStmt(target: word("coreclon", "duplicate", of: y), value: x), 0) == "set (duplicate of y) to x")
+    #expect(f.stmt(SetStmt(target: List(elements: [word("coreclon", "duplicate"), word("corecnte", "count", of: y)]), value: x), 0)
+        == "set {duplicate, count of y} to x")
+    // The word is a command for the tokens of the source.
+    #expect(f.line(Copy(source: x, target: word("coreclon", "duplicate"))).pieces.last?.kind == .command)
+    // An event identifier that names no target is another node: no word of a source.
+    let event = Keyword(fallback: "«unsupported event-identifier»")
+    event.event = "coreclon"
+    #expect(f.expr(Specifier(kind: .property, object: event, container: x)) == "«unsupported event-identifier» of x")
+}
+
 @Test func `statement forms`() throws {
     let f = try contractFormatter()
     let x = Variable(name: "x")

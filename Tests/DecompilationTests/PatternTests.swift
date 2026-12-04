@@ -67,6 +67,49 @@ private func names(_ pattern: any Expr?) -> [String] {
 }
 
 /**
+ `copy pair to {name of y, b}`: the part whose name is a reference has
+ its own `CopyData`, with no `Clone`. The `Pop` after it removes what
+ `CopyData` left, which is not on the stack that is read.
+ */
+@Test func `a part copied to a reference is a part of the pattern`() throws {
+    let name = Specifier(kind: .property, object: Keyword(code: .four("pnam")), container: Variable(name: "y"))
+    var s = try contractState()
+    let pair = Variable(name: "pair")
+    s.stack = [pair, item(1, of: pair), name]
+    s.following = .pop
+    s.copyData()
+    #expect(s.stack.count == 1 && s.patternParts.count == 1 && s.handler.body.isEmpty)
+    s.previous = .copyData
+    s.discard()
+    #expect(s.stack.count == 1 && s.stack.first === pair)
+    s.previous = nil
+    s.stack.append(CopyExpr(value: item(2, of: pair)))
+    store("b", in: s)
+    s.storeResult()
+    #expect(s.handler.body.count == 1 && s.stack.isEmpty)
+    let statement = try #require(s.handler.body.first as? Copy)
+    let parts = (statement.target as? List)?.elements ?? []
+    #expect(statement.source === pair && parts.count == 2 && parts.first as? Specifier === name && (parts.last as? Variable)?.name == "b")
+
+    // `Pop` does not follow: the copy is a statement, and the value under it stays.
+    s = try contractState()
+    s.stack = [pair, item(1, of: pair), name]
+    s.following = .storeResult
+    s.copyData()
+    #expect(s.stack.count == 1 && s.patternParts.isEmpty)
+    #expect(((s.handler.body.first as? Copy)?.source as? Specifier)?.container === pair)
+
+    // Not a part of the value below: a statement too. The `Pop` after it still removes nothing.
+    s = try contractState()
+    s.stack = [pair, item(1, of: Variable(name: "other")), name]
+    s.following = .pop
+    s.copyData()
+    s.previous = .copyData
+    s.discard()
+    #expect(s.stack.count == 1 && s.stack.first === pair && s.patternParts.isEmpty && s.handler.body.count == 1)
+}
+
+/**
  Parts that do not make a pattern are not lost: each one is written as
  a statement of its own. Here item 1 has no name.
  */

@@ -7,7 +7,7 @@ import Testing
 // every path a run can take: see `stackPathFindings`.
 
 private func paths(_ lines: [Line]) -> [String] {
-    stackPathFindings(assemble(lines).code) { $0 == 9 ? 4 : nil }.map(\.message)
+    stackPathFindings(assemble(lines).code, command: { $0 == 8 }) { $0 == 9 ? 4 : nil }.map(\.message)
 }
 
 /**
@@ -71,6 +71,18 @@ func `what the compiler does with the stack has no finding on its paths`(index: 
         .to(.linkRepeat, "end"), .op(.pushUndefined), .label("top"), .op(.pop), .op(.push1), .op(.push2), .op(.exit), .to(.jump, "top"),
         .label("end"), .op(.return),
     ]) == [])
+}
+
+/** The same rule as in `stackFindings`: see the test of that check. */
+@Test func `the word of a command is alone only as a target, on the paths too`() {
+    let target: [Line] = [.op(.pushCommand), .op(.specifierProperty)]
+    #expect(paths(target + [.op(.copyData), .op(.return)]) == ["MakeObjectAlias takes a value that the code did not put on the stack"])
+    #expect(paths([.op(.pushVariable)] + target + [.op(.return)]) == [])
+    #expect(paths([.op(.pushVariable), .op(.pushLiteral), .op(.specifierProperty), .op(.copyData), .op(.return)])
+        == ["CopyData takes a value that the code did not put on the stack"])
+    // A jump into the statement, after the value: the word is alone on one path, and has a container on the other one.
+    #expect(paths([.op(.pushVariable), .op(.pushTrue), .to(.testIf, "word"), .op(.pushVariable), .label("word")] + target + [.op(.copyData), .op(.return)])
+        == ["two paths reach this instruction with 2 values on the stack, and with 1"])
 }
 
 @Test func `a stack without end is followed to a depth`() {

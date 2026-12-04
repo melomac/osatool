@@ -305,6 +305,8 @@ final class State {
     var previous: Opcode?
     /** The instruction before `previous`. */
     var beforePrevious: Opcode?
+    /** The instruction after the one being read, or `nil` at the end of the code. */
+    var following: Opcode?
     var variables: [String]
     var parentScopes: [NameScope]
     var logic: [LogicState] = []

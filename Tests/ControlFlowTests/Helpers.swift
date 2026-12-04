@@ -28,15 +28,17 @@ enum Op: UInt8 {
     case `return` = 15, `continue` = 16, tell = 18, consider = 19, errorHandler = 20, error = 21, exit = 22
     case linkRepeat = 23, repeatNTimes = 24, repeatWhile = 25, repeatInCollection = 27, repeatInRange = 28
     case testIf = 29, add = 30, pushMe = 41, pushIt = 42
-    case specifierIndex = 47, specifierRange = 50
-    case getData = 69, setData = 70, defineActor = 75, defineProcedure = 76
-    case storeResult = 79, getResult = 80, of = 82, endDefineActor = 83, endOf = 84
+    case specifierProperty = 44, specifierIndex = 47, specifierRange = 50
+    case getData = 69, setData = 70, copyData = 71, defineActor = 75, defineProcedure = 76
+    case storeResult = 79, getResult = 80, clone = 81, of = 82, endDefineActor = 83, endOf = 84
     case endTell = 85, endConsider = 86, endErrorHandler = 87, handleError = 88
     case jump = 89, pop = 90, dup = 91, gcSwap = 92
     case pushNext = 100, pushTrue = 101, pushUndefined = 104, push0 = 106, push1 = 107, push2 = 108, push3 = 109
     case beginTimeout = 110, endTimeout = 111, beginTransaction = 112, endTransaction = 113
     case none = 119
     case pushVariable = 160, popVariable = 176, pushLiteral = 224
+    /** Literal 8, which `stack` takes for the word of a command. */
+    case pushCommand = 232
     /** Literal 9, which `stack` takes for the number 4. */
     case pushFour = 233
 }
@@ -114,9 +116,10 @@ func graph(_ lines: [Line]) throws -> FlowGraph {
 /**
  What the stack check finds in some code. Literal 9 is the number 4, and
  no other literal is a number. Literal 0 is `current application`.
+ Literal 8 is the word of a command.
  */
 func stack(_ lines: [Line]) throws -> StackCheck {
-    try stackFindings(decode(2, assemble(lines).code, strict: false).instructions, implicitTell: { $0 == 0 }, number: { $0 == 9 ? 4 : nil })
+    try stackFindings(decode(2, assemble(lines).code, strict: false).instructions, implicitTell: { $0 == 0 }, command: { $0 == 8 }, number: { $0 == 9 ? 4 : nil })
 }
 
 /** `set x to 1`: a statement of four bytes. */

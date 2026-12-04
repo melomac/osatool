@@ -62,6 +62,31 @@ let compiled: [(String, [Line])] = [
         .op(.dup), .op(.pushLiteral), .op(.push2), .op(.specifierIndex), .op(.getData), .op(.popVariable), .op(.pop),
         .op(.storeResult), .op(.pushUndefined), .op(.return),
     ]),
+    ("copy x to {name of y, {a, duplicate}}", [
+        .op(.pushVariable), .op(.getData),
+        .op(.dup), .op(.pushLiteral), .op(.push1), .op(.specifierIndex), .op(.pushVariable), .op(.pushLiteral), .op(.specifierProperty), .op(.copyData), .op(.pop),
+        .op(.dup), .op(.pushLiteral), .op(.push2), .op(.specifierIndex), .op(.getData),
+        .op(.dup), .op(.pushLiteral), .op(.push1), .op(.specifierIndex), .op(.getData), .op(.clone), .op(.popVariable), .op(.pop),
+        .op(.dup), .op(.pushLiteral), .op(.push2), .op(.specifierIndex), .op(.pushCommand), .op(.specifierProperty), .op(.copyData), .op(.pop),
+        .op(.pop), .op(.storeResult), .op(.pushUndefined), .op(.return),
+    ]),
+    ("copy x to duplicate, and with a container", [
+        .op(.pushVariable), .op(.pushCommand), .op(.specifierProperty), .op(.copyData), .op(.storeResult),
+        .op(.pushVariable), .op(.pushVariable), .op(.pushCommand), .op(.specifierProperty), .op(.copyData), .op(.return),
+    ]),
+    ("set (duplicate) to x, in a block", [
+        .op(.pushLiteral), .words(.tell, [0]),
+        .op(.pushVariable), .op(.pushVariable), .op(.pushCommand), .op(.specifierProperty), .op(.setData), .op(.storeResult),
+        .op(.pushVariable), .op(.pushCommand), .op(.specifierProperty), .op(.setData), .op(.endTell), .op(.return),
+    ]),
+    ("set {duplicate, {a, duplicate of y}} to x", [
+        .op(.pushVariable), .op(.getData),
+        .op(.dup), .op(.pushLiteral), .op(.push1), .op(.specifierIndex), .op(.pushCommand), .op(.specifierProperty), .op(.setData), .op(.pop),
+        .op(.dup), .op(.pushLiteral), .op(.push2), .op(.specifierIndex), .op(.getData),
+        .op(.dup), .op(.pushLiteral), .op(.push1), .op(.specifierIndex), .op(.getData), .op(.popVariable), .op(.pop),
+        .op(.dup), .op(.pushLiteral), .op(.push2), .op(.specifierIndex), .op(.pushVariable), .op(.pushCommand), .op(.specifierProperty), .op(.setData), .op(.pop),
+        .op(.pop), .op(.storeResult), .op(.pushUndefined), .op(.return),
+    ]),
     ("items 1 thru 2 of x", [
         .op(.pushVariable), .op(.dup), .op(.pushLiteral), .op(.gcSwap), .op(.dup), .op(.pop), .op(.push1), .op(.gcSwap), .op(.pop), .op(.push2),
         .op(.specifierRange), .op(.return),
@@ -109,9 +134,67 @@ func `what the compiler does with the stack has no finding`(index: Int) throws {
     #expect(try depths([.op(.pushVariable), .to(.of, "end"), .op(.pop), .op(.push1), .label("end"), .op(.endOf), .op(.return)]) == ["1", "1", "0", "1", "1", "-"])
     // Code that no run reaches tells nothing.
     #expect(try depths([.op(.push1), .op(.return), .op(.push2), .op(.storeResult), .op(.return)]) == ["1", "-", "-", "-", "-"])
+    // One part of `copy x to {name of y, …}`: the value that `Dup` kept stays, under what `CopyData` left, then alone.
+    #expect(try depths([
+        .op(.pushVariable), .op(.dup), .op(.pushLiteral), .op(.push1), .op(.specifierIndex),
+        .op(.pushVariable), .op(.pushLiteral), .op(.specifierProperty), .op(.copyData), .op(.pop), .op(.return),
+    ]) == ["1", "2", "3", "4", "2", "3", "4", "3", "1+1", "1", "-"])
+    // `copy x to duplicate`: the word of the command has no container, and the target takes its place.
+    #expect(try depths([.op(.pushVariable), .op(.pushCommand), .op(.specifierProperty), .op(.copyData), .op(.return)]) == ["1", "2", "2", "0+1", "-"])
+    // `copy x to duplicate of y`: the container goes with the word.
+    #expect(try depths([.op(.pushVariable), .op(.pushVariable), .op(.pushCommand), .op(.specifierProperty), .op(.copyData), .op(.return)])
+        == ["1", "2", "3", "2", "0+1", "-"])
+}
+
+/**
+ The word of a command names the target of `copy` or of `set`. The
+ compiler pushes a container for it only when the source has one, and
+ `MakeObjectAlias` then has one value less (see
+ `StackScan.commandIsAlone`). Anywhere else the instruction takes its
+ two values.
+ */
+@Test func `the word of a command is alone only as a target`() throws {
+    let target: [Line] = [.op(.pushCommand), .op(.specifierProperty)]
+    // No value to assign under the word.
+    #expect(try messages(target + [.op(.copyData), .op(.return)]).first == "MakeObjectAlias takes a value that its statement did not put on the stack")
+    // Not a target: the value under the word is its container.
+    #expect(try messages([.op(.pushVariable)] + target + [.op(.return)]) == [])
+    #expect(try stack([.op(.pushVariable)] + target + [.op(.return)]).depths.first(where: { $0?.values == 2 }) != nil)
+    #expect(try messages([.op(.pushVariable)] + target + [.op(.getData), .op(.popVariable), .op(.return)]) == [])
+    // Another property is never alone: `PushIt` is its container.
+    #expect(try messages([.op(.pushVariable), .op(.pushLiteral), .op(.specifierProperty), .op(.copyData), .op(.return)])
+        == ["CopyData takes a value that its statement did not put on the stack"])
+    // A value more than the statement needs is still found.
+    #expect(try messages([.op(.pushVariable), .op(.pushVariable), .op(.pushVariable)] + target + [.op(.copyData), .op(.storeResult), .op(.pushUndefined), .op(.return)])
+        .first == "StoreResult ends a statement that leaves 1 value on the stack")
+    // A value that `Dup` kept is not a container: the part above it is assigned.
+    #expect(try messages([.op(.pushVariable), .op(.dup), .op(.dup)] + target + [.op(.setData), .op(.pop), .op(.pop), .op(.return)]) == [])
 }
 
 // MARK: - Code changed by hand
+
+/**
+ In a pattern, a part whose name is a reference is copied with its own
+ `CopyData`, and `Pop` removes what that instruction left (see
+ `StackScan.pop`). Anywhere else, the `copy` is a statement that has
+ ended, and `Pop` takes its value.
+ */
+@Test func `Pop takes what CopyData left only for a part of a pattern`() throws {
+    // `Dup, item 1, y, 'pnam', MakeObjectAlias, CopyData, Pop`: one part of `copy x to {name of y, …}`.
+    let part: [Line] = [
+        .op(.dup), .op(.pushLiteral), .op(.push1), .op(.specifierIndex), .op(.pushVariable), .op(.pushLiteral), .op(.specifierProperty), .op(.copyData), .op(.pop),
+    ]
+    #expect(try messages([.op(.pushVariable), .op(.getData)] + part + [.op(.return)]) == [])
+    // No value that `Dup` kept: the `copy` is a statement.
+    let copy: [Line] = [.op(.pushVariable), .op(.pushVariable), .op(.pushLiteral), .op(.specifierProperty), .op(.copyData), .op(.pop)]
+    #expect(try messages(copy + [.op(.pushUndefined), .op(.return)]).first == "Pop takes the value that another statement left")
+    // A value under it that the statement worked out is not such a copy.
+    #expect(try messages([.op(.pushVariable)] + copy + [.op(.return)]).first == "Pop takes the value that another statement left")
+    // `Pop` does not follow `CopyData` at once: the two `Pop` of a pattern in a pattern, the wrong way round.
+    #expect(try messages([.op(.pushVariable), .op(.dup)] + part + [.op(.pop), .op(.return)]) == [])
+    #expect(try messages([.op(.pushVariable), .op(.dup)] + part.dropLast() + [.op(.gcSwap), .op(.pop), .op(.pop), .op(.return)])
+        .contains("Pop takes the value that another statement left"))
+}
 
 @Test func `a value kept from one statement to the next is found`() throws {
     // `"a"` as a statement that keeps a copy, then a call that takes the copy.

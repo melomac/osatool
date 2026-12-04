@@ -96,6 +96,8 @@ extension SourceFormatter {
             SourceText("it", .keyword)
         case is CurrentApplication:
             SourceText("current application", .constant)
+        case let node as CommandWord:
+            self.commandTarget(node, of: nil)
         default:
             .raw("«unsupported " + (expression?.nodeName ?? "nothing") + "»")
         }

@@ -151,6 +151,13 @@ package final class Keyword: Expr {
      class `«class quot»` (see `SourceFormatter.keyword`).
      */
     package var isGlobal = false
+    /**
+     The event of a command, for a literal that is an event identifier.
+     Such a literal names a property in one place: the target of `copy`
+     or of `set` (see `CommandWord`). In any other place it is a value
+     that no source has, and `fallback` says so.
+     */
+    package var event: EventCode?
 
     package init(code: KeywordCode? = nil, fallback: String = "", isInPattern: Bool = false) {
         self.code = code
@@ -476,6 +483,35 @@ package final class CommandCall: Expr {
         self.name = name
         self.target = target
         self.arguments = arguments
+    }
+}
+
+/**
+ The word of a command where the source uses it as the name of a
+ property. That is the target of `copy` or of `set`, and nothing else:
+ anywhere else the compiler reads the word as a call.
+
+ ```
+ copy x to duplicate           the word alone
+ copy x to duplicate of y      the property of a `Specifier`
+ set (count of y) to x
+ ```
+
+ The code holds the event identifier of the command, which
+ `MakeObjectAlias` takes as the property (see
+ `State.propertySpecifier`). `name` is the word where the script is,
+ or nothing when no dictionary there has the command.
+
+ An event identifier in another place is not this node: it is a
+ `Keyword` that is printed as a value that the tool cannot write.
+ */
+package final class CommandWord: Expr {
+    package var code: EventCode
+    package var name: String
+
+    package init(code: EventCode = EventCode(), name: String = "") {
+        self.code = code
+        self.name = name
     }
 }
 

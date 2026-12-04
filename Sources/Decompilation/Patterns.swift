@@ -26,6 +26,10 @@ import Extensions
 
  `copy` has one more instruction, `Clone`, before each store.
 
+ A name that is a reference, like `name of y`, is stored with `SetData`
+ in the place of `PopVariable`. For `copy` it is stored with
+ `CopyData`, and the part has no `Clone`.
+
  Each store is kept as a `PatternPart` (see `takePatternPart`). The
  statement is made when the value is stored as the result (see
  `patternAssignment`).
@@ -136,9 +140,10 @@ private extension Expr {
 
 extension State {
     /**
-     Called for a `Pop` that comes after a store. When the top of the
-     stack is a part of a value below it, the store is one part of a
-     pattern: it is kept, and the top is removed.
+     Called for a `Pop` that comes after a store, and for a `CopyData`
+     that `Pop` follows. When the top of the stack is a part of a value
+     below it, the store is one part of a pattern: it is kept, and the
+     top is removed.
 
      The part must hang from the stack, step by step:
 
@@ -147,15 +152,16 @@ extension State {
                                        └ top: path [2, 1] from `value`
      ```
 
+     - `isCopied`: the store is `CopyData`, which copies the part itself.
      - Returns: `false` when the top is not such a part. Nothing changes.
      */
-    func takePatternPart(_ target: any Expr) -> Bool {
+    func takePatternPart(_ target: any Expr, isCopied: Bool = false) -> Bool {
         guard self.stack.count >= 2 else {
             return false
         }
         // Each part is read before it is stored: that `get` is not from the source.
         var top = self.read(self.stack[self.stack.count - 1])
-        var isCopy = false
+        var isCopy = isCopied
         if let copy = top as? CopyExpr, let inner = copy.value {
             top = self.read(inner)
             isCopy = true

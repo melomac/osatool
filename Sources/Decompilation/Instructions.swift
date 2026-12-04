@@ -142,6 +142,9 @@ extension State {
      After a store (`PopVariable`, `SetData`), the value removed is the
      one that was stored. It is one name of a pattern (see
      `takePatternPart`), or the store is a statement that ends here.
+     After `CopyData`, it is what that instruction left, which is not
+     on the stack: the statement, or the part of a pattern, is made
+     already (see `copyData`).
 
      Inside a handler, `using terms from` leaves its application, pushed
      and removed at once. Most often nothing in the code says where the
@@ -153,7 +156,8 @@ extension State {
      ```
      */
     func discard() {
-        if self.previous == .pushUndefined {
+        // After `CopyData`, the value removed is what that instruction left: it is not on the stack.
+        if self.previous == .pushUndefined || self.previous == .copyData {
             return
         }
         if self.pending == nil, let top = self.stack.last, let block = self.usingTerms(top) {
@@ -444,8 +448,23 @@ extension State {
 
     // MARK: - Statements
 
+    /**
+     `copy x to y`, for a target that is not a variable.
+
+     In a pattern, a part whose name is a reference has its own
+     `CopyData`, and `Pop` then removes what that instruction left:
+
+     ```
+     copy x to {name of y, z}
+       x, Dup, item 1, y, 'pnam', MakeObjectAlias, CopyData, Pop     one part, kept (see `takePatternPart`)
+       Dup, item 2, GetData, Clone, PopVariable z, Pop
+     ```
+     */
     func copyData() {
         let target = self.pop()
+        if self.following == .pop, self.pending == nil, self.takePatternPart(target, isCopied: true) {
+            return
+        }
         let source = self.pop()
         self.emit(Copy(source: source, target: target))
     }

@@ -440,3 +440,97 @@ end t
 on u(x)
     return «property sdsk»
 end u
+--- the word of a command as the target of copy and set
+on t(x, y)
+    copy x to duplicate
+    copy x to duplicate of y
+    copy x to duplicate of it
+    copy x to duplicate of me
+    copy x & y to count
+    copy x to activate
+    copy x to display dialog
+    copy x to display dialog of y
+    copy x to duplicate of (count y)
+    copy x to duplicate of name of y
+    copy x to «event abcdefgh»
+    copy x to «event abcdefgh» of y
+end t
+
+on u(x, y)
+    set (duplicate) to x
+    set (count of y) to x
+    set («event abcdefgh») to x
+    set {duplicate, a} to x
+    set {a, {count, b}, activate of y} to x
+    set {a:count, b:activate of y} to x
+end u
+
+on v(x, y)
+    if x then
+        copy x to duplicate
+    else
+        set (duplicate) to y
+    end if
+    tell y
+        copy x to count
+        set (count of it) to x
+    end tell
+    repeat with i in x
+        copy i to duplicate
+    end repeat
+    try
+        set (activate) to x
+    on error
+        copy y to activate
+    end try
+end v
+
+on w(x)
+    tell application "Finder"
+        copy x to empty
+        copy x to eject of startup disk
+        set (reveal) to x
+    end tell
+end w
+--- copy to a pattern with a reference
+on t(x, y, z)
+    copy x to {name, y}
+    copy x to {y, name of z}
+    copy x to {a, {b, name of z}, c}
+    copy x to {{name of z, a}, item 2 of y}
+    copy x to {a:name, b:y}
+    copy x to {a:{name of z, y}, b:length of z}
+    copy x to {name}
+    copy {1, 2} to {name of y, length of y}
+    copy x to {duplicate, y}
+    copy x to {y, count of z, activate}
+    copy x to {a:duplicate, b:{count, y}}
+    return a
+end t
+
+on u(x, y)
+    if x then
+        copy x to {name of y, y}
+    else
+        copy y to {a, name of x}
+    end if
+    tell y
+        copy x to {name, length}
+    end tell
+    repeat with i in x
+        copy i to {name of y, a}
+    end repeat
+    try
+        copy x to {a, name of y}
+    on error
+        copy y to {name of x}
+    end try
+    copy x to {name of y}
+end u
+
+on v(x, y)
+    set {name of y, a} to x
+    copy x to {name of y, a}
+    set {a, name of y} to x
+    copy x to {a, name of y}
+end v

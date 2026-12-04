@@ -998,7 +998,9 @@ final class Decompiler {
         let shape = try self.checkShape(decoded, of: function)
         let isUnstructured = !shape.isEmpty
         // Such code is printed with the jumps it makes: see `RunPlan`.
-        let plan = isUnstructured ? runPlan(function.code, listed: decoded.instructions, findings: shape, number: function.wholeNumber(ofLiteral:)) : nil
+        let plan = isUnstructured
+            ? runPlan(function.code, listed: decoded.instructions, findings: shape, command: function.isCommand(literal:), number: function.wholeNumber(ofLiteral:))
+            : nil
         // Its stack is followed on the paths a run can take: what is found there is said in the source too.
         _ = try self.report(plan?.stackFindings ?? [], of: function)
         // The stack is followed in the blocks that the shape gives: without the shape, there is nothing to follow.
@@ -1128,6 +1130,7 @@ final class Decompiler {
                 state.startsStatement = false
             }
             state.offset = inst.offset
+            state.following = index + 1 < instructions.count ? instructions[index + 1].opcode : nil
             do {
                 try state.instruction(inst)
             } catch {
@@ -1290,7 +1293,7 @@ final class Decompiler {
     func stackCheck(_ decoded: DecodedFunction, of function: Function) -> StackCheck {
         // The same `tell` blocks that `State.isImplicitTell` does not print.
         let implicitTell = { index in self.usesScriptingAdditions && function.isCurrentApplication(literal: index) }
-        return stackFindings(decoded.instructions, implicitTell: implicitTell, number: function.wholeNumber(ofLiteral:))
+        return stackFindings(decoded.instructions, implicitTell: implicitTell, command: function.isCommand(literal:), number: function.wholeNumber(ofLiteral:))
     }
 
     /**

@@ -83,13 +83,17 @@ package struct RunPlan {
  - `code`: the bytecode of the function.
  - `listed`: the instructions read from the start (`decode`).
  - `findings`: what `shapeFindings` returned for them.
+ - `command`: true for a literal that is an event identifier, the word
+   of a command.
  - `number`: the whole number that a literal of the function is, or
    `nil` for another literal.
  */
-package func runPlan(_ code: [UInt8], listed: [Instruction], findings: [Finding], number: (Int) -> Int? = { _ in nil }) -> RunPlan {
+package func runPlan(
+    _ code: [UInt8], listed: [Instruction], findings: [Finding], command: (Int) -> Bool = { _ in false }, number: (Int) -> Int? = { _ in nil },
+) -> RunPlan {
     let graph = flowGraph(code, listed: listed)
     var plan = RunPlan(graph: graph)
-    plan.stackFindings = stackPathFindings(code, number: number)
+    plan.stackFindings = stackPathFindings(code, command: command, number: number)
     // The findings of a `Jump` or a `TestIf` are about where it leads: it is printed as a jump.
     let refused = Set(findings.filter { $0.kind == .target || $0.kind == .jump }.map(\.offset))
     var targets: Set<Int> = []

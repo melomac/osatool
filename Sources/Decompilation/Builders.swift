@@ -76,14 +76,67 @@ extension State {
         }
     }
 
-    /** `name of x`. A name stored as text is a word of the user: `alpha of x`. */
+    /**
+     `name of x`. A name stored as text is a word of the user: `alpha of x`.
+
+     The property can be the word of a command, where it is the target
+     of `copy` or of `set`. The compiler then pushes the event
+     identifier of the command, and a container only when the source
+     names one. `name` gets `PushIt`; the word of a command gets
+     nothing:
+
+     ```
+     copy x to name               x, PushIt, PushLiteral 'pnam', MakeObjectAlias, CopyData
+     copy x to duplicate          x, PushLiteral «duplicate», MakeObjectAlias, CopyData
+     copy x to duplicate of y     x, y, PushLiteral «duplicate», MakeObjectAlias, CopyData
+     ```
+
+     So the word has no container when the value under it is the one
+     that is assigned (see `commandWordIsAlone`).
+     */
     func propertySpecifier() -> Specifier {
         var object = self.pop()
+        // No source has the word of a command as a property in another place.
+        if let code = (object as? Keyword)?.event, self.following == .copyData || self.following == .setData {
+            let word = CommandWord(code: code, name: self.terms?.command(code)?.name ?? "")
+            if self.commandWordIsAlone {
+                return Specifier(kind: .property, object: word)
+            }
+            object = word
+        }
         let container = self.pop()
         if let text = object as? StringLiteral, text.value.isName {
             object = Variable(name: text.value)
         }
         return Specifier(kind: .property, object: object, container: container)
+    }
+
+    /**
+     True when the word of a command, just taken from the stack, has no
+     container there. `CopyData` or `SetData` follows, and takes the
+     target and one value. The word is alone when that value is on top:
+
+     ```
+     copy x to duplicate              x                     the only value of the statement
+     set {duplicate, y} to x          x | item 1 of x       a part of the value that `Dup` kept
+     copy x to duplicate of y         x | y                 `y` is the container
+     ```
+
+     `stackFindings` has the same rule for the system's stack.
+     */
+    var commandWordIsAlone: Bool {
+        let count = self.stack.count - self.blocks[self.blocks.count - 1].stackBase
+        if count == 1 {
+            return true
+        }
+        guard
+            count > 1,
+            let part = self.stack[self.stack.count - 1] as? Specifier,
+            let whole = part.container
+        else {
+            return false
+        }
+        return whole === self.stack[self.stack.count - 2]
     }
 
     /**

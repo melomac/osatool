@@ -231,6 +231,18 @@ package final class Function {
     }
 
     /**
+     True when literal `index` is an event identifier: the word of a
+     command. As a value on the stack, it is the name of the target of
+     `copy` or of `set`: `copy x to duplicate`.
+     */
+    package func isCommand(literal index: Int) -> Bool {
+        switch self.literal(index) {
+        case .eventIdentifier?, .object(.eventIdentifier)?: true
+        default: false
+        }
+    }
+
+    /**
      Returns the whole number that literal `index` is, or `nil` for
      another literal. The system takes the count of a list, or of the
      arguments of a call, from such a number and from nothing else

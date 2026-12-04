@@ -10,6 +10,14 @@ enum Slot: Equatable {
     case value
     /** A whole number written in the code: `Push2`, or a literal. A count is one. */
     case number(Int)
+    /**
+     A value that `Dup` copied, under its copy. The copy on top is used
+     at once. This one stays for what comes next: the next part of a
+     pattern, the next item of `{length, class} of x`.
+     */
+    case copied
+    /** A literal that is an event identifier: the word of a command (see `StackScan.commandIsAlone`). */
+    case command
     /** What `PushUndefined` pushes: the place of a value that is missing. */
     case undefined
     /** The value that a finished statement, or a finished block, leaves. */
@@ -39,8 +47,25 @@ enum Slot: Equatable {
     /** True for a value that an instruction of the same statement can take. */
     var isOperand: Bool {
         switch self {
-        case .value, .number, .blockValue: true
+        case .value, .number, .copied, .command, .blockValue: true
         default: false
+        }
+    }
+
+    /**
+     True for a value that `CopyData` or `SetData` can take as the
+     value to assign: one that the statement worked out, and not one
+     that `Dup` kept under it (see `StackScan.commandIsAlone`).
+     */
+    var isAssigned: Bool {
+        self.isOperand && self != .copied
+    }
+
+    /** What `Dup` leaves for a value: the value that stays, and its copy on top. */
+    var duplicated: (kept: Slot, copy: Slot) {
+        switch self {
+        case .value, .copied: (.copied, .value)
+        default: (self, self)
         }
     }
 }
@@ -159,7 +184,9 @@ package struct StackCheck: Sendable {
 
  The effect of each instruction is the one of its `BC…` function in
  AppleScript.framework. The sizes of the object specifiers are those of
- `_UASScriptSize`.
+ `_UASScriptSize`. One form is counted as the compiler writes it, with
+ one value less: the word of a command that names a target (see
+ `StackScan.commandIsAlone`).
 
  Call it for code that `shapeFindings` accepts: the blocks are taken
  from the same operands.
@@ -167,12 +194,16 @@ package struct StackCheck: Sendable {
  - `implicitTell`: true for a literal that is the target of a `tell`
    the compiler adds by itself: `current application`, in a script
    that uses scripting additions (see `Slot.blockValue`).
+ - `command`: true for a literal that is an event identifier, the word
+   of a command (see `StackScan.commandIsAlone`).
  - `number`: the whole number that a literal of the function is, or
    `nil` for another literal.
  */
-package func stackFindings(_ instructions: [Instruction], implicitTell: (Int) -> Bool = { _ in false }, number: (Int) -> Int?) -> StackCheck {
+package func stackFindings(
+    _ instructions: [Instruction], implicitTell: (Int) -> Bool = { _ in false }, command: (Int) -> Bool = { _ in false }, number: (Int) -> Int?,
+) -> StackCheck {
     var scan = StackScan(instructions: instructions)
-    scan.run(number, implicitTell)
+    scan.run(number, command, implicitTell)
     return StackCheck(findings: scan.findings.listed, depths: scan.depths)
 }
 
@@ -305,7 +336,7 @@ struct StackScan {
             self.operands -= 1
         }
         switch top {
-        case .value, .number, .blockValue:
+        case .value, .number, .copied, .command, .blockValue:
             if !kinds.contains(.operand) {
                 self.find("\(name) takes a value where a compiler has none")
             }
@@ -594,18 +625,18 @@ struct StackScan {
 
     // MARK: - Instructions
 
-    mutating func run(_ number: (Int) -> Int?, _ implicitTell: (Int) -> Bool) {
+    mutating func run(_ number: (Int) -> Int?, _ command: (Int) -> Bool, _ implicitTell: (Int) -> Bool) {
         for index in self.instructions.indices {
             self.index = index
             self.isReporting = true
             self.join(self.instructions[index].offset)
             self.isReporting = self.isLive
-            self.read(self.instructions[index], number, implicitTell)
+            self.read(self.instructions[index], number, command, implicitTell)
             self.depths.append(self.depth)
         }
     }
 
-    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?, _ implicitTell: (Int) -> Bool) {
+    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?, _ command: (Int) -> Bool, _ implicitTell: (Int) -> Bool) {
         let name = instruction.mnemonic
         if instruction.opcode.endsStatement, let block = self.blocks.last {
             if block.inExpression {
@@ -616,7 +647,7 @@ struct StackScan {
         switch instruction.opcode {
         // Values
         case let .pushLiteral(index):
-            self.push(number(index).map(Slot.number) ?? .value)
+            self.push(command(index) ? .command : number(index).map(Slot.number) ?? .value)
         case let .pushInteger(value):
             self.push(.number(value))
         case .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushGlobal, .pushParentVariable:
@@ -631,9 +662,9 @@ struct StackScan {
             self.afterStore()
         case .dup:
             // The last statement of a block keeps a copy of its value: that one can be any value.
-            let top = self.take(self.following == .storeResult ? .anyValue : .operand)
-            self.push(top)
-            self.push(top)
+            let top = self.take(self.following == .storeResult ? .anyValue : .operand).duplicated
+            self.push(top.kept)
+            self.push(top.copy)
         case .gcSwap:
             let top = self.take()
             let under = self.take()
@@ -652,7 +683,7 @@ struct StackScan {
             self.take(count)
             self.push(.value)
         case let .makeObjectAlias(form):
-            self.take(form.operandCount)
+            self.take(self.commandIsAlone(form) ? 1 : form.operandCount)
             self.push(.value)
         case let .makeComp(index):
             // The byte 67 is `not`, with one test under it.
@@ -830,6 +861,44 @@ struct StackScan {
     }
 
     /**
+     True when `MakeObjectAlias` gets the word of a command as its
+     property, and no container for it.
+
+     The word of a command can name the target of `copy` or of `set`.
+     The compiler then pushes the event identifier of the command as
+     the property. It pushes a container only when the source names
+     one. `name` gets `PushIt`; the word of a command gets nothing:
+
+     ```
+     copy x to name               x, PushIt, PushLiteral 'pnam', MakeObjectAlias, CopyData
+     copy x to duplicate          x, PushLiteral «duplicate», MakeObjectAlias, CopyData
+     copy x to duplicate of y     x, y, PushLiteral «duplicate», MakeObjectAlias, CopyData
+     set {duplicate, y} to x      x, Dup, item 1, PushLiteral «duplicate», MakeObjectAlias, SetData, Pop, …
+     ```
+
+     `CopyData` or `SetData` follows, and takes the target and one
+     value. So the word is alone when one value is under it, above the
+     start of the statement or above a value that `Dup` kept: that
+     value is the one that is assigned, not a container. The code is
+     then one value short for `MakeObjectAlias`. It is what the
+     compiler writes, and the source that is printed compiles back to
+     it, so it is no finding.
+     */
+    func commandIsAlone(_ form: SpecifierForm) -> Bool {
+        let count = self.stack.count
+        guard
+            form == .property,
+            self.following == .copyData || self.following == .setData,
+            count - self.floor >= 2,
+            self.stack[count - 1] == .command,
+            self.stack[count - 2].isAssigned
+        else {
+            return false
+        }
+        return count - self.floor == 2 || !self.stack[count - 3].isAssigned
+    }
+
+    /**
      `PopVariable` and `SetData` set their target at once, from the
      value on top. A reader gives the target the value that ends the
      statement. The two are the same value when the statement ends
@@ -854,6 +923,16 @@ struct StackScan {
      ```
      LinkRepeat→END  PushUndefined  TOP: Pop  body  Jump→TOP  END:
      ```
+
+     In a pattern, a part whose name is a reference is copied with its
+     own `CopyData`. `Pop` then removes what `CopyData` left, and the
+     value that `Dup` kept stays for the next part:
+
+     ```
+     copy x to {name of y, z}
+       x, Dup, item 1, y, 'pnam', MakeObjectAlias, CopyData, Pop
+       Dup, item 2, GetData, Clone, PopVariable z, Pop
+     ```
      */
     mutating func pop() {
         if var block = self.innermost(.repeat), !block.isTested, self.stack.count == block.floor + 1, self.stack.last == .undefined {
@@ -862,7 +941,9 @@ struct StackScan {
             self.blocks[self.blocks.count - 1] = block
             return
         }
-        self.take()
+        let count = self.stack.count
+        let isCopiedPart = self.previous == .copyData && count - self.floor >= 2 && self.stack[count - 1] == .result && self.stack[count - 2] == .copied
+        self.take(isCopiedPart ? .result : .operand)
     }
 
     /**
