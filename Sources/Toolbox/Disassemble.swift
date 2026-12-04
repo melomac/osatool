@@ -132,6 +132,7 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
                 decoded.instructions,
                 implicitTell: { addsTell && function.isCurrentApplication(literal: $0) },
                 command: function.isCommand(literal:),
+                word: function.isCode(literal:),
                 number: function.wholeNumber(ofLiteral:),
             )
             for finding in stack.findings {
@@ -148,7 +149,10 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
                 out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
             }
             // The stack is followed on the paths a run can take.
-            for finding in stackPathFindings(function.code, command: function.isCommand(literal:), number: function.wholeNumber(ofLiteral:)) {
+            let onPaths = stackPathFindings(
+                function.code, command: function.isCommand(literal:), word: function.isCode(literal:), number: function.wholeNumber(ofLiteral:),
+            )
+            for finding in onPaths {
                 listed.findings.append(DisassemblyFinding(offset: finding.offset, message: finding.message, kind: .values))
                 out.diagnostics.append(Diagnostic(stage: .decode, function: function.offset, offset: finding.offset, message: finding.message))
             }

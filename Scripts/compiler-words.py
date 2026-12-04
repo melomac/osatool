@@ -20,6 +20,11 @@ ours, one word on each line, with no `tell` block:
     set t12 to 1 as <word>            as a type            (not an enumerator)
     set t12 to every <word> of x      as a class of items  (not an enumerator)
 
+The plural name of a class of Standard Additions is written in one
+form, in which only a plural name is every object of the class:
+
+    set t12 to <plural> of x
+
 The scripts are compiled, never run. Lines the compiler refuses are
 taken out one by one. The listing of the tool then shows what each word
 was compiled to, and a word is kept only when one of the forms gives its
@@ -34,6 +39,14 @@ own code back:
                                `true` and `false`, which have their own
                                instructions and are stored as the
                                constants `boovtrue` and `boovfals`
+    a plural name              the code as a class of items      web pages of x
+
+The definition file of Standard Additions gives no plural name to
+`URL` and to `POSIX file`, and the tool then makes one with an "s".
+The compiler reads the words of a scripting addition in another file
+of the bundle, its `aete` resource, which has only the plural names
+that are written there. So it refuses `POSIX files of x`, and it reads
+`URLs of x` as a variable.
 
 With --write, the words that are not kept are taken out of the two
 files. The file of applications is written by the tool itself, so it
@@ -70,17 +83,18 @@ items = [('language', 'term', term['code'], term['name']) for term in language['
 items += [('language', 'enumerator', term['code'], term['name']) for term in language['enumerations']]
 items += [('Standard Additions', 'term', term['code'], term['name']) for term in additions.get('terms', [])]
 items += [('Standard Additions', 'enumerator', term['code'][4:], term['name']) for term in additions.get('constants', [])]
+items += [('Standard Additions', 'plural', term['code'], term['name']) for term in additions.get('plurals', [])]
 
 
 def compiled(form, only=None):
     """
     Compiles one line `set tN to <form with the word>` for each item
-    (of the kind `only`, when given). Returns what each line pushes
-    before its `set`, as a list of (first byte, instruction, constant),
-    and the answer of the compiler for each line it refuses.
+    of one of the kinds `only`. Returns what each line pushes before
+    its `set`, as a list of (first byte, instruction, constant), and
+    the answer of the compiler for each line it refuses.
     """
     lines = {'t%d' % index: 'set t%d to %s' % (index, form % item[3])
-             for index, item in enumerate(items) if only in (None, item[1])}
+             for index, item in enumerate(items) if item[1] in only}
     refused = {}
     while True:
         order = list(lines)
@@ -147,13 +161,14 @@ def as_type(steps):
 
 
 def as_class(steps):
-    """What `set t to every <word> of x` pushed."""
+    """What `set t to every <word> of x` pushed, or `set t to <plural> of x`."""
     if len(steps) == 3 and steps[1][2] and steps[1][1].startswith('PushLiteral') and steps[2][0] == '2d':
         return 'a class of items', stored(steps[1][2])
     return 'something else', None
 
 
-forms = [('%s', None, as_value), ('1 as %s', 'term', as_type), ('every %s of x', 'term', as_class)]
+forms = [('%s', ('term', 'enumerator'), as_value), ('1 as %s', ('term',), as_type),
+         ('every %s of x', ('term',), as_class), ('%s of x', ('plural',), as_class)]
 runs = [(read,) + compiled(form, only) for form, only, read in forms]
 
 dropped = []
@@ -161,7 +176,8 @@ reasons = {}
 for index, item in enumerate(items):
     origin, kind, code, name = item
     key = 't%d' % index
-    wanted = ('an enumerator',) if kind == 'enumerator' else ('a class', 'a global property', 'a property of it', 'a type', 'a class of items')
+    wanted = {'enumerator': ('an enumerator',), 'plural': ('a class of items',)}.get(
+        kind, ('a class', 'a global property', 'a property of it', 'a type', 'a class of items'))
     kept, first = False, None
     for read, pushed, refused in runs:
         if key in refused:
@@ -180,13 +196,14 @@ for index, item in enumerate(items):
         reasons.setdefault((origin, kind, first), []).append('%s %r' % (name, code))
 
 for (origin, kind, why), names in sorted(reasons.items()):
-    print('%4d  %-18s %-10s as a value, %s' % (len(names), origin, kind, why))
+    print('%4d  %-18s %-10s %s, %s' % (len(names), origin, kind, 'before `of`' if kind == 'plural' else 'as a value', why))
     print('          ' + '; '.join(names))
 for origin in ('language', 'Standard Additions'):
-    for kind in ('term', 'enumerator'):
+    for kind in ('term', 'enumerator', 'plural'):
         total = sum(1 for item in items if item[:2] == (origin, kind))
         gone = sum(1 for item in dropped if item[:2] == (origin, kind))
-        print('%s, %ss: %d in the file, %d kept, %d not kept' % (origin, kind, total, total - gone, gone))
+        if total:
+            print('%s, %ss: %d in the file, %d kept, %d not kept' % (origin, kind, total, total - gone, gone))
 
 if '--write' in sys.argv:
     def gone(origin, kind, code, name):
@@ -210,7 +227,15 @@ if '--write' in sys.argv:
                                 if (t['code'], t['name']) in left or not gone(origin, 'enumerator', t['code'], t['name'])]
     # A class that has no name any more has no plural name.
     named = {t['code'] for t in additions['terms']}
-    additions['plurals'] = [t for t in additions.get('plurals', []) if t['code'] in named]
+    additions['plurals'] = [t for t in additions.get('plurals', [])
+                            if t['code'] in named and not gone(origin, 'plural', t['code'], t['name'])]
+    # A code that has no name any more names no class and no property.
+    additions['classes'] = [t for t in additions.get('classes', []) if t['code'] in named]
+    additions['properties'] = [code for code in additions.get('properties', []) if code in named]
+    # A second code of a word goes with its word.
+    additions['second_codes'] = [code for code in additions.get('second_codes', []) if code in named]
+    kept = {t['code'] for t in additions['constants']}
+    additions['second_constants'] = [code for code in additions.get('second_constants', []) if code in kept]
     edited = os.path.join(work, 'applications.json')
     with open(edited, 'w', encoding='utf-8') as out:
         json.dump(store, out, ensure_ascii=False)

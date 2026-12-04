@@ -186,7 +186,9 @@ package struct StackCheck: Sendable {
  AppleScript.framework. The sizes of the object specifiers are those of
  `_UASScriptSize`. One form is counted as the compiler writes it, with
  one value less: the word of a command that names a target (see
- `StackScan.commandIsAlone`).
+ `StackScan.commandIsAlone`). Another is counted with one value more:
+ a global of the language in the place of a part of an object (see
+ `StackScan.globalTakesCopy`).
 
  Call it for code that `shapeFindings` accepts: the blocks are taken
  from the same operands.
@@ -196,14 +198,18 @@ package struct StackCheck: Sendable {
    that uses scripting additions (see `Slot.blockValue`).
  - `command`: true for a literal that is an event identifier, the word
    of a command (see `StackScan.commandIsAlone`).
+ - `word`: true for a literal that is a code and not a name:
+   `PushGlobal` reads a global of the language with it (see
+   `StackScan.globalTakesCopy`).
  - `number`: the whole number that a literal of the function is, or
    `nil` for another literal.
  */
 package func stackFindings(
-    _ instructions: [Instruction], implicitTell: (Int) -> Bool = { _ in false }, command: (Int) -> Bool = { _ in false }, number: (Int) -> Int?,
+    _ instructions: [Instruction], implicitTell: (Int) -> Bool = { _ in false }, command: (Int) -> Bool = { _ in false },
+    word: (Int) -> Bool = { _ in false }, number: (Int) -> Int?,
 ) -> StackCheck {
     var scan = StackScan(instructions: instructions)
-    scan.run(number, command, implicitTell)
+    scan.run(number, command, implicitTell, word)
     return StackCheck(findings: scan.findings.listed, depths: scan.depths)
 }
 
@@ -625,18 +631,20 @@ struct StackScan {
 
     // MARK: - Instructions
 
-    mutating func run(_ number: (Int) -> Int?, _ command: (Int) -> Bool, _ implicitTell: (Int) -> Bool) {
+    mutating func run(_ number: (Int) -> Int?, _ command: (Int) -> Bool, _ implicitTell: (Int) -> Bool, _ word: (Int) -> Bool) {
         for index in self.instructions.indices {
             self.index = index
             self.isReporting = true
             self.join(self.instructions[index].offset)
             self.isReporting = self.isLive
-            self.read(self.instructions[index], number, command, implicitTell)
+            self.read(self.instructions[index], number, command, implicitTell, word)
             self.depths.append(self.depth)
         }
     }
 
-    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?, _ command: (Int) -> Bool, _ implicitTell: (Int) -> Bool) {
+    mutating func read(
+        _ instruction: Instruction, _ number: (Int) -> Int?, _ command: (Int) -> Bool, _ implicitTell: (Int) -> Bool, _ word: (Int) -> Bool,
+    ) {
         let name = instruction.mnemonic
         if instruction.opcode.endsStatement, let block = self.blocks.last {
             if block.inExpression {
@@ -650,7 +658,12 @@ struct StackScan {
             self.push(command(index) ? .command : number(index).map(Slot.number) ?? .value)
         case let .pushInteger(value):
             self.push(.number(value))
-        case .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushGlobal, .pushParentVariable:
+        case .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushParentVariable:
+            self.push(.value)
+        case let .pushGlobal(index):
+            if self.globalTakesCopy(index, word) {
+                self.take()
+            }
             self.push(.value)
         case .pushUndefined:
             self.push(.undefined)
@@ -899,6 +912,40 @@ struct StackScan {
     }
 
     /**
+     True when `PushGlobal` reads a global of the language in the place
+     of a part of an object: an end of a range, or a side of the test
+     of a filter.
+
+     For each such place the compiler makes a copy of the container. A
+     part takes the copy as its container. A value that is no part does
+     not use the copy, so `Pop` removes it first. For a word like `tab`
+     the compiler writes no `Pop`, as for a part, and then it writes
+     the global, which takes no container:
+
+     ```
+     text 1 thru 3 of x         …, GCSwap, Pop, Push3, MakeObjectAlias
+     text 1 thru length of x    …, GCSwap, PushLiteral 'leng', MakeObjectAlias, MakeObjectAlias
+     text 1 thru tab of x       …, GCSwap, PushGlobal 'tab ', MakeObjectAlias
+     ```
+
+     So the instructions leave one value more than they take. It is
+     what the compiler writes, and the source that is printed compiles
+     back to it, so it is no finding: the global is counted as a part,
+     which takes the copy. The form is known by the instructions
+     around it (see `globalStandsForPart`). No other compiled code
+     that was seen has `PushGlobal` there: a global of the script,
+     whose literal is a name, has its `Pop`, and so has the word
+     `return`.
+
+     The system does not take the copy. So this count is right only
+     for the code of the compiler. The decompiler checks that the
+     global is used as the compiler uses it: see `State.pushGlobal`.
+     */
+    func globalTakesCopy(_ index: Int, _ word: (Int) -> Bool) -> Bool {
+        word(index) && globalStandsForPart(after: self.previous, before: self.following)
+    }
+
+    /**
      `PopVariable` and `SetData` set their target at once, from the
      value on top. A reader gives the target the value that ends the
      statement. The two are the same value when the statement ends
@@ -1012,5 +1059,28 @@ private extension Int {
     /** `1 value`, `3 values`. */
     var values: String {
         self == 1 ? "1 value" : "\(self) values"
+    }
+}
+
+/**
+ True for the instructions around a global of the language that
+ stands in the place of a part of an object (see
+ `StackScan.globalTakesCopy`). The compiler writes it in two places:
+
+ ```
+ a first end, a left side      Dup, PushGlobal, GCSwap
+ a second end, a right side    GCSwap, PushGlobal, MakeObjectAlias range
+                               GCSwap, PushGlobal, MakeComp
+ ```
+
+ - `previous`: the instruction before `PushGlobal`.
+ - `following`: the instruction after it.
+ */
+package func globalStandsForPart(after previous: Opcode?, before following: Opcode?) -> Bool {
+    switch (previous, following) {
+    case (.dup?, .gcSwap?), (.gcSwap?, .makeObjectAlias(form: .range)?), (.gcSwap?, .makeComp?):
+        true
+    default:
+        false
     }
 }

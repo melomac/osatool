@@ -300,7 +300,11 @@ final class State {
     var patternParts: [PatternPart] = []
     /** The value the parts come from. */
     var patternBase: any Expr?
-    /** The last container removed after its parts were made: see `sharedContainer`. */
+    /**
+     The object that the last `Pop` removed, when the value under it
+     is made from that object: see `sharedContainer`. `nil` when the
+     last `Pop` removed any other value.
+     */
     var sharedContainerSeen: any Expr?
     var previous: Opcode?
     /** The instruction before `previous`. */
@@ -347,6 +351,14 @@ final class State {
     var definedLiterals: [Int] = []
     /** True once an instruction was found to run with other values than the ones read: see `Decompiler.stackCheck`. */
     var usesOtherValues = false
+    /**
+     The globals of the language that took the copy of a container
+     (see `pushGlobal`), each with the copy and the offset of its
+     instruction. A range of that container, or the test of a filter,
+     takes its global out of the list. One that stays was not read as
+     the system runs it: see `Decompiler.read`.
+     */
+    var partGlobals: [(word: Keyword, copy: any Expr, offset: Int)] = []
     /**
      The names of `on error` lines that are printed as another name,
      in lower case, each with the name printed: see
@@ -656,9 +668,11 @@ final class State {
             // `set` and `copy` read the value they take: the variable
             // was not read for itself (see `SourceFormatter.variable`).
             (copied.value as? Variable)?.isRead = false
+            (copied.value as? Keyword)?.isRead = false
             self.emit(Copy(source: copied.value, target: self.pending))
         } else {
             (value as? Variable)?.isRead = false
+            (value as? Keyword)?.isRead = false
             self.emit(SetStmt(target: self.pending, value: value))
         }
         self.pending = nil

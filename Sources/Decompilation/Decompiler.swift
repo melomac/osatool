@@ -1357,7 +1357,10 @@ final class Decompiler {
         let isUnstructured = !shape.isEmpty
         // Such code is printed with the jumps it makes: see `RunPlan`.
         let plan = isUnstructured
-            ? runPlan(function.code, listed: decoded.instructions, findings: shape, command: function.isCommand(literal:), number: function.wholeNumber(ofLiteral:))
+            ? runPlan(
+                function.code, listed: decoded.instructions, findings: shape,
+                command: function.isCommand(literal:), word: function.isCode(literal:), number: function.wholeNumber(ofLiteral:),
+            )
             : nil
         // Its stack is followed on the paths a run can take: what is found there is said in the source too.
         _ = try self.report(plan?.stackFindings ?? [], of: function)
@@ -1525,6 +1528,16 @@ final class Decompiler {
             state.assignPending(state.read(state.pop()))
         }
         state.flushPatternParts()
+        // A global that took the copy of a container, and that no range of that container and
+        // no filter has: the system keeps the copy, and it goes on with other values.
+        if let left = state.partGlobals.first {
+            let message = "PushGlobal reads a global in the place of a part of an object, and no range or filter has it: \(otherValuesNote)"
+            self.report(function.offset, at: left.offset, message)
+            if self.options.strict {
+                throw ScriptError(message)
+            }
+            differs = true
+        }
         return differs
     }
 
@@ -1651,7 +1664,10 @@ final class Decompiler {
     func stackCheck(_ decoded: DecodedFunction, of function: Function) -> StackCheck {
         // The same `tell` blocks that `State.isImplicitTell` does not print.
         let implicitTell = { index in self.usesScriptingAdditions && function.isCurrentApplication(literal: index) }
-        return stackFindings(decoded.instructions, implicitTell: implicitTell, command: function.isCommand(literal:), number: function.wholeNumber(ofLiteral:))
+        return stackFindings(
+            decoded.instructions, implicitTell: implicitTell,
+            command: function.isCommand(literal:), word: function.isCode(literal:), number: function.wholeNumber(ofLiteral:),
+        )
     }
 
     /**

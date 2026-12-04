@@ -22,10 +22,19 @@ package let terminologyStoreSchemaVersion = 1
                          "parameters": [{ "code": "by  ", "name": "by", "type": "property" }] }],
        "terms":       [{ "code": "cfol", "name": "folder" }],
        "enumerators": [{ "code": "snam", "name": "name" }],
-       "constants":   [{ "code": "earrsnam", "name": "name" }] }
+       "constants":   [{ "code": "earrsnam", "name": "name" }],
+       "plurals":     [{ "code": "cfol", "name": "folders" }],
+       "classes":     [{ "code": "cfol", "name": "folder" }],
+       "properties":  ["desk"] }
    ]
  }
  ```
+
+ `terms` has one word for each code. `classes` and `properties` say
+ what a word names: the name of the class with a code, and the codes
+ that name a property (see `ScriptingDictionary`). A file that an
+ older version of the tool wrote has `terms` only, and it is read as
+ before.
 
  Lists are sorted by code, so two versions of a file can be compared.
 
@@ -104,6 +113,11 @@ package struct TerminologyStore: Sendable {
                 ("enumerators", entries(dictionary.enums.map { ($0.key.rawValue, $0.key.text, $0.value) })),
                 ("constants", entries(dictionary.constants.map { ($0.key.rawValue, $0.key.text, $0.value) })),
                 ("plurals", entries(dictionary.plurals.map { ($0.key.rawValue, $0.key.text, $0.value) })),
+                ("classes", entries(dictionary.classes.map { ($0.key.rawValue, $0.key.text, $0.value) })),
+                ("properties", dictionary.properties.sorted { $0.rawValue < $1.rawValue }.map { .string($0.text) }),
+                ("second_codes", dictionary.secondCodes.sorted { $0.rawValue < $1.rawValue }.map { .string($0.text) }),
+                ("second_constants", dictionary.secondConstants.sorted { $0.rawValue < $1.rawValue }.map { .string($0.text) }),
+                ("keywords", dictionary.keywords.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.map { .string($0) }),
                 ("reserved_words", dictionary.reservedWords.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.map { .string($0) }),
                 ("variable_words", entries(dictionary.variableWords.map { ($0.key.rawValue, $0.key.text, $0.value) })),
             ]
@@ -147,6 +161,10 @@ extension ScriptingDictionary {
         self.enums = self.enums.filter { isFree($0.key) }
         self.constants = self.constants.filter { registry.constants[$0.key] == nil }
         self.plurals = self.plurals.filter { self.terms[$0.key] != nil }
+        self.classes = self.classes.filter { self.terms[$0.key] != nil }
+        self.properties = self.properties.filter { self.terms[$0] != nil }
+        self.secondCodes = self.secondCodes.filter { self.terms[$0] != nil }
+        self.secondConstants = self.secondConstants.filter { self.constants[$0] != nil }
     }
 }
 
@@ -156,12 +174,38 @@ package extension ScriptingDictionary {
      defined keeps its meaning.
      */
     mutating func merge(_ other: ScriptingDictionary) {
+        // A name that is here with another code keeps the code that is here:
+        // the code of the other dictionary is a second code of the word.
+        // The files of a script suite do not give the order of its words (see
+        // `WordReading.several`), so none of its codes is noted: the word is then
+        // the word of several codes.
+        let first = other.usesCocoaSuites ? FirstCodes() : self.firstCodes
+        for (code, name) in other.classes where self.terms[code] == nil && !other.secondCodes.contains(code) {
+            if let known = first.classes[name.lowercased()], known != code {
+                self.secondCodes.insert(code)
+            }
+        }
+        for code in other.properties where self.terms[code] == nil && !other.secondCodes.contains(code) && other.classes[code] == nil {
+            if let name = other.terms[code], let known = first.properties[name.lowercased()], known != code {
+                self.secondCodes.insert(code)
+            }
+        }
+        for (code, name) in other.constants where self.constants[code] == nil && !other.secondConstants.contains(code) {
+            if let known = first.constants[name.lowercased()], known != code {
+                self.secondConstants.insert(code)
+            }
+        }
+        self.secondCodes.formUnion(other.secondCodes.filter { self.terms[$0] == nil })
+        self.secondConstants.formUnion(other.secondConstants.filter { self.constants[$0] == nil })
         self.sources.append(contentsOf: other.sources.filter { !self.sources.contains($0) })
         self.commands.merge(other.commands) { current, _ in current }
         self.terms.merge(other.terms) { current, _ in current }
         self.enums.merge(other.enums) { current, _ in current }
         self.constants.merge(other.constants) { current, _ in current }
         self.plurals.merge(other.plurals) { current, _ in current }
+        self.classes.merge(other.classes) { current, _ in current }
+        self.properties.formUnion(other.properties)
+        self.keywords.formUnion(other.keywords)
         self.reservedWords.formUnion(other.reservedWords)
         self.variableWords.merge(other.variableWords) { current, _ in current }
         if self.bundleID.isEmpty {
@@ -210,11 +254,18 @@ private struct StoreDictionary: Decodable {
     var enumerators: [StoreEntry]?
     var constants: [StoreEntry]?
     var plurals: [StoreEntry]?
+    var classes: [StoreEntry]?
+    var properties: [String]?
+    var secondCodes: [String]?
+    var secondConstants: [String]?
+    var keywords: [String]?
     var reservedWords: [String]?
     var variableWords: [StoreEntry]?
 
     enum CodingKeys: String, CodingKey {
-        case name, id, sources, commands, terms, enumerators, constants, plurals
+        case name, id, sources, commands, terms, enumerators, constants, plurals, classes, properties, keywords
+        case secondCodes = "second_codes"
+        case secondConstants = "second_constants"
         case reservedWords = "reserved_words"
         case variableWords = "variable_words"
     }
@@ -222,6 +273,7 @@ private struct StoreDictionary: Decodable {
     func dictionary() throws -> ScriptingDictionary {
         var dictionary = ScriptingDictionary(name: self.name, sources: self.sources ?? [])
         dictionary.reservedWords = Set(self.reservedWords ?? [])
+        dictionary.keywords = Set(self.keywords ?? [])
         dictionary.bundleID = self.id ?? ""
         do {
             for item in self.commands ?? [] {
@@ -244,6 +296,18 @@ private struct StoreDictionary: Decodable {
             }
             for item in self.plurals ?? [] {
                 try dictionary.plurals[Code4(parsing: item.code)] = item.name
+            }
+            for item in self.classes ?? [] {
+                try dictionary.classes[Code4(parsing: item.code)] = item.name
+            }
+            for item in self.properties ?? [] {
+                try dictionary.properties.insert(Code4(parsing: item))
+            }
+            for item in self.secondCodes ?? [] {
+                try dictionary.secondCodes.insert(Code4(parsing: item))
+            }
+            for item in self.secondConstants ?? [] {
+                try dictionary.secondConstants.insert(EventCode(parsing: item))
             }
             for item in self.variableWords ?? [] {
                 try dictionary.variableWords[Code4(parsing: item.code)] = item.name

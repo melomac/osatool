@@ -723,3 +723,13 @@ on f(quote)
     end repeat
     return s
 end f
+--- a handler and a script object whose name the compiler reads with the word before it
+on |styles|()
+    return 1
+end |styles|
+
+on t(x)
+    script |code|
+    end script
+    return {styles(), code}
+end t

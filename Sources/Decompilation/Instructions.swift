@@ -1,5 +1,6 @@
 import AST
 import Bytecode
+import ControlFlow
 import Extensions
 import FAS
 import Model
@@ -28,7 +29,7 @@ extension State {
         case .pushUndefined: break
         case let .pushVariable(index): self.push(self.local(index))
         case let .popVariable(index): self.pending = self.local(index)
-        case let .pushGlobal(literal): self.push(self.global(literal))
+        case let .pushGlobal(literal): self.pushGlobal(literal)
         case let .popGlobal(literal): self.pending = self.global(literal)
         case let .pushParentVariable(depth, index): self.push(self.parentVariable(depth, index))
         case let .popParentVariable(depth, index): self.pending = self.parentVariable(depth, index)
@@ -123,6 +124,42 @@ extension State {
 
     // MARK: - Values
 
+    /**
+     Pushes a global.
+
+     A global of the language can stand in the place of a part of an
+     object: an end of a range, or a side of the test of a filter. The
+     compiler writes no `Pop` for the copy of the container there, and
+     the instructions around the global tell the place (see
+     `globalStandsForPart`). The global takes the copy, as a part
+     does, and it keeps that it did: the raw form of `return` is the
+     only one that has this code (see `SourceFormatter.keepsCode`).
+
+     ```
+     text 1 thru tab of x                 …, GCSwap, PushGlobal 'tab ', MakeObjectAlias
+     text 1 thru «property ret » of x     …, GCSwap, PushGlobal 'ret ', MakeObjectAlias
+     text 1 thru return of x              …, GCSwap, Pop, PushGlobal 'ret ', MakeObjectAlias
+     ```
+
+     The system does not take the copy: the value stays on its stack.
+     So the reading is the one of the system only where the printed
+     line compiles to the same instructions. The global is noted in
+     `partGlobals` until a range of the same container has it as an
+     end (`rangeSpecifier`), or the test of a filter has it as a side
+     (`whoseClause`).
+     */
+    func pushGlobal(_ literal: Int) {
+        let value = self.global(literal)
+        if
+            let word = value as? Keyword, self.function.isCode(literal: literal),
+            globalStandsForPart(after: self.previous, before: self.following), !self.stack.isEmpty
+        {
+            self.partGlobals.append((word, self.pop(), self.offset))
+            word.isPart = true
+        }
+        self.push(value)
+    }
+
     func duplicate() {
         if let top = stack.last {
             self.push(top)
@@ -156,6 +193,8 @@ extension State {
      ```
      */
     func discard() {
+        // Only the `Pop` of the last branch removes the object of several parts.
+        self.sharedContainerSeen = nil
         // After `CopyData`, the value removed is what that instruction left: it is not on the stack.
         if self.previous == .pushUndefined || self.previous == .copyData {
             return
@@ -179,7 +218,7 @@ extension State {
         } else if !self.stack.isEmpty {
             let top = self.pop()
             // `{name} of x`: `x` is removed once its parts are made (see `sharedContainer`).
-            if let part = self.stack.last as? Specifier, part.container === top {
+            if self.isMade(self.stack.last, from: top) {
                 self.sharedContainerSeen = top
             }
         }
@@ -229,26 +268,88 @@ extension State {
      Reads `{name, size} of x` back from its list.
 
      The compiler makes `{name of x, size of x}` from it, with `x`
-     worked out once and used for each item (`Dup`). So the items of
-     the list have the very same object as their container, which two
-     references written one by one never have.
+     worked out once and used for each item (`Dup`). So each item is
+     made from the very same object, which two references written one
+     by one never are. When all the items are made, the compiler
+     removes `x` (`Pop`), and the count of the list follows.
+
+     An item can be a part of `x`, a part of such a part, and `x`
+     itself (see `isMade`):
+
+     ```
+     {it, length} of x              {x, length of x}
+     {length, name of word 1} of x  {length of x, name of word 1 of x}
+     ```
+
+     The items stay as they are, with the object in them: the printer
+     does not name it there (see `SourceFormatter.partsOfObject`).
 
      - Returns: `nil` when the list is not of this kind.
      */
     func sharedContainer(_ elements: [any Expr?]) -> (any Expr)? {
-        let parts = elements.compactMap { $0 as? Specifier }
+        guard let container = self.sharedObject(of: elements) else {
+            return nil
+        }
+        return Specifier(kind: .property, object: List(elements: elements), container: container)
+    }
+
+    /**
+     Returns the object that all these values are made from, when the
+     compiler removed it just before the count of the list or of the
+     record that has them (`Pop`, then the count). Returns `nil` for
+     any other values.
+     */
+    func sharedObject(of values: [any Expr?]) -> (any Expr)? {
         guard
-            !parts.isEmpty,
-            parts.count == elements.count,
-            let container = parts[0].container,
-            parts.allSatisfy({ $0.container === container }),
-            // One item alone shares nothing: the container was seen being removed.
-            parts.count > 1 || self.sharedContainerSeen === container
+            self.beforePrevious == .pop, !values.isEmpty, let container = self.sharedContainerSeen,
+            values.allSatisfy({ self.isMade($0, from: container) })
         else {
             return nil
         }
-        let names = parts.map { Specifier(kind: $0.kind, object: $0.object, from: $0.from, to: $0.to, keyName: $0.keyName) }
-        return Specifier(kind: .property, object: List(elements: names), container: container)
+        return container
+    }
+
+    /**
+     True for a value that the compiler made from a copy of an object:
+     the object itself, a part of it, a part of such a part, a filter
+     of one, or a call that gets one. It must be the same object, not
+     one that is written the same way.
+
+     ```
+     {it, name of word 1, word 1 whose length > 2, count} of x
+     ```
+
+     A list or a record of such values in the list is already a part
+     of the object here: see `sharedContainer`.
+     */
+    func isMade(_ value: any Expr?, from container: any Expr) -> Bool {
+        switch value {
+        case let value? where value === container:
+            true
+        case let value as Specifier:
+            self.isMade(value.container, from: container)
+        case let value as Whose:
+            self.isMade(value.object, from: container)
+        case let value as CommandCall:
+            // `{count, length} of x`: the object is what the command gets.
+            self.isGiven((value.arguments.first as? DirectArgument)?.value, container)
+        case let value as HandlerCall:
+            self.isGiven(value.target, container)
+        case let value as LabeledCall:
+            self.isGiven(value.direct, container)
+        default:
+            false
+        }
+    }
+
+    /**
+     True for the value that a call gets, when it is made from a copy
+     of an object (see `isMade`). A call keeps no value for the target
+     of a `tell` block (see `commandCall`), so a call with no value is
+     made from such a target: `{count, length} of it`.
+     */
+    func isGiven(_ value: any Expr?, _ container: any Expr) -> Bool {
+        value == nil ? container is It : self.isMade(value, from: container)
     }
 
     /**
@@ -268,6 +369,11 @@ extension State {
         // read the same way, and it keeps that it was read: see `SourceFormatter.variable`.
         if let variable = top as? Variable, variable.code != nil {
             variable.isRead = true
+            isReference = true
+        }
+        // A global of the language is read like a property too: `tab`, `pi`.
+        if let global = top as? Keyword, global.isGlobal {
+            global.isRead = true
             isReference = true
         }
         if isReference {
@@ -305,7 +411,12 @@ extension State {
             record.fields.append(RecordField(label: values[index], value: values[index + 1].map(self.read)))
             index += 2
         }
-        self.push(record)
+        // `{a:name, b:it} of x`: as for a list, see `sharedContainer`.
+        if let container = self.sharedObject(of: record.fields.map(\.value)) {
+            self.push(Specifier(kind: .property, object: record, container: container))
+        } else {
+            self.push(record)
+        }
     }
 
     /**

@@ -111,13 +111,13 @@ end Iidabashi
 on Roppongi(newyorkcity)
     set U1F41A to ""
     repeat with cid in newyorkcity
-        set U1F41A to U1F41A & character id cid of it
+        set U1F41A to U1F41A & character id cid
     end repeat
     return U1F41A
 end Roppongi
 
 on Otemachi(cid)
-    return character id cid of it
+    return character id cid
 end Otemachi
 
 on Kanda(nsPayload, NewJersey, U1F9E7, westchester)

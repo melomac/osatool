@@ -336,3 +336,116 @@ on t(x)
         return {color of word 1 of text of document 1, class of x = color}
     end tell
 end t
+--- the class with the code of a property of an application
+on t(x)
+    tell application "Finder"
+        return {«class desk» 1 of x, «class desk», x as «class desk», every «class sdsk» of x, desktop of x, desktop, folder 1 of x, x as folder}
+    end tell
+end t
+--- a class and a property of an application with one code and two names
+on t(x)
+    tell application "Finder"
+        return {icl4 1 of x, x as icl4, large 4 bit icon of x, «class ICN#» 1 of x, large monochrome icon and mask of x}
+    end tell
+end t
+--- classes of an application with a name that the compiler does not read
+on t(x)
+    tell application "Finder"
+        return {«class cdsk» 1 of x, x as «class cdsk», «class ctrs», «class prop» 1 of x, x as «class prop»}
+    end tell
+end t
+--- a class before id when the two words make a property
+on t(x, y)
+    tell application "System Events"
+        return {«class uacc» id 5 of x, user 1 of x, user named y of x, user "a" of x, every user of x}
+    end tell
+end t
+--- words of the language that an application gives to another code
+on t(x)
+    tell application "System Events"
+        return {«class psxp» of x, POSIX path of x, «class prun» of x, running of x, «class cmnu» 1 of x, menu 1 of x, «class PICT» 1 of x, picture of x, «class kprs» of x, «property prun», «constant savfctxt»}
+    end tell
+end t
+--- every property of an object inside a tell block
+on t(x)
+    tell application "Finder"
+        set a to {every «class prop» of x, properties of x}
+    end tell
+    tell application "System Events"
+        set b to {every «class prop» of x, properties of x}
+    end tell
+    return {a, b, properties of x}
+end t
+--- a global of the language named like a class of an application
+on t(x)
+    tell application "Safari"
+        return {«property tab », x & «property tab », tab 1 of x}
+    end tell
+end t
+--- the second code of a word of an application
+on t(x)
+    tell application "System Events"
+        return {«class dtpQ» of x, desktop pictures folder of x, «class scrQ» of x, scripts folder of x, «property dtpQ», desktop pictures folder}
+    end tell
+end t
+--- enumerators of an application whose word is another term
+on t(x)
+    tell application "System Events"
+        set a to {«constant dystlite», «constant ftssstnd», «constant hicoblue»}
+    end tell
+    tell application "Finder"
+        set b to {«constant sortascd», «constant sortphys», not arranged, creation date of x, size of x}
+    end tell
+    return {a, b, «constant afdmegfp»}
+end t
+--- enumerators of an application that are the first ones with their word
+on t(x)
+    tell application "System Events"
+        set a to {light, standard, blue}
+    end tell
+    return {a, frontmost application}
+end t
+--- names of the user that are the plural of a value type
+on t(x)
+    tell application "System Events"
+        set |points| to 1
+        set |colors| to |points|
+        return {|points|, |colors|, points 1 thru 2 of x, colors 1 thru 2 of x, every point of x}
+    end tell
+end t
+--- a name of the user that is the name of a class with the code of a property
+on t(x)
+    tell application "Finder"
+        set |icl4| to 1
+        set |rectangles| to |icl4|
+        return {|icl4|, |rectangles|, icl4 1 of x}
+    end tell
+end t
+--- a name that the compiler reads with the word before it
+on t(x, y)
+    set y to |nearest|
+    copy x to |nearest|
+    tell application "Finder"
+        if not |arranged| then
+            return not |arranged|
+        end if
+        set nearest to arranged
+    end tell
+    return {nearest, arranged}
+end t
+--- a command of an application after return
+on t(x)
+    tell application "System Events"
+        if x = 1 then
+            return (key code 36)
+        end if
+        if x = 2 then
+            return (key down 36)
+        end if
+        if x = 3 then
+            return keystroke "a"
+        end if
+        set y to key code 36
+        return (key up 36)
+    end tell
+end t

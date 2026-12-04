@@ -208,3 +208,23 @@ on f(x)
     set d to styled text 1 of x
     return styled text
 end f
+--- the global return read with its code
+on t(x)
+    if x is 1 then return {x, «property ret », return, x & return}
+    if «property ret » then set a to return
+    repeat «property ret » times
+        set b to get «property ret »
+    end repeat
+    set c to a reference to «property ret »
+    return item «property ret » of x
+end t
+--- a get around a global of the language
+on t(x)
+    log (get tab)
+    log tab
+    return {(get tab) & x, tab & x, pi, minutes, seconds}
+end t
+--- the global with the code of seconds
+on t(x)
+    return {«property scnd», seconds, minutes}
+end t

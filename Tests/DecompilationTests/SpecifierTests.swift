@@ -100,28 +100,43 @@ import Testing
 }
 
 /**
- `{name, size} of x`: the compiler works `x` out once, so the items of
- the list have the very same object as their container.
+ `{name, size} of x`: the compiler works `x` out once, so each item of
+ the list is made from the very same object. `Pop` removes this object
+ when the items are made, and the count of the list follows.
  */
-@Test func `one container for the items of a list`() throws {
+@Test func `one object for the items of a list`() throws {
     let s = try contractState()
     let x = Variable(name: "x")
     func property(_ name: String, of container: any Expr) -> Specifier {
         Specifier(kind: .property, object: Keyword(fallback: name), container: container)
     }
-    let shared = try #require(s.sharedContainer([property("name", of: x), property("size", of: x)]) as? Specifier)
+    /** The list of these items, when `Pop` removes `object` above them and the count follows. */
+    func list(_ items: [any Expr], removing object: any Expr) -> Specifier? {
+        s.stack = items + [object]
+        s.discard()
+        s.beforePrevious = .pop
+        return s.sharedContainer(s.stack) as? Specifier
+    }
+    let shared = try #require(list([property("name", of: x), property("size", of: x)], removing: x))
     #expect(shared.container === x)
-    #expect(((shared.object as? List)?.elements.first as? Specifier)?.container == nil)
     #expect((shared.object as? List)?.elements.count == 2)
+    // The items keep the object. The printer does not name it in them.
+    #expect(((shared.object as? List)?.elements.first as? Specifier)?.container === x)
+    // One item alone, the object itself, and a part of a part.
+    #expect(list([property("name", of: x)], removing: x) != nil)
+    #expect(list([x, property("name", of: property("size", of: x))], removing: x) != nil)
 
-    // Two references written one by one have two containers.
-    #expect(s.sharedContainer([property("name", of: x), property("size", of: Variable(name: "x"))]) == nil)
-    // One item alone shares nothing, unless its container was seen being removed.
-    #expect(s.sharedContainer([property("name", of: x)]) == nil)
-    s.stack = [property("name", of: x), x]
+    // Two references written one by one have two objects.
+    #expect(list([property("name", of: x), property("size", of: Variable(name: "x"))], removing: x) == nil)
+    // A value is not made from the object.
+    #expect(list([NumberLiteral(integer: 1), property("name", of: x)], removing: x) == nil)
+    // The `Pop` must be the instruction before the count.
+    s.stack = [property("name", of: x), property("size", of: x), x]
     s.discard()
-    #expect(s.sharedContainer(s.stack) != nil)
-    #expect(s.sharedContainer([NumberLiteral(integer: 1), property("name", of: x)]) == nil)
+    s.beforePrevious = .dup
+    #expect(s.sharedContainer(s.stack) == nil)
+    // A `Pop` that removes another value tells nothing about the list.
+    #expect(list([property("name", of: x), property("size", of: x)], removing: Variable(name: "x")) == nil)
 }
 
 /**

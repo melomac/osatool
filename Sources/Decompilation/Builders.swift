@@ -141,7 +141,10 @@ extension State {
 
     /**
      `every item of x`. The compiler stores `properties of x` as every
-     `prop` of x; like osadecompile, the tool prints the word.
+     `prop` of x; like osadecompile, the tool prints the word. Inside a
+     `tell` block the word is a property of the application, and the
+     printer writes the class with its code there
+     (`SourceFormatter.everyProperty`).
      */
     func everySpecifier() -> Specifier {
         let object = self.pop()
@@ -200,24 +203,78 @@ extension State {
 
     /**
      `items 2 thru 4 of x`. The compiler keeps the container twice while
-     it works out the ends; a copy that is still there is removed.
+     it works out the ends, and each end takes or removes its copy
+     (see `SourceFormatter.rangeEnd`). So no copy is left here. The
+     value under the range can be the same object, when the range is
+     itself the first end of another range:
+
+     ```
+     text from words 1 thru 2 to 9 of x     x, 'ctxt', x | x, 'cwor', 1, 2
+     ```
      */
     func rangeSpecifier() -> Specifier {
         let to = self.pop()
         let from = self.pop()
         let object = self.pop()
         let container = self.pop()
-        if let top = stack.last, top === container {
-            _ = self.pop()
-        }
+        // A global that took a copy of this container is an end of its range: see `pushGlobal`.
+        self.partGlobals.removeAll { ($0.word === from || $0.word === to) && $0.copy === container }
         return Specifier(kind: .range, object: object, container: container, from: from, to: to)
     }
 
-    /** `object whose test`. */
+    /**
+     `object whose test`. A global that took a copy of the tested
+     object is a side of a comparison of the test: see `pushGlobal`.
+     */
     func whoseClause() -> Whose {
         let predicate = self.pop()
         let target = self.pop()
+        self.usePartGlobals(in: predicate)
         return Whose(object: target, predicate: predicate)
+    }
+
+    /**
+     Takes out of `partGlobals` the globals that are a side of a
+     comparison of this test, when the copy that they took is the
+     tested object: the literal of class 19 (see `It.isTested`).
+
+     A side can be a list, and the compiler writes each item of that
+     list as a part of the tested object too:
+
+     ```
+     every item of x whose name is in {tab, linefeed}
+     ```
+     */
+    func usePartGlobals(in test: any Expr) {
+        if let unary = test as? Unary, unary.op == .not, let value = unary.value {
+            self.usePartGlobals(in: value)
+            return
+        }
+        guard let binary = test as? Binary else {
+            return
+        }
+        for side in [binary.left, binary.right].compactMap(\.self) {
+            if binary.op == .and || binary.op == .or {
+                self.usePartGlobals(in: side)
+            } else {
+                self.usePartGlobals(side: side)
+            }
+        }
+    }
+
+    /** Does it for one side of a comparison: a global, or a list or a record that has globals. */
+    func usePartGlobals(side: any Expr) {
+        if let list = side as? List {
+            for case let item? in list.elements {
+                self.usePartGlobals(side: item)
+            }
+        } else if let record = side as? Record {
+            for case let value? in record.fields.map(\.value) {
+                self.usePartGlobals(side: value)
+            }
+        } else {
+            self.partGlobals.removeAll { $0.word === side && ($0.copy as? It)?.isTested == true }
+        }
     }
 
     /**

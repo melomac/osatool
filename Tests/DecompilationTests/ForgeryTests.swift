@@ -204,21 +204,22 @@ private let definesLiteral: [UInt8] = [0x4c, 0x00, 0x00, 0x0f]
 
 /**
  The values this tool holds are compared with those the system has,
- after each instruction. Here the code keeps three copies of `v`, and
- the range takes one: this tool takes two, because the compiler never
- leaves a copy there.
+ after each instruction. The compiler writes `PushIt` before
+ `PositionalContinue`, and this tool takes the value there only when
+ it is `it`. Here a variable is in that place: the system takes it,
+ and this tool does not.
 
  ```
- PushVariable v, Dup, Dup, PushLiteral, Push1, Push2, MakeObjectAlias range
- GCSwap, Pop, GCSwap, Pop, Return
+ continue f(1)     PushMe, Push1, Push1, PushNext, PushIt, PositionalContinue, Return
+ here              PushMe, Push1, Push1, PushNext, PushVariable v, PositionalContinue, Return
  ```
  */
 @Test func `values read in another way than the system takes them are reported`() throws {
-    let code: [UInt8] = [0xa0, 0x5b, 0x5b, 0xe0, 0x6b, 0x6c, 0x32, 0x5c, 0x5a, 0x5c, 0x5a, 0x0f]
+    let code: [UInt8] = [0x29, 0x6b, 0x6b, 0x64, 0xa0, 0x4a, 0x00, 0x00, 0x0f]
     let decompiler = try makeDecompiler()
-    let main = try #require(Function(offset: 2, vector: functionVector("main", variables: ["v"], literals: [bytes("item")], code: code)))
+    let main = try #require(Function(offset: 2, vector: functionVector("f", variables: ["v"], literals: [bytes("f")], code: code)))
     let handler = try decompiler.function(main, [])
-    #expect(decompiler.diagnostics.first?.description == "decompile at 0x6: MakeObjectAlias leaves 2 values to read where the system has 3: the handler may not run with the values printed")
+    #expect(decompiler.diagnostics.first?.description == "decompile at 0x5: PositionalContinue leaves 3 values to read where the system has 1: the handler may not run with the values printed")
     #expect((handler.body.first as? AST.Comment)?.text == otherValuesMark)
     // It is told once for a handler.
     #expect(decompiler.diagnostics.count { $0.message.hasSuffix(otherValuesNote) } == 1)

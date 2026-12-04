@@ -108,9 +108,10 @@ let fixture = """
     #expect(registry.scoped(to: "System Events").term("asup") == "application support folder")
     #expect(registry.term("ID  ") == "id")
     let id = try Code4(parsing: "ID  ")
-    // One application may give the code its own name. That name stays in
+    // One application may give a code its own name. That name stays in
     // the dictionary of this application only.
-    #expect(registry.dictionary("Calendar")?.terms[id] == "calendarIdentifier")
+    #expect(registry.term("cRGB") == "RGB color" && registry.dictionary("Terminal")?.terms["cRGB"] == "color")
+    #expect(registry.scoped(to: "Terminal").term("cRGB") == "color")
     let languageID = registry.languageTerm(id)
     #expect(languageID == "id", "language ID = \(String(describing: languageID)); want id")
     let rtyp = try Code4(parsing: "rtyp")
@@ -239,6 +240,70 @@ let fixture = """
     // The plural of `text` is `text`: an application cannot change that.
     #expect(terms.plural("ctxt") == "text")
     #expect(terms.plural("zzzz") == nil)
+    // `classes` is the plural of `class` only: `type class` has another code.
+    #expect(terms.plural("pcls") == "classes" && terms.plural("type") == nil)
+}
+
+/**
+ The compiler reads the words of Standard Additions in the `aete`
+ resource of its bundle, which has a plural name only for the classes
+ that are written with one. So it does not know the plural with an "s"
+ that the definition file would give to the two other classes.
+
+ Measured with `osacompile`: `web pages of x` is every web page,
+ `URLs of x` is a variable, and `POSIX files of x` is refused. See
+ `Scripts/compiler-words.py`, which takes the two names out.
+ */
+@Test func `Standard Additions has only the plural names the compiler knows`() throws {
+    let terms = try Registry.default()
+    #expect(terms.plural("html") == "web pages" && terms.plural("IPAD") == "Internet addresses")
+    #expect(terms.term("url ") == "URL" && terms.plural("url ") == nil)
+    #expect(terms.term("psxf") == "POSIX file" && terms.plural("psxf") == nil)
+}
+
+/**
+ A few words of the language are not the name of a class in every
+ form of a reference: the lexer gives them another token
+ (`TASLexer::CheckIdentifier`). Measured with `osacompile`, for every
+ class of the language table and each form: `W 1 of x`, `W "a" of x`,
+ `W id 5 of x`, `some W of x`, `middle W of x`, `W 1 thru 3 of x`,
+ `W before x`, `every W of x`, with a container and without.
+ */
+@Test func `the words that are not a class name in some forms of a reference`() throws {
+    let registry = try Registry.default()
+    let all: [ReferenceForm] = [.index, .key, .range, .every, .relative, .middle, .some]
+    func refused(_ word: String, _ code: Code4, in terms: Registry? = nil) -> [ReferenceForm] {
+        all.filter { (terms ?? registry).isNotClassWord(word, for: code, in: $0) }
+    }
+    // The token of a plural name, and the keyword `text`.
+    #expect(refused("text", "ctxt") == [.key, .relative, .some])
+    #expect(refused("styled text", "STXT") == [.key, .relative, .some])
+    #expect(refused("international text", "itxt") == [.key, .relative, .some])
+    // The keyword `reference`.
+    #expect(refused("reference", "obj ") == [.index, .key, .relative, .some] && registry.plural("obj ") == "references")
+    // A class name in every form.
+    #expect(refused("Unicode text", "utxt").isEmpty && refused("string", "TEXT").isEmpty && refused("item", "cobj").isEmpty)
+    // The word of an application for the code of `text` is a class name: `rich text id 5 of x`.
+    let mail = registry.scoped(to: "Mail")
+    #expect(mail.term("ctxt") == "rich text" && refused("rich text", "ctxt", in: mail).isEmpty)
+    // TextEdit has the word of the language, which stays the keyword.
+    let textEdit = registry.scoped(to: "TextEdit")
+    #expect(textEdit.term("ctxt") == "text" && refused("text", "ctxt", in: textEdit) == [.key, .relative, .some])
+}
+
+/**
+ `key` and `key kind` are properties of the language that name no
+ variable. They name no class either: the compiler refuses
+ `x as key` and `every key of x`, and it reads `key` alone as an
+ enumerator. The other properties are words that name a variable.
+ */
+@Test func `a property of the language is not the name of a class`() throws {
+    let registry = try Registry.default()
+    for (word, code) in [("key", "kMsg"), ("key kind", "kknd"), ("name", "pnam"), ("length", "leng")] as [(String, Code4)] {
+        #expect(registry.term(code) == word)
+        #expect(registry.isNotClassWord(word, for: code, alone: true) && registry.isNotClassWord(word, for: code, alone: false))
+    }
+    #expect(!registry.isNotClassWord("string", for: "TEXT", alone: true) && !registry.isNotClassWord("text", for: "ctxt", alone: false))
 }
 
 /**
@@ -272,9 +337,10 @@ let fixture = """
 }
 
 /**
- The name of some classes is also their plural: the compiler reads
- `text of x` as `every text of x`. `osacompile` gives the same code for
- the two forms with these classes, and not with `Unicode text`.
+ After `of`, the compiler reads the word of some classes as every
+ object of the class: `text of x` is `every text of x`. `osacompile`
+ gives the same code for the two forms with these classes, and not
+ with `Unicode text`.
  */
 @Test func `classes that are their own plural`() throws {
     let registry = try Registry.default()
@@ -290,9 +356,44 @@ let fixture = """
 }
 
 /**
- Before a constant, the compiler reads `text` as the class and stores a
- reference: `text of "abc"`. Measured with `osacompile` for the words
- that are their own plural, with `W of "abc"` and `every W of "abc"`.
+ For a class of an application, the code decides, not the plural name.
+ The compiler reads a class before `of` as the property with the code
+ of the class, and as every object only for the code `ctxt`
+ (`UASLiteral_CompileLocal`).
+
+ Measured with `osacompile` and a dictionary made for the test:
+
+ ```
+ sheep, plural sheep, code 'shep'     sheep of x is a property of x
+ ink, plural inks, code 'ctxt'        ink of x is every ink of x
+ goat, plural goats, code 'goat'      goat of x is a property of x
+ ```
+ */
+@Test func `only the code of text makes the word of a class its plural`() throws {
+    var registry = try Registry.default()
+    let plurals: [Code4: String] = ["shep": "sheep", "goat": "goats", "ctxt": "inks"]
+    registry.add(ScriptingDictionary(name: "Farm", terms: ["shep": "sheep", "goat": "goat", "ctxt": "ink"], plurals: plurals))
+    let farm = registry.scoped(to: "Farm")
+    #expect(farm.term("shep") == "sheep" && farm.plural("shep") == "sheep" && farm.term("ctxt") == "ink")
+    // `every sheep of x` keeps `every`: `sheep of x` is a property.
+    #expect(!farm.isOwnPlural("shep") && !farm.isOwnPlural("goat"))
+    // `ink` is not named like its plural, so `every` is written. That is right too.
+    #expect(!farm.isOwnPlural("ctxt") && !farm.isClassOfConstant("ctxt"))
+    // The property with the code of `ink` is not `ink of x`. For `sheep`,
+    // the raw form is kept: it is right whatever the dictionary declares first.
+    #expect(farm.isNotPropertyAfterOf("ctxt") && farm.isNotPropertyAfterOf("shep"))
+    #expect(!farm.isNotPropertyAfterOf("goat") && !farm.isNotPropertyAfterOf("zzzz"))
+    // The words of the language, and of Mail.
+    #expect(registry.isNotPropertyAfterOf("ctxt") && registry.isNotPropertyAfterOf("STXT") && !registry.isNotPropertyAfterOf("utxt"))
+    #expect(registry.scoped(to: "Mail").isNotPropertyAfterOf("ctxt") && !registry.scoped(to: "Mail").isNotPropertyAfterOf("mssg"))
+}
+
+/**
+ Before a constant, the compiler reads the class with the code `ctxt`
+ as the class and stores a reference: `text of "abc"`
+ (`UASComponent_ConstantFold`). Measured with `osacompile` for the
+ words that are their own plural, with `W of "abc"` and
+ `every W of "abc"`, and for `rich text` in Mail.
  */
 @Test func `a class that is read as the class before a constant`() throws {
     let registry = try Registry.default()
@@ -301,9 +402,9 @@ let fixture = """
     #expect(!registry.isClassOfConstant("STXT") && !registry.isClassOfConstant("itxt"))
     // Not their own plural, so `every` is always written.
     #expect(!registry.isClassOfConstant("utxt") && !registry.isClassOfConstant("cobj") && !registry.isClassOfConstant("zzzz"))
-    // TextEdit has the word of the language. The word of Mail was not measured.
+    // TextEdit has the word of the language. Mail has its own word for the same code.
     #expect(registry.scoped(to: "TextEdit").isClassOfConstant("ctxt"))
-    #expect(!registry.scoped(to: "Mail").isClassOfConstant("ctxt"))
+    #expect(registry.scoped(to: "Mail").isClassOfConstant("ctxt"))
 }
 
 /** The plurals are saved with a dictionary and read back. */
@@ -811,11 +912,17 @@ private func renaming(_ name: String, identifier: String = "") throws -> Scripti
     }
     #expect(registry.isClass("zzzz") == nil)
 
-    // A class of an application is known inside its block. A word of it that is no class is not told.
+    // A class of an application is known inside its block, and a property of it that is no class.
+    // `version` is a property of Finder and a class of the language: it is a class, as in Apple's formatter.
     let finder = registry.scoped(to: "Finder")
     #expect(finder.term("cfol") == "folder" && finder.isClass("cfol") == true)
-    #expect(finder.term("sdsk") == "startup disk" && finder.isClass("sdsk") == nil)
+    #expect(finder.term("sdsk") == "startup disk" && finder.isClass("sdsk") == false)
     #expect(finder.isClass("pnam") == false && finder.isClass("vers") == true)
+    // A file that an older tool saved has no list of classes and of properties: a word with no plural is not told.
+    var old = registry
+    old.add(ScriptingDictionary(name: "Old", terms: ["oldp": "old place", "oldc": "old car"], plurals: ["oldc": "old cars"]))
+    let oldScope = old.scoped(to: "Old")
+    #expect(oldScope.isClass("oldp") == nil && oldScope.isClass("oldc") == true)
 
     // An application with script suites has the class `color` of Cocoa. The word is a property
     // of the language, and it names a variable: inside the block it is the class.

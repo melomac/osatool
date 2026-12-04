@@ -152,6 +152,21 @@ package final class Keyword: Expr {
      */
     package var isGlobal = false
     /**
+     True when the compiler read the value of a global by itself
+     (`GetData` just after `PushGlobal`). Only the global `return`
+     needs it: its word is never read that way, and its raw form is
+     (see `SourceFormatter.keepsCode`).
+     */
+    package var isRead = false
+    /**
+     True for a global in the place of a part of an object, an end of
+     a range or a side of the test of a filter, when the code has no
+     `Pop` before it: `text 1 thru tab of x` (see
+     `State.pushGlobal`). Only the global `return` needs it: its word
+     has the `Pop`, and its raw form has none.
+     */
+    package var isPart = false
+    /**
      The event of a command, for a literal that is an event identifier.
      Such a literal names a property in one place: the target of `copy`
      or of `set` (see `CommandWord`). In any other place it is a value
@@ -271,7 +286,16 @@ package final class Me: Expr {
 }
 
 package final class It: Expr {
-    package init() {}
+    /**
+     True for the object that the test of a filter is about: inside
+     `whose`, the word `it` names this object and not the target of
+     the `tell` block (see `SourceFormatter.test`).
+     */
+    package var isTested: Bool
+
+    package init(isTested: Bool = false) {
+        self.isTested = isTested
+    }
 }
 
 /**

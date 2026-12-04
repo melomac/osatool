@@ -243,6 +243,18 @@ package final class Function {
     }
 
     /**
+     True when literal `index` is a code and not a name. With such a
+     literal, `PushGlobal` reads a global of the language, like `tab`.
+     The literal of a global of the script is its name.
+     */
+    package func isCode(literal index: Int) -> Bool {
+        if case .object(.constant)? = self.literal(index) {
+            return true
+        }
+        return false
+    }
+
+    /**
      Returns the whole number that literal `index` is, or `nil` for
      another literal. The system takes the count of a list, or of the
      arguments of a call, from such a number and from nothing else

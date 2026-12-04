@@ -109,25 +109,26 @@ package func scanTerminology(paths: [String]) -> ScanResult {
      files read so far for this dictionary: a file is read once.
      */
     func definition(_ path: String, name: String, seen: inout Set<String>) throws -> ScriptingDictionary {
-        var (dictionary, includes) = try parseSDEFDocument(name: name, data: path.definitionFileData())
-        dictionary.sources = [path]
-        for href in includes {
+        // The words of an included file are added at the place of its `include` element, as the compiler does.
+        var (dictionary, _) = try parseSDEFDocument(name: name, data: path.definitionFileData()) { href in
             guard
                 let included = href.includedDefinitionPath(from: path),
                 seen.count < maximumIncludedDefinitions
             else {
                 problems.append("\(path): the included file \(href) is not read")
-                continue
+                return nil
             }
             guard seen.insert((included as NSString).resolvingSymlinksInPath).inserted else {
-                continue
+                return nil
             }
             do {
-                try dictionary.merge(definition(included, name: name, seen: &seen))
+                return try definition(included, name: name, seen: &seen)
             } catch {
                 problems.append("\(path): the included file \(included) cannot be read: \(error.message)")
+                return nil
             }
         }
+        dictionary.sources = [path] + dictionary.sources.filter { $0 != path }
         return dictionary
     }
 

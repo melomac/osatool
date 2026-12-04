@@ -25,14 +25,18 @@ extension SourceFormatter {
         }
         return switch node.kind {
         case .range:
-            self.inContainer(self.rangeClass(node.object) + " " + self.rangeBounds(node), node)
+            self.inContainer(self.rangeClass(node) + " " + self.rangeBounds(node), node)
         case .index:
-            self.inContainer(self.classTerm(node.object, .reference) + " " + self.selector(node.from), node)
+            self.inContainer(self.referenceClass(node, .reference) + " " + self.selector(node.from), node)
         case .key:
             self.keySpecifier(node)
         case .property:
             if let word = node.object as? CommandWord {
                 self.commandTarget(word, of: node.container)
+            } else if node.object is List || node.object is Record {
+                self.partsOfObject(node)
+            } else if let every = self.everyProperty(node) {
+                every
             } else if let raw = self.rawPluralProperty(node) ?? self.rawTargetProperty(node) {
                 self.inContainer(raw, node)
             } else if self.needsIts(node) {
@@ -41,7 +45,7 @@ extension SourceFormatter {
                 self.inContainer(self.propertyTerm(node.object), node)
             }
         case .every:
-            self.inContainer(self.isBarePlural(node) ? self.classTerm(node.object) : "every " + self.classTerm(node.object), node)
+            self.inContainer(self.isBarePlural(node) ? self.classTerm(node.object) : "every " + self.referenceClass(node), node)
         case .before:
             self.relativeClass(node) + "before " + self.expr(node.container, .reference)
         case .after:
@@ -51,10 +55,37 @@ extension SourceFormatter {
         case .end:
             "end of " + self.expr(node.container, .reference)
         case .middle:
-            self.inContainer("middle " + self.classTerm(node.object), node)
+            self.inContainer("middle " + self.referenceClass(node), node)
         case .some:
-            self.inContainer("some " + self.classTerm(node.object), node)
+            self.inContainer("some " + self.referenceClass(node), node)
         }
+    }
+
+    /**
+     Prints every `property` of an object, inside a `tell` block for
+     an application, or returns `nil` for any other reference.
+
+     The compiler stores `properties of x` as every `property` of x,
+     and the tool prints the word (see `everySpecifier`). But every
+     application has a property named `properties`, with another code
+     (see `intrinsicsDictionaryName`). Inside its `tell` block the
+     word is this property, so the class is written with its code:
+
+     ```
+     properties of x              outside a `tell` block
+     every «class prop» of x      inside one
+     ```
+     */
+    func everyProperty(_ node: Specifier) -> SourceText? {
+        guard
+            let keyword = node.object as? Keyword,
+            keyword.code == .four("prop"),
+            !keyword.fallback.isEmpty,
+            self.terms?.isApplicationWord(keyword.fallback) == true
+        else {
+            return nil
+        }
+        return self.inContainer("every " + Code4("prop").rawClass, node)
     }
 
     /**
@@ -161,15 +192,16 @@ extension SourceFormatter {
     }
 
     /**
-     True for `every text of x`, which is printed `text of x`: the name
-     of the class is also its plural (see `Registry.isOwnPlural`), so
-     the compiler reads the short form the same way, and it is the form
-     people write. Without a container the word alone is the class, and
+     True for `every text of x`, which is printed `text of x`: the
+     compiler reads the word of the class as every object of the class
+     there (see `Registry.isOwnPlural`), and it is the form people
+     write. Without a container the word alone is the class, and
      `every` stays.
 
-     `every` also stays for `text` before a constant. There the
-     compiler reads the word as the class, and it stores a reference
-     with no code (see `Registry.isClassOfConstant`):
+     `every` also stays for the class with the code `ctxt` before a
+     constant: `text`, and `rich text` in Mail. There the compiler
+     reads the word as the class, and it stores a reference with no
+     code (see `Registry.isClassOfConstant`):
 
      ```
      every text of "abc"      MakeObjectAlias every
@@ -206,6 +238,9 @@ extension SourceFormatter {
      application id "com.apple.finder"
      character id 65
      ```
+
+     `character id n of me`, with a key that is not a number of the
+     source, is not one (see `isTextFromCodePoint`).
      */
     func isConstant(_ expression: any Expr) -> Bool {
         switch expression {
@@ -219,16 +254,17 @@ extension SourceFormatter {
         case let node as Specifier where node.applicationName != nil:
             !self.isNamedApplicationInContainer(node)
         case let node as Specifier:
-            node.kind == .key && node.container is Me && (node.object as? Keyword)?.code.map(textClasses.contains) == true
+            node.container is Me && self.isTextFromCodePoint(node)
         default:
             false
         }
     }
 
     /**
-     Returns the raw form of a property whose code is a class that is
-     its own plural, or `nil` for any other property. The compiler
-     reads the word as the plural, so the word cannot name the property:
+     Returns the raw form of a property whose code is a class, when
+     the compiler does not read the word of the class as the property
+     (see `Registry.isNotPropertyAfterOf`), or `nil` for any other
+     property:
 
      ```
      «property ctxt» of x     the property
@@ -236,12 +272,16 @@ extension SourceFormatter {
      ```
 
      A reference that the file stores is the exception. The compiler
-     made it from the word before a constant, and the raw form before
-     a constant is code (see `isBarePlural`):
+     made it from the class before a constant, and the raw form of the
+     property before a constant is code (see `isBarePlural`). So it is
+     written with the word of the class. Where the compiler reads this
+     word as the plural, it is written with the raw form of the class:
 
      ```
      text of "abc"                a stored reference
      «property ctxt» of "abc"     MakeObjectAlias property
+     «class STXT» of "abc"        a stored reference
+     styled text of "abc"         MakeObjectAlias every
      ```
      */
     func rawPluralProperty(_ node: Specifier) -> SourceText? {
@@ -249,12 +289,12 @@ extension SourceFormatter {
             let keyword = node.object as? Keyword,
             keyword.fallback.isEmpty,
             case let .four(code)? = keyword.code,
-            self.terms?.isOwnPlural(code) == true
+            self.terms?.isNotPropertyAfterOf(code) == true
         else {
             return nil
         }
-        if node.isStored, self.terms?.isClassOfConstant(code) == true, let container = node.container, self.isConstant(container) {
-            return nil
+        if node.isStored, let container = node.container, self.isConstant(container) {
+            return self.terms?.isClassOfConstant(code) == true ? nil : code.rawClass
         }
         return code.rawProperty
     }
@@ -277,9 +317,8 @@ extension SourceFormatter {
         guard
             node.container == nil || node.container is It,
             let keyword = node.object as? Keyword,
-            keyword.fallback.isEmpty,
             case let .four(code)? = keyword.code,
-            self.terms?.term(code) == nil
+            self.word(of: keyword) == nil
         else {
             return nil
         }
@@ -287,13 +326,43 @@ extension SourceFormatter {
     }
 
     /**
+     Prints several parts of one object, as a list or as a record:
+
+     ```
+     {name, it} of x
+     {a:name of word 1, b:it} of x
+     ```
+
+     The compiler works `x` out once, and each item is made from a
+     copy of it (see `State.sharedContainer`). So in the items the
+     object is not named: see `unnamed`.
+     */
+    func partsOfObject(_ node: Specifier) -> SourceText {
+        var inside = self
+        // As an end of a range, the list is printed with no container
+        // (see `rangeEnd`): its object is then the container of the range.
+        inside.unnamed = node.container ?? self.unnamed
+        let items = inside.expr(node.object)
+        // The target of a `tell` block is named here. Without `of it`, each
+        // item is a part of the target that the compiler works out by itself.
+        // A list in such a list has the same object, which the outer list names.
+        if let target = node.container as? It, !target.isTested, target !== self.unnamed {
+            return items + " of " + self.expr(target, .reference)
+        }
+        return self.inContainer(items, node)
+    }
+
+    /**
      Adds ` of container` to `text`, when there is a container to name.
      `of it` is not printed: inside a `tell` block the target is implied.
+     The object that the printer does not name is not printed either
+     (see `unnamed`).
      */
     func inContainer(_ text: SourceText, _ node: Specifier) -> SourceText {
         guard
             let container = node.container,
-            !(container is It)
+            !(container is It),
+            container !== self.unnamed
         else {
             return text
         }
@@ -311,7 +380,7 @@ extension SourceFormatter {
         if (node.object as? Keyword)?.code == .four("insl") {
             return SourceText()
         }
-        return self.classTerm(node.object) + " "
+        return self.referenceClass(node) + " "
     }
 
     /**
@@ -320,28 +389,135 @@ extension SourceFormatter {
      ```
      items 2 thru 4                         two numbers
      items (i + 1) thru (count of x)        each end is one term
-     text from word 2 to word 4             each end is an object of the container
+     text from word 2 to word 4             each end is a part of the container
+     text 1 thru length                     one end is a part of the container
+     text from word 2 to 9
      ```
 
-     In the last form the compiler stores `word 2 of x thru word 4 of
-     x`, with the container itself (the same object) in each end.
+     For a part, the compiler stores `word 2 of x`, with the container
+     itself (the same object) in the end. The source names the
+     container once, after the range (see `rangeEnd`).
+
+     `from` and `to` are written when the first end is a part:
+     `text word 2 thru 9 of x` is `text (words 2 thru 9) of x` for the
+     compiler.
      */
     func rangeBounds(_ node: Specifier) -> SourceText {
-        if let container = node.container, let from = node.from as? Specifier, let to = node.to as? Specifier,
-           from.container === container, to.container === container
-        {
-            return "from " + self.specifier(from.withoutContainer) + " to " + self.specifier(to.withoutContainer)
+        let container = node.container ?? self.unnamed
+        let from = self.rangeEnd(node.from, in: container)
+        let to = self.rangeEnd(node.to, in: container)
+        if let container, self.part(node.from, of: container) != nil {
+            return "from " + from + " to " + to
         }
-        return self.term(node.from) + " thru " + self.term(node.to)
+        return from + " thru " + to
+    }
+
+    /**
+     Prints one end of a range. The compiler keeps a copy of the
+     container for each end, and what the end is tells what its code
+     does with the copy:
+
+     ```
+     text 1 thru 3 of x              a value: `Pop` removes the copy
+     text 1 thru length of x         a part: the copy is its container
+     text 1 thru it of x             `it`: the end is the copy itself
+     text 1 thru tab of x            a global: the copy stays (see `Keyword.isPart`)
+     text 1 thru (get it) of x       the target of the `tell` block: `Pop`, `PushIt`
+     text 1 thru (length of x) of x  a property of `x`, read a second time
+     ```
+
+     So a part is written without its container, the container itself
+     is `it`, and the target of the block gets a `get` (see
+     `gettingTarget`).
+
+     A part can be a range too. Its ends are then parts of the same
+     container, which this range does not name:
+
+     ```
+     text from words 1 thru length to 9 of x
+     ```
+
+     - `container`: the container of the range, or the one of the
+       range around it for a range that is printed as a part.
+     */
+    func rangeEnd(_ end: any Expr?, in container: any Expr?) -> SourceText {
+        if let container {
+            if end === container {
+                return SourceText("it", .keyword)
+            }
+            if let part = self.part(end, of: container) {
+                var inside = self
+                inside.unnamed = container
+                return inside.specifier(part)
+            }
+        }
+        if let global = end as? Keyword, global.isPart {
+            return self.expr(global)
+        }
+        return self.term(self.gettingTarget(end) { $0 === container } ?? end)
+    }
+
+    /**
+     Returns a value as a part of a container, without that container:
+     `word 2` for `word 2 of x`, and `name of word 2` for
+     `name of word 2 of x`. Returns `nil` when the value is no such
+     part. The container must be the same object, not one that is
+     written the same way.
+     */
+    func part(_ value: any Expr?, of container: any Expr) -> Specifier? {
+        guard let value = value as? Specifier, let inner = value.container else {
+            return nil
+        }
+        if inner === container {
+            return value.withoutContainer
+        }
+        guard let above = self.part(inner, of: container) else {
+            return nil
+        }
+        return Specifier(kind: value.kind, object: value.object, container: above, from: value.from, to: value.to, keyName: value.keyName)
+    }
+
+    /**
+     Returns a value with `get` around the target of the block, when
+     the value is that target or a part of it. Returns `nil` for any
+     other value.
+
+     In an end of a range and in a side of the test of a filter, the
+     word `it` names the object of that place, and a part with no
+     container is a part of that object. For the target of the `tell`
+     block, the compiler removes the copy of that object and pushes
+     the target (`Pop`, `PushIt`). The source says it with `get`:
+
+     ```
+     text 1 thru (get it) of x
+     every item of x whose name = name of (get it)
+     ```
+
+     Inside another expression the words have their usual sense:
+     `(get name)` and `-(length)` are about the target, and they are
+     printed as in any other place.
+
+     - `isPlace`: true for the `it` that is the object of the place.
+     */
+    func gettingTarget(_ value: any Expr?, unless isPlace: (It) -> Bool) -> (any Expr)? {
+        if let target = value as? It {
+            return isPlace(target) ? nil : GetExpr(value: target)
+        }
+        guard let part = value as? Specifier, let above = self.gettingTarget(part.container, unless: isPlace) else {
+            return nil
+        }
+        return Specifier(kind: part.kind, object: part.object, container: above, from: part.from, to: part.to, keyName: part.keyName)
     }
 
     /**
      Prints the class of a range. It is written with the plural name of
      the class, when the terminology has one: `items 2 thru 4`.
+     Without one, the name of the class is written:
+     `POSIX file 2 thru 4`.
      */
-    func rangeClass(_ object: any Expr?) -> SourceText {
-        let name = self.classTerm(object)
-        if let keyword = object as? Keyword, keyword.fallback.isEmpty, case let .four(code)? = keyword.code,
+    func rangeClass(_ node: Specifier) -> SourceText {
+        let name = self.referenceClass(node)
+        if let keyword = node.object as? Keyword, keyword.fallback.isEmpty, case let .four(code)? = keyword.code,
            self.terms?.term(code) == name.text, let plural = self.terms?.plural(code)
         {
             return SourceText(plural, .type)
@@ -386,11 +562,12 @@ extension SourceFormatter {
     func keySpecifier(_ node: Specifier) -> SourceText {
         // The word of the form is an enumerator for Apple's formatter, and so a constant here.
         let keyName = SourceText(node.keyName.isEmpty ? "id" : node.keyName, .constant)
-        let text = self.classTerm(node.object, .reference) + " " + keyName + " " + self.selector(node.from)
-        // `character id 65` makes text from a code point. The compiler
-        // gives it `me` as its container, which the source does not have.
-        // So for that form, `of it` is the container that must be printed.
-        if let code = (node.object as? Keyword)?.code, textClasses.contains(code) {
+        let text = self.referenceClass(node, .reference) + " " + keyName + " " + self.selector(node.from)
+        // `character id 65` makes text from a code point. With a number
+        // as the key, the compiler gives it `me` as its container, which
+        // the source does not have. So for that form, `of it` is the
+        // container that must be printed.
+        if self.isTextFromCodePoint(node) {
             if node.container is Me {
                 return text
             }
@@ -400,12 +577,116 @@ extension SourceFormatter {
         }
         return self.inContainer(text, node)
     }
+
+    /**
+     True for the form that makes text from one code point, written as
+     a number: `character id 65`. The compiler knows the text of this
+     form, and it gives the form the container `me` when the source
+     has none. With any other key, the form has the container `it`,
+     like every reference:
+
+     ```
+     character id 65              character id 65 of me
+     character id 65.5            character id 65.5 of me       "B"
+     character id {72, 105}       character id {72, 105} of it
+     character id n               character id n of it
+     character id -5              character id -5 of it         no code point
+     character id 55296           character id 55296 of it      no code point
+     ```
+
+     The compiler rounds a real number to the nearest whole number,
+     and to the even one from the middle: `-0.5` is the code point 0.
+     The four classes of `textClasses` are alike here.
+     */
+    func isTextFromCodePoint(_ node: Specifier) -> Bool {
+        guard
+            node.kind == .key,
+            node.keyName.isEmpty || node.keyName == "id",
+            (node.object as? Keyword)?.code.map(textClasses.contains) == true,
+            let number = self.writtenNumber(node.from)
+        else {
+            return false
+        }
+        let point = number.rounded(.toNearestOrEven)
+        return (0 ... 0xd7ff).contains(point) || (0xe000 ... 0x10ffff).contains(point)
+    }
+
+    /** The number that the source writes, with its sign, or `nil` for anything else: `65`, `65.5`, `-0.5`. */
+    func writtenNumber(_ expression: any Expr?) -> Double? {
+        if let minus = expression as? Unary, minus.op == .negate, minus.value is NumberLiteral {
+            return self.writtenNumber(minus.value).map { -$0 }
+        }
+        guard let number = expression as? NumberLiteral else {
+            return nil
+        }
+        return number.isReal ? number.real : Double(number.integer)
+    }
+
+    /**
+     Prints the class of a reference. A few words of the language are
+     not the name of a class for the compiler in every form (see
+     `Registry.isNotClassWord(_:for:in:)`). There the class keeps its
+     code:
+
+     ```
+     «class ctxt» id 5 of x      not `text id 5 of x`
+     some «class STXT» of x      not `some styled text of x`
+     «class obj » 2 of x         not `reference 2 of x`
+     ```
+     */
+    func referenceClass(_ node: Specifier, _ place: Precedence = .value) -> SourceText {
+        if let form = node.kind.form, let keyword = node.object as? Keyword, case let .four(code)? = keyword.code,
+           let word = self.word(of: keyword, in: .type)
+        {
+            if self.terms?.isNotClassWord(word, for: code, in: form) == true {
+                return code.rawClass
+            }
+            // The word after the class can make a longer word with it: `user id 5 of x`.
+            if let next = node.wordAfterClass, self.terms?.isContinued(word, by: next) == true {
+                return code.rawClass
+            }
+        }
+        return self.classTerm(node.object, place)
+    }
 }
 
-/** The classes for which `id` makes text from code points: `character id 65`. */
-let textClasses: Set<KeywordCode> = [.four("cha "), .four("utxt")]
+/**
+ The classes for which `id` makes text from code points:
+ `character id 65`, `string id {72, 105}`.
+ */
+let textClasses: Set<KeywordCode> = [.four("cha "), .four("utxt"), .four("TEXT"), .four("ctxt")]
+
+private extension SpecifierKind {
+    /** The form of a reference of this kind, or `nil` for a kind that names no class. */
+    var form: ReferenceForm? {
+        switch self {
+        case .index: .index
+        case .key: .key
+        case .range: .range
+        case .every: .every
+        case .before, .after: .relative
+        case .middle: .middle
+        case .some: .some
+        case .property, .beginning, .end: nil
+        }
+    }
+}
 
 private extension Specifier {
+    /**
+     The word that the source has just after the class of the
+     reference, when the form has one: `id` in `window id 7`, `before`
+     in `window before x`.
+     */
+    var wordAfterClass: String? {
+        switch self.kind {
+        case .key: self.keyName.isEmpty ? "id" : self.keyName
+        case .before: "before"
+        case .after: "after"
+        default: nil
+        }
+    }
+
     /** A copy that names no container: `word 2 of x` gives `word 2`. */
     var withoutContainer: Specifier {
         Specifier(kind: self.kind, object: self.object, container: nil, from: self.from, to: self.to, keyName: self.keyName)

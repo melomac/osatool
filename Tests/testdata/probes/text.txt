@@ -44,6 +44,10 @@ end t
 on t(s)
     return {id of s, character id 65, character id {72, 105}, string id 97, (id of character 1 of s) + 1, ASCII number of s, ASCII character 66, (ASCII number s) - 32}
 end t
+--- text from a code point with each container
+on t(n)
+    return {character id 65, character id 65 of it, character id 65.0, character id n, character id n of me, character id {72, 105}, character id {72, 105} of me, string id 65, string id 65 of it, string id n of me, Unicode text id n, Unicode text id 65}
+end t
 --- case conversion by shell
 on upper(s)
     return do shell script "echo " & quoted form of s & " | tr '[:lower:]' '[:upper:]'"

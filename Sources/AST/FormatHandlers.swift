@@ -9,15 +9,27 @@ extension SourceFormatter {
      starts with `to` when the source has that word.
      */
     func handler(_ handler: Handler, _ indent: Int) -> SourceText {
-        let prefix = self.margin(indent) + SourceText(syntax: handler.startsWithTo ? "to" : "on")
-        let last = self.margin(indent) + "end"
         let opening = self.endComment(handler.comments.opening)
         let closing = self.endComment(handler.comments.closing)
+        // The compiler can read the name with `on`, as one word: `on styles` is a
+        // property of the language. Then the two lines have the name between bars.
+        var lines = self.lines(of: handler, indent)
+        let found = self.wordsReadLonger(in: lines.first)
+        if !found.isEmpty {
+            lines = self.avoiding(found).lines(of: handler, indent)
+        }
+        return lines.first + opening + "\n" + self.statements(handler.body, indent + 1) + lines.last + closing
+    }
+
+    /** The first line of a handler and its `end` line, with no comment. */
+    func lines(of handler: Handler, _ indent: Int) -> (first: SourceText, last: SourceText) {
+        let prefix = self.margin(indent) + SourceText(syntax: handler.startsWithTo ? "to" : "on")
+        let last = self.margin(indent) + "end"
         if let (header, end) = self.colonHeader(handler) {
-            return "\(prefix) \(header)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(last) \(end)\(closing)"
+            return ("\(prefix) \(header)", "\(last) \(end)")
         }
         let (name, parameters) = self.handlerHeader(handler)
-        return "\(prefix) \(name)\(parameters)\(opening)\n" + self.statements(handler.body, indent + 1) + "\(last) \(name)\(closing)"
+        return ("\(prefix) \(name)\(parameters)", "\(last) \(name)")
     }
 
     /**

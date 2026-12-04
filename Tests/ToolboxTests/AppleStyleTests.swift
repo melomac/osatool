@@ -167,6 +167,11 @@ private let knownStyleDifferences: [String: String] = [:]
  left out. `'s` is not judged: Apple draws it in the style of the word
  in front of it, and for the tool it is a keyword.
 
+ The pairs are not sure when Apple's text has one word twice in a row
+ and the tool's text has it once: `return return` for
+ `return «property ret »`. A probe must have another word between the
+ two: `return item «property ret » of x`.
+
  A word that differs for a reason that is known is in
  `knownStyleDifferences`.
 

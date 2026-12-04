@@ -20,7 +20,11 @@ extension SourceFormatter {
      with nothing inside it is printed by `value`.
      */
     func expr(_ expression: any Expr?, _ place: Precedence = .value) -> SourceText {
-        switch expression {
+        // The object that the source names once: see `unnamed`.
+        if let unnamed = self.unnamed, expression === unnamed {
+            return SourceText("it", .keyword)
+        }
+        return switch expression {
         case let node as List:
             "{" + node.elements.map { self.expr($0) }.joined(separator: ", ") + "}"
         case let node as Record:
@@ -42,7 +46,7 @@ extension SourceFormatter {
         case let node as CopyExpr:
             .raw("«copy»") + " " + self.expr(node.value, .term)
         case let node as CommandCall:
-            self.wrap(self.commandCall(node), .statement, in: place)
+            self.wrap(self.commandCall(node), .statement, in: self.startsWithAvoidedWord(node) ? .term : place)
         case let node as LabeledCall:
             self.wrap(self.labeledCall(node), .statement, in: place)
         case let node as HandlerCall:
@@ -127,7 +131,10 @@ extension SourceFormatter {
      Apple's tools print these two raw forms too.
      */
     func keyword(_ node: Keyword, in place: KeywordPlace = .word) -> SourceText {
-        let word = self.word(of: node)
+        if node.isGlobal, case let .four(code)? = node.code, self.keepsCode(node, code) {
+            return code.rawProperty
+        }
+        let word = self.word(of: node, in: place)
         // In the place of a name, a word that names a variable would
         // make one: `on f(quote)`. The constant keeps its code there.
         if node.isInPattern, let word, self.terms?.isVariableWord(word) == true, let code = node.code {
@@ -140,9 +147,57 @@ extension SourceFormatter {
             return code.rawClass
         }
         guard let word else {
+            // A global whose word is read as something else here: `tab`
+            // is a class inside `tell application "Safari"`. The raw
+            // form of a property is compiled to the global.
+            if node.isGlobal, case let .four(code)? = node.code {
+                return code.rawProperty
+            }
             return node.code.map { self.rawForm(of: $0) } ?? .raw("«constant »")
         }
         return SourceText(word, self.kind(of: node, word, in: place))
+    }
+
+    /**
+     True for a global of the language whose word does not compile to
+     the code that reads it. Thirteen codes are globals: the compiler
+     was asked for the raw property of every word of the language, and
+     for these it writes `PushGlobal`, not a property of `it`:
+
+     ```
+     AppleScript, result, pi, tab, space, quote, linefeed, return,
+     minutes, hours, days, weeks, and the code 'scnd'
+     ```
+
+     Two of them have no word that is the global in every place:
+
+     * **`seconds`:** The word is a class, the unit of a duration, and
+       the compiler stores a class for it. Only `«property scnd»` is
+       the global. So a global whose word names a class keeps its
+       code.
+     * **`return`:** The compiler reads the raw form as it reads a
+       property, with `GetData`. It does not read the word:
+
+       ```
+       return {return, 1}             PushGlobal 'ret '
+       return {«property ret », 1}    PushGlobal 'ret ', GetData
+       ```
+
+       `set` and `copy` read the value that they take, so the two
+       forms compile to the same code there (see `State.assignPending`).
+       A variable named `return` is read the same way (see `variable`).
+
+       In the place of a part of an object, the word has a `Pop`
+       before it, and the raw form has none, like the other globals
+       (see `Keyword.isPart`):
+
+       ```
+       text 1 thru return of x              GCSwap, Pop, PushGlobal 'ret '
+       text 1 thru «property ret » of x     GCSwap, PushGlobal 'ret '
+       ```
+     */
+    func keepsCode(_ node: Keyword, _ code: Code4) -> Bool {
+        (code == returnCode && (node.isRead || node.isPart)) || self.terms?.isClass(code) == true
     }
 
     /**
@@ -205,20 +260,51 @@ extension SourceFormatter {
         (expression as? Keyword).map { self.keyword($0, in: .type) } ?? self.expr(expression, place)
     }
 
-    /** The word of a term given by its code, or `nil` when no dictionary here has one. */
-    func word(of node: Keyword) -> String? {
+    /**
+     The word of a term given by its code, or `nil` when no dictionary
+     here has a word that the compiler reads as this term in this
+     place.
+
+     A code can have two words, one for the class and one for the
+     property (see `Registry.classTerm`). And inside a `tell` block,
+     the application can read the word of a property as something
+     else (see `Registry.isNotPropertyWord`): the property then has no
+     word there.
+     */
+    func word(of node: Keyword, in place: KeywordPlace = .word) -> String? {
+        // A word that the compiler would read with the word before it is not written: see `readable`.
+        self.knownWord(of: node, in: place).flatMap { self.isAvoided($0) ? nil : $0 }
+    }
+
+    /** The word of `word(of:in:)`, in any statement. */
+    func knownWord(of node: Keyword, in place: KeywordPlace) -> String? {
         if !node.fallback.isEmpty {
+            // A word that the tool has for a code with no dictionary: `running`, `path`.
+            // An application can read it as something else, like any word of a property.
+            if place == .word, case let .four(code)? = node.code, self.terms?.isNotPropertyWord(node.fallback, for: code) == true {
+                return nil
+            }
             return node.fallback
         }
         switch node.code {
         case let .four(code)?:
-            return self.terms?.term(code)
+            return place == .word ? self.propertyWord(code) : self.terms?.classTerm(code)
         case let .eight(constant)?:
             // The whole code is tried first, then its second half alone.
-            return self.terms?.constant(constant) ?? self.terms?.enumeration(constant.second)
+            let word = self.terms?.constant(constant) ?? self.terms?.enumeration(constant.second)
+            // An application can read the word as something else: a property, or another enumerator.
+            return word.flatMap { self.terms?.isNotEnumeratorWord($0, for: constant) == true ? nil : $0 }
         case .other?, nil:
             return nil
         }
+    }
+
+    /** The word that names the property with `code` here, or `nil` when no word here is read as this property. */
+    func propertyWord(_ code: Code4) -> String? {
+        guard let word = self.terms?.term(code), self.terms?.isNotPropertyWord(word, for: code) != true else {
+            return nil
+        }
+        return word
     }
 
     /** The raw form of a code: `«class pnam»`, `«constant savoyes »`, `«constant 4142434445»`. */
@@ -267,7 +353,10 @@ extension SourceFormatter {
         if code == returnCode, isRead {
             return code.rawProperty
         }
-        return self.terms?.variableWord(code).map { SourceText($0, self.kind(of: code)) } ?? code.rawProperty
+        guard let word = self.terms?.variableWord(code), !self.isAvoided(word) else {
+            return code.rawProperty
+        }
+        return SourceText(word, self.kind(of: code))
     }
 
     func variable(_ node: Variable) -> SourceText {
@@ -307,16 +396,53 @@ extension SourceFormatter {
      ```
      */
     func whose(_ node: Whose, _ place: Precedence) -> SourceText {
-        self.wrap(self.expr(node.object) + " whose " + self.expr(node.predicate), .value, in: place)
+        self.wrap(self.expr(node.object) + " whose " + self.expr(self.test(node.predicate)), .value, in: place)
+    }
+
+    /**
+     Returns the test of a filter as the source says it. In each side
+     of a comparison, the word `it` names the tested object. So the
+     target of the block gets a `get` there (see `gettingTarget`):
+
+     ```
+     every item of x whose name = it              the tested object
+     every item of x whose name = (get it)        the target of the block
+     ```
+
+     `and`, `or` and `not` join comparisons. A test with no such side
+     is returned as it is.
+     */
+    func test(_ predicate: any Expr?) -> (any Expr)? {
+        switch predicate {
+        case let node as Unary where node.op == .not:
+            let value = self.test(node.value)
+            return value === node.value ? node : Unary(op: .not, value: value)
+        case let node as Binary where node.op == .and || node.op == .or:
+            let (left, right) = (self.test(node.left), self.test(node.right))
+            return left === node.left && right === node.right ? node : Binary(op: node.op, left: left, right: right)
+        case let node as Binary:
+            let left = self.gettingTarget(node.left, unless: \.isTested)
+            let right = self.gettingTarget(node.right, unless: \.isTested)
+            return left == nil && right == nil ? node : Binary(op: node.op, left: left ?? node.left, right: right ?? node.right)
+        default:
+            return predicate
+        }
     }
 
     /**
      Prints what `a reference to` points at. The compiler stores a
      variable `x` there as `x of me`, and the source has only the name.
+
+     The word `return` there is stored the same way, as `return of
+     me`. So the global with that code keeps its raw form, which is
+     the global (see `keepsCode`).
      */
     func referenced(_ value: any Expr?) -> SourceText {
         if let node = value as? Specifier, node.kind == .property, node.container is Me, let name = node.object as? Variable {
             return self.variable(name)
+        }
+        if let global = value as? Keyword, global.isGlobal, global.code == .four(returnCode) {
+            return returnCode.rawProperty
         }
         return self.expr(value, .term)
     }

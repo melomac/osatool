@@ -46,7 +46,24 @@ package struct Command: Sendable {
  enums       code (4 bytes)         →  enumerator name
  constants   enumeration + member   →  enumerator name
  plurals     code (4 bytes)         →  plural name of a class
+ classes     code (4 bytes)         →  class name
+ properties  code (4 bytes)            the code names a property
  ```
+
+ `terms` has one word for a code: the first one of the file. The two
+ last tables say what the word names, as the compiler sorts the words
+ of a definition (`TTerminology::ScanScriptingDefinition`):
+
+ ```
+ folder              a class:      in `classes`
+ desktop             a property:   in `properties`
+ container           both, with one name and one code
+ icl4                a type of Finder, in `classes`, and
+ large 4 bit icon    a property with the same code: the word of `terms`
+ ```
+
+ A code that is in neither table comes from a file that an older
+ version of the tool saved: what its word names is not known.
  */
 package struct ScriptingDictionary: Sendable {
     package var name: String
@@ -58,6 +75,43 @@ package struct ScriptingDictionary: Sendable {
     package var constants: [EventCode: String]
     /** The plural name of a class: `items` for `item`. A range is written with it. */
     package var plurals: [Code4: String]
+    /**
+     The name of the class with each code: a class, a record type or a
+     value type of a definition file. A code that names only a
+     property is not here.
+     */
+    package var classes: [Code4: String] = [:]
+    /** The codes that name a property. A code can also be in `classes`. */
+    package var properties: Set<Code4> = []
+    /**
+     The codes that are not the first code of their word: the code of
+     a `synonym`, and the code of a second class or property with a
+     name that the dictionary already has. The compiler reads the
+     word as its first code (see `parseSDEF`):
+
+     ```
+     desktop pictures folder     'dtp$', and 'dtpQ' by a synonym, in System Events
+     ```
+
+     A file that an older tool saved has no such list, and a
+     dictionary from script suites has none: there a word with two
+     codes has no first code (see `WordReading.several`).
+     */
+    package var secondCodes: Set<Code4> = []
+    /**
+     The enumerators that are not the first one with their name, each
+     with the code of its enumeration: `light` is 'ftsslite', then
+     'dystlite', in System Events.
+     */
+    package var secondConstants: Set<EventCode> = []
+    /**
+     The keywords of the language, in lower case: `of`, `text`,
+     `property`, `a reference`. Only the language has such a list. The
+     compiler looks among them before it looks in a dictionary
+     (`TASLexer::CheckIdentifier`), so an application cannot give one
+     of these words another meaning (see `Registry.canRead`).
+     */
+    package var keywords: Set<String> = []
     /**
      The words that need bars to be the name of a variable, in lower
      case. Only the language has such a list: it was asked to the compiler.
@@ -104,6 +158,7 @@ package struct ScriptingDictionary: Sendable {
     /** Every word of the dictionary, in lower case: classes, properties, enumerators, plurals and commands. */
     package var words: Set<String> {
         var words = Set(self.terms.values.map { $0.lowercased() })
+        words.formUnion(self.classes.values.map { $0.lowercased() })
         words.formUnion(self.enums.values.map { $0.lowercased() })
         words.formUnion(self.constants.values.map { $0.lowercased() })
         words.formUnion(self.plurals.values.map { $0.lowercased() })
@@ -111,25 +166,116 @@ package struct ScriptingDictionary: Sendable {
         return words
     }
 
+    /** Every name of the dictionary: classes, properties, plurals, enumerators and commands. */
+    private var names: [String] {
+        Array(self.terms.values) + self.classes.values + self.plurals.values + self.enums.values + self.constants.values
+            + self.commands.values.map(\.name)
+    }
+
+    /** The start of every word of the dictionary that has more than one part: see `String.wordStarts`. */
+    var longWordStarts: Set<String> {
+        Set(self.names.flatMap(\.wordStarts))
+    }
+
+    /** Every word of the dictionary that has more than one part, in lower case: `desktop picture`. */
+    var longWords: Set<String> {
+        Set(self.names.filter { $0.contains(" ") }.map { $0.lowercased() })
+    }
+
     /**
-     Every word of the dictionary, in lower case, with the code of the
-     class or of the property it names. A word has no code when it is
-     more than that: the plural of a class, a command, an enumerator
-     that is not a term too, or a term with two codes.
+     The name of the class with a code. A file that an older tool
+     saved has no list of classes: there, a code with a plural name is
+     a class, and its name is the name of the class.
      */
-    var termOwners: [String: Code4?] {
-        var owners: [String: Code4?] = [:]
-        for (code, word) in self.terms {
+    func className(_ code: Code4) -> String? {
+        self.classes[code] ?? (self.plurals[code] != nil ? self.terms[code] : nil)
+    }
+
+    /** The first code of each name of the dictionary: see `FirstCodes`. */
+    var firstCodes: FirstCodes {
+        var first = FirstCodes()
+        for (code, name) in self.classes where !self.secondCodes.contains(code) {
+            first.classes[name.lowercased()] = code
+        }
+        for code in self.properties where !self.secondCodes.contains(code) {
+            if let name = self.terms[code] {
+                first.properties[name.lowercased()] = code
+            }
+        }
+        for (code, name) in self.constants where !self.secondConstants.contains(code) {
+            first.constants[name.lowercased()] = code
+        }
+        return first
+    }
+
+    /**
+     Every word of the dictionary that names a class or a property, in
+     lower case, with what the compiler reads it as (see `WordReading`).
+     A word that is more than one thing has the reading that the
+     compiler keeps (`TTermEntry::ShouldReplaceTerm`): a command comes
+     before a class, a class before a property, and a property before
+     an enumerator.
+
+     - `canRead`: false for a word that the compiler never reads as a
+       word of this dictionary. Such a word is left out.
+     */
+    func readings(canRead: (String) -> Bool = { _ in true }) -> [String: WordReading] {
+        var readings: [String: WordReading] = [:]
+        /** Gives a word its reading. A second code of the same kind makes it a word of several codes. */
+        func add(_ word: String, _ reading: WordReading) {
+            guard canRead(word) else {
+                return
+            }
             let key = word.lowercased()
-            owners[key] = owners[key] == nil ? .some(code) : .some(nil)
+            if let known = readings[key], known != reading {
+                readings[key] = .several
+            } else {
+                readings[key] = reading
+            }
         }
-        for word in Array(self.enums.values) + self.constants.values where owners[word.lowercased()] == nil {
-            owners[word.lowercased()] = .some(nil)
+        // A second code of a word is not what the compiler reads the word as.
+        for (code, word) in self.classes where !self.secondCodes.contains(code) {
+            add(word, .classTerm(code))
         }
-        for word in Array(self.plurals.values) + self.commands.values.map(\.name) {
-            owners[word.lowercased()] = .some(nil)
+        for code in self.plurals.keys where self.classes[code] == nil {
+            if let word = self.terms[code] {
+                add(word, .classTerm(code))
+            }
         }
-        return owners
+        // A class that is named like its plural is the class: the compiler stores the class first.
+        for (code, word) in self.plurals where canRead(word) && readings[word.lowercased()] != .classTerm(code) {
+            readings[word.lowercased()] = .other
+        }
+        var properties: [String: WordReading] = [:]
+        for (code, word) in self.terms where self.className(code) != word && canRead(word) && !self.secondCodes.contains(code) {
+            let key = word.lowercased()
+            let reading: WordReading = self.properties.contains(code) ? .property(code) : .term(code)
+            properties[key] = properties[key] == nil || properties[key] == reading ? reading : .several
+        }
+        for (key, reading) in properties where readings[key] == nil {
+            readings[key] = reading
+        }
+        var enumerators: [String: WordReading] = [:]
+        for (code, word) in self.constants where canRead(word) && !self.secondConstants.contains(code) {
+            let key = word.lowercased()
+            enumerators[key] = enumerators[key] == nil ? .enumerator(code) : .several
+        }
+        for (key, reading) in enumerators where readings[key] == nil {
+            readings[key] = reading
+        }
+        for word in self.enums.values where canRead(word) && readings[word.lowercased()] == nil {
+            readings[word.lowercased()] = .other
+        }
+        for word in self.commands.values.map(\.name) where canRead(word) {
+            readings[word.lowercased()] = .other
+        }
+        // A word that is left with a second code only: its first code has another word
+        // in this dictionary, so the word is known to be read as another code.
+        let seconds = self.secondCodes.compactMap { self.terms[$0] } + self.secondConstants.compactMap { self.constants[$0] }
+        for word in seconds where canRead(word) && readings[word.lowercased()] == nil {
+            readings[word.lowercased()] = .other
+        }
+        return readings
     }
 
     package init(
@@ -144,6 +290,60 @@ package struct ScriptingDictionary: Sendable {
         self.constants = constants
         self.plurals = plurals
     }
+}
+
+/**
+ The code that the compiler keeps for each name of a dictionary, in
+ lower case: the first class, the first property and the first
+ enumerator with the name. A class and a property can share a name.
+ */
+struct FirstCodes {
+    var classes: [String: Code4] = [:]
+    var properties: [String: Code4] = [:]
+    var constants: [String: EventCode] = [:]
+}
+
+/**
+ What the compiler reads a word of an application as, inside a `tell`
+ block for that application.
+
+ ```
+ folder                     classTerm('cfol')
+ desktop                    property('desk')
+ desktop pictures folder    property('dtp$'): 'dtpQ' is a second code, by a synonym
+ list view                  enumerator('ecvwlsvw')
+ folders, open              other
+ ```
+ */
+enum WordReading: Equatable, Sendable {
+    /** The name of the class with this code. */
+    case classTerm(Code4)
+    /** The name of the property with this code. */
+    case property(Code4)
+    /** The name of a class or of a property with this code: the dictionary does not tell which. */
+    case term(Code4)
+    /** The name of the enumerator with this code, which has the code of its enumeration. */
+    case enumerator(EventCode)
+    /**
+     The name of two classes, of two properties or of two enumerators,
+     with two codes, in a dictionary that does not tell which one the
+     compiler meets first:
+
+     ```
+     script suites    Cocoa builds the terminology inside the
+                      application, in an order that the files do
+                      not give
+     an older file    a tool before `ScriptingDictionary.secondCodes`
+                      saved it, with no list of second codes
+     ```
+
+     The compiler keeps the first one, so the word compiles to one of
+     the codes, and it is not known which. Each code is then written
+     as a code: `«constant hicoblue»`.
+     */
+    case several
+    /** Another kind of word: a command, the plural name of a class, an enumerator with no known enumeration. */
+    case other
 }
 
 /** How a script names an application whose words it uses. */
@@ -209,11 +409,35 @@ package struct Registry: Sendable {
     var variableWordKeys: Set<String> = []
     /**
      The words of the applications whose words come first here, in
-     lower case. A word that is one class or one property has its code.
-     Any other word has none: a plural, a command, an enumerator, or a
-     word with two codes. See `variableWord`.
+     lower case, with what the compiler reads each one as there. A
+     word that two of these applications read in two ways is `other`.
      */
-    var applicationWords: [String: Code4?] = [:]
+    var applicationWords: [String: WordReading] = [:]
+    /** The name of the class with each code, from the dictionary that gives the code its word here. */
+    var classNames: [Code4: String] = [:]
+    /** The codes whose word here names a property and no class. */
+    var propertyOnly: Set<Code4> = []
+    /** The keywords of the language, in lower case: see `canRead`. */
+    var keywords: Set<String> = []
+    /**
+     The start of every word here that has more than one part, in
+     lower case: `user id` for `user ID`, `text item` and
+     `text item delimiters`. See `isContinued`.
+     */
+    var longWordStarts: Set<String> = []
+    /**
+     Every word here that has more than one part, in lower case:
+     `return key`, `text item delimiters`. See `readsLonger`.
+     */
+    var longWords: Set<String> = []
+    /**
+     The enumerators here that are not the first one with their name:
+     see `ScriptingDictionary.secondConstants`. The word compiles to
+     the first one, in a `tell` block and outside:
+     `frontmost application` is 'appfegfp' in Standard Additions, and
+     then 'afdmegfp'.
+     */
+    var secondConstants: Set<EventCode> = []
 
     /** Creates an empty registry. */
     package init() {}
@@ -304,17 +528,22 @@ package struct Registry: Sendable {
      a property (`false`). `nil` when they do not tell.
 
      ```
-     window      true     a class of the application: it has a plural name
+     window      true     a class of the application
      text        true     a word of the language that is no property
      name        false    a property of the language (`languageProperties`)
-     desktop     nil      a word of an application that is no class of it:
-                          a property, or a type that has no plural name
+     desktop     false    a property of the application, and no class of it
      properties  true     the class `prop`: see below
      ```
 
+     A dictionary that an older version of the tool saved does not
+     tell what its words name. There, a word with a plural name is a
+     class, and any other word gets `nil`.
+
      A code that is both is a class: `version`, `month`, `container`.
      Apple's formatter reads a code the same way, wherever its word
-     stands in the source.
+     stands in the source. So `version` is a class also inside a
+     `tell` block for Finder, where the word is the name of a property
+     and the language has the class.
 
      The class `prop` is the class of a property. The language has no
      word for it alone: `property` starts a declaration. But the
@@ -322,13 +551,22 @@ package struct Registry: Sendable {
      word `properties` is the plural name of a class.
      */
     package func isClass(_ code: Code4) -> Bool? {
-        if self.plurals[code] != nil || code == "prop" {
+        if self.plurals[code] != nil || code == "prop" || self.isClassWord(code) {
             return true
         }
-        guard self.language?.terms[code] != nil else {
-            return nil
+        let isInLanguage = self.language?.terms[code] != nil
+        if isInLanguage, !languageProperties.contains(code) {
+            return true
         }
-        return !languageProperties.contains(code)
+        if self.propertyOnly.contains(code) {
+            return false
+        }
+        return isInLanguage ? false : nil
+    }
+
+    /** True when the word of `code` here is the name of a class in its dictionary: `RGB color` in Finder. */
+    func isClassWord(_ code: Code4) -> Bool {
+        self.classNames[code].map { $0 == self.terms[code] } ?? false
     }
 
     /**
@@ -341,18 +579,20 @@ package struct Registry: Sendable {
      name, length, version     the word alone is the property
      ```
 
-     A word that names a class is read as the class: a class that has
-     a plural name here, and every word of the language that is no
-     property. `version` is the exception: it names a variable, so it
-     is the property in every place (see `variableWord`). A word of an
-     application that has no plural name is not known as a class, and
-     it stays alone.
+     A word that names a class is read as the class: a class or a type
+     of an application (`window`, `RGB color`), and every word of the
+     language that is no property. `version` is the exception: it
+     names a variable, so it is the property in every place (see
+     `variableWord`). A word of a dictionary that does not tell what
+     its words name is a class only when it has a plural name.
 
      - `fixed`: the word that is printed for the code, when it does not
        come from the dictionaries here: `linefeed`, `result`.
      */
     package func isNotPropertyAlone(_ code: Code4, printedAs fixed: String? = nil) -> Bool {
-        if fixed == nil, self.plurals[code] != nil {
+        // A code with a plural name and no known name of a class comes from a
+        // dictionary that does not tell what its words name: there the word is a class.
+        if fixed == nil, self.isClassWord(code) || (self.plurals[code] != nil && self.classNames[code] == nil) {
             return true
         }
         guard let word = self.language?.terms[code], (fixed ?? self.terms[code]) == word else {
@@ -365,9 +605,35 @@ package struct Registry: Sendable {
     }
 
     /**
-     True for a class whose name is also its plural: `text` in the
-     language, `rich text` in Mail. The compiler reads `text of x` as
-     `every text of x`, so the printer can leave `every` out.
+     True for a class whose word, after `of`, is read as every object
+     of the class. The printer can then leave `every` out:
+
+     ```
+     text of x          every text of x
+     rich text of x     every rich text of x, in Mail
+     ```
+
+     The compiler comes to this reading in two ways:
+
+     * **The word is the plural:** The compiler reads `styled text`
+       and `international text` as every object in every place, also
+       alone (see `languageBarePlurals`).
+     * **The word is the class, and its code is `ctxt`:** A class
+       before `of` is the property with the code of the class. The
+       compiler makes one exception, for the class with this code
+       (`UASLiteral_CompileLocal`).
+
+     A class of an application that is named like its plural is the
+     class: the compiler stores the class of an `.sdef` file before
+     its plural (`TTermEntry::ScanNode`), and it keeps the first of
+     two terms with the same name, the same kind and the same code
+     (`TTermEntry::ShouldReplaceTerm`). So only its code decides:
+
+     ```
+     rich text of x       code 'ctxt': every rich text of x
+     sheep of x           another code: the property of x with that code
+     every sheep of x     every sheep, written with `every`
+     ```
      */
     package func isOwnPlural(_ code: Code4) -> Bool {
         guard let name = self.terms[code] else {
@@ -376,12 +642,14 @@ package struct Registry: Sendable {
         if self.language?.terms[code] == name {
             return languageOwnPlurals.contains(code)
         }
-        return self.plurals[code] == name
+        return code == "ctxt" && self.plurals[code] == name
     }
 
     /**
      True for a class that is its own plural and that the compiler
-     still reads as the class before `of` and a constant: `text`.
+     still reads as the class before `of` and a constant: the class
+     with the code `ctxt`, which is `text` in the language and
+     `rich text` in Mail.
 
      ```
      text of x                every text of x
@@ -390,16 +658,40 @@ package struct Registry: Sendable {
      ```
 
      The compiler makes no code for `text of "abc"`: it stores a
-     reference, as it does for `class of "abc"`. The words that are
-     read as every object when they are alone are not such classes
-     (see `languageBarePlurals`). A word of an application was not
-     measured, and it is not one.
+     reference, as it does for `class of "abc"`
+     (`UASComponent_ConstantFold`). The words that are the plural in
+     every place are not such classes (see `languageBarePlurals`).
      */
     package func isClassOfConstant(_ code: Code4) -> Bool {
-        guard let word = self.language?.terms[code], self.terms[code] == word else {
+        code == "ctxt" && self.isOwnPlural(code)
+    }
+
+    /**
+     True for a class whose word, after `of`, may not name the
+     property with the code of the class. The printer then writes this
+     property in its raw form: `«property ctxt» of x`.
+
+     ```
+     text of x          every text: see `isOwnPlural`
+     ink of x           every ink, for a class `ink` with the code 'ctxt'
+                        and the plural `inks`
+     sheep of x         the property, when the dictionary is an `.sdef` file
+     ```
+
+     For a class with the code `ctxt`, the plural name does not matter.
+     A class that is named like its plural, with another code, is in
+     the list for an old dictionary (`aete`): there the file gives the
+     order of the class and of its plural, and the tool does not keep
+     it. The raw form is right for both orders.
+     */
+    package func isNotPropertyAfterOf(_ code: Code4) -> Bool {
+        if self.isOwnPlural(code) {
+            return true
+        }
+        guard let name = self.terms[code], self.language?.terms[code] != name, let plural = self.plurals[code] else {
             return false
         }
-        return languageOwnPlurals.contains(code) && !languageBarePlurals.contains(code)
+        return code == "ctxt" || plural == name
     }
 
     /** Finds a term in the AppleScript language only, not in applications. */
@@ -512,6 +804,7 @@ package struct Registry: Sendable {
         var result = self
         (result.commands, result.terms, result.enums, result.constants) = ([:], [:], [:], [:])
         (result.plurals, result.parameters) = ([:], [:])
+        (result.classNames, result.propertyOnly, result.longWordStarts, result.longWords) = ([:], [], [], [])
         result.addLanguage(language)
         // A word that needs bars with the additions is still written with them: bars compile everywhere.
         result.scriptWords = self.scriptWords
@@ -541,6 +834,12 @@ package struct Registry: Sendable {
         // An ambiguous word gives its place back to the word known without the applications, if any.
         for (code, word) in result.terms where ambiguous.contains(word.lowercased()) {
             result.terms[code] = self.terms[code]
+            result.classNames[code] = self.classNames[code]
+            if self.propertyOnly.contains(code) {
+                result.propertyOnly.insert(code)
+            } else {
+                result.propertyOnly.remove(code)
+            }
         }
         for (code, word) in result.enums where ambiguous.contains(word.lowercased()) {
             result.enums[code] = self.enums[code]
@@ -610,22 +909,45 @@ package struct Registry: Sendable {
             }
             scoped.commands[code] = first
         }
-        for (code, word) in dictionary.terms {
+        for (code, name) in dictionary.terms {
+            let className = dictionary.className(code).flatMap { self.canRead($0) ? $0 : nil }
+            // The word of a code is its first name, or the name of its
+            // class when the compiler cannot read the first name.
+            guard let word = self.canRead(name) ? name : className else {
+                continue
+            }
             if scoped.terms[code] != word {
                 // The plural belongs to the word it was the plural of.
                 scoped.plurals[code] = nil
             }
             scoped.terms[code] = word
+            scoped.classNames[code] = className
+            if dictionary.properties.contains(code), className == nil {
+                scoped.propertyOnly.insert(code)
+            } else {
+                scoped.propertyOnly.remove(code)
+            }
         }
-        scoped.enums.merge(dictionary.enums) { _, new in new }
-        scoped.constants.merge(dictionary.constants) { _, new in new }
-        scoped.plurals.merge(dictionary.plurals) { _, new in new }
+        for (code, word) in dictionary.enums where self.canRead(word) {
+            scoped.enums[code] = word
+        }
+        for (code, word) in dictionary.constants where self.canRead(word) {
+            scoped.constants[code] = word
+        }
+        // A plural comes with the name of its class.
+        for (code, word) in dictionary.plurals where self.canRead(word) && dictionary.terms[code].map(self.canRead) != false {
+            scoped.plurals[code] = word
+        }
         // A name of the user that is a word of the application needs
         // bars there: `|tabs|` inside `tell application "Safari"`.
-        let words = Array(dictionary.terms.values) + dictionary.enums.values + dictionary.plurals.values + dictionary.commands.values.map(\.name)
+        let words = Array(dictionary.terms.values) + dictionary.classes.values + dictionary.enums.values + dictionary.plurals.values
+            + dictionary.commands.values.map(\.name)
         scoped.scriptWords.formUnion(words.filter { !$0.contains(" ") }.map { $0.lowercased() })
-        // A word of two applications has the code they both give it, or none.
-        scoped.applicationWords.merge(dictionary.termOwners) { known, added in known == added ? known : nil }
+        scoped.longWordStarts.formUnion(dictionary.longWordStarts)
+        scoped.longWords.formUnion(dictionary.longWords)
+        scoped.secondConstants.formUnion(dictionary.secondConstants)
+        // A word that two applications read in two ways is not a class or a property of both.
+        scoped.applicationWords.merge(dictionary.readings(canRead: self.canRead)) { known, added in known == added ? known : .other }
         return scoped
     }
 
@@ -724,15 +1046,211 @@ package struct Registry: Sendable {
      class again: `color` in TextEdit. The compiler refuses
      `set color to 3` there.
 
+     Two properties of the language name no variable, `key` and
+     `key kind` (see `languageWordsNotAlone`). They name no class
+     either: the compiler refuses `x as key`.
+
      - `alone`: the word stands by itself as a value, not after `as`
        and not as the class of items. There the name of a few classes
        of the language is read as every one of them: `styled text`.
      */
     package func isNotClassWord(_ word: String, for code: Code4, alone: Bool) -> Bool {
+        // What the application reads the word as comes first: its words come before all the others.
+        if let reading = self.applicationWords[word.lowercased()] {
+            switch reading {
+            case let .classTerm(owner), let .term(owner):
+                if owner != code {
+                    return true
+                }
+            // With several codes and no order, the word is not known to be this class.
+            case .property, .enumerator, .other, .several:
+                return true
+            }
+        }
+        if self.propertyOnly.contains(code), self.terms[code] == word {
+            return true
+        }
+        let isClassHere = self.plurals[code] != nil || self.isClassWord(code)
         if self.variableWords[code] == word {
-            return self.plurals[code] == nil
+            return !isClassHere
+        }
+        // `key` and `key kind` name a property, and no variable.
+        if languageProperties.contains(code), self.language?.terms[code] == word {
+            return !isClassHere
         }
         return alone && languageBarePlurals.contains(code) && self.language?.terms[code] == word
+    }
+
+    /**
+     True when `word`, printed for the property with `code`, is read
+     here as something else. The property is then written with its
+     code. Only an application changes what a word names, inside its
+     `tell` block:
+
+     ```
+     tell application "System Events"
+         «class psxp» of x       `POSIX path` is its own property 'posx'
+         «class cmnu» of x       `menu` is its own class 'menE'
+         «class kprs» of x       `keystroke` is a command
+         name of x               the same property as outside
+         folder of x             a class before `of` is the property
+                                 with the code of the class
+     ```
+
+     A word can have two codes in the application. The compiler
+     reads the word as the first one, so the second one is written
+     with its code: `desktop pictures folder` is 'dtp$' in System
+     Events, and `«class dtpQ» of x` is its synonym. A dictionary
+     from script suites, or one that an older tool saved, does not
+     tell which code is the first one: there each code is written as
+     a code (see `WordReading.several`).
+     */
+    package func isNotPropertyWord(_ word: String, for code: Code4) -> Bool {
+        switch self.applicationWords[word.lowercased()] {
+        case let .classTerm(owner)?, let .property(owner)?, let .term(owner)?:
+            owner != code
+        case .enumerator?, .other?, .several?:
+            true
+        case nil:
+            false
+        }
+    }
+
+    /**
+     True when `word`, printed for the enumerator with `code`, is read
+     here as something else. The enumerator is then written with its
+     code. Only an application changes what a word names, inside its
+     `tell` block:
+
+     ```
+     tell application "Finder"
+         «constant sortascd»     `creation date` is a property there, and
+                                 a property comes before an enumerator
+     tell application "System Events"
+         «constant dystlite»     `light` is 'ftsslite', the first of two
+                                 enumerators with this name
+     ```
+
+     - `code`: the code of the enumeration, then the code of the enumerator.
+     */
+    package func isNotEnumeratorWord(_ word: String, for code: EventCode) -> Bool {
+        if self.secondConstants.contains(code) {
+            return true
+        }
+        return switch self.applicationWords[word.lowercased()] {
+        case let .enumerator(owner)?:
+            owner != code
+        case .classTerm?, .property?, .term?, .other?, .several?:
+            true
+        case nil:
+            false
+        }
+    }
+
+    /**
+     The word of the class with `code` here. It is the word of the
+     code, but for a code that has a class and a property with two
+     names:
+
+     ```
+     icl4                 the type, in Finder
+     large 4 bit icon     the property with the same code
+     ```
+
+     - Returns: `nil` when no dictionary here has a word for the code.
+     */
+    package func classTerm(_ code: Code4) -> String? {
+        self.classNames[code] ?? self.terms[code]
+    }
+
+    /**
+     True for a word that an application gives a meaning here, inside
+     its `tell` block. So `properties` there is the property of the
+     application, and not every `property` (see
+     `intrinsicsDictionaryName`).
+     */
+    package func isApplicationWord(_ word: String) -> Bool {
+        self.applicationWords[word.lowercased()] != nil
+    }
+
+    /**
+     True for a word of a dictionary that the compiler can read as that
+     word. A word that it cannot read is not known here, and its code
+     keeps the raw form, or the word that another dictionary has for
+     it. Two rules of the lexer make such a word:
+
+     * **A keyword:** The lexer looks among the keywords of the
+       language before it looks in a dictionary
+       (`TASLexer::CheckIdentifier`). Finder has a type named
+       `property`, and System Events has an enumerator named `text`:
+       the compiler reads the keyword.
+     * **A name that is not plain parts:** see `isReadableTerm`.
+
+     The words of the language itself are not asked: `text` and
+     `script` are keywords, and they are its words.
+     */
+    func canRead(_ word: String) -> Bool {
+        word.isReadableTerm && !self.keywords.contains(word.lowercased())
+    }
+
+    /**
+     True when `word` and the word after it make the start of a longer
+     word here. The lexer takes the longest word that it knows
+     (`TASLexer::NextToken`), so the first word alone is not read:
+
+     ```
+     user id 5 of x        `user ID` is a property of Standard Additions
+     message id 5 of x     `message id` is a property of Mail
+     ```
+     */
+    package func isContinued(_ word: String, by next: String) -> Bool {
+        self.longWordStarts.contains(word.lowercased() + " " + next.lowercased())
+    }
+
+    /**
+     True when the compiler reads more than the first `count` of these
+     words as one word. `words` are the words of a line that follow
+     each other with one space, in lower case.
+
+     The lexer keeps the longest word that it knows
+     (`TASLexer::NextToken`), and it does so after a keyword too. So
+     a word that is printed after another word can be read with it:
+
+     ```
+     return key of x                 `return key` is an enumerator
+     set y to nearest                `to nearest` is an enumerator of Standard Additions
+     set y to recipient 1 of x       `to recipient` is a class of Mail
+     make new window                 `new window target` is a property of Finder,
+                                     but `new window` is no word: nothing is read longer
+     ```
+
+     - `count`: how many of the words are the word that was printed first.
+     */
+    package func readsLonger(_ words: [String], than count: Int) -> Bool {
+        guard words.count > count, self.longWordStarts.contains(words.prefix(count + 1).joined(separator: " ")) else {
+            return false
+        }
+        return (count + 1 ... words.count).contains { self.longWords.contains(words.prefix($0).joined(separator: " ")) }
+    }
+
+    /**
+     True when `word`, printed for `code`, is not read as the name of
+     the class in a reference of this form. The class is then written
+     with its code:
+
+     ```
+     «class ctxt» id 5 of x      `text id 5 of x` is refused
+     some «class STXT» of x      `some styled text of x` is refused
+     «class obj » 2 of x         `reference 2 of x` is refused
+     ```
+
+     Only a word of the language is such a word (see
+     `languageWordsNotInForm`). The word of an application for the
+     same code is the name of a class in every form: `rich text id 5
+     of x`, in Mail.
+     */
+    package func isNotClassWord(_ word: String, for code: Code4, in form: ReferenceForm) -> Bool {
+        self.language?.terms[code] == word && languageWordsNotInForm[code]?.contains(form) == true
     }
 
     package func variableWord(_ code: Code4) -> String? {
@@ -743,7 +1261,7 @@ package struct Registry: Sendable {
         else {
             return nil
         }
-        if let owner = self.applicationWords[word.lowercased()], owner != code {
+        if let reading = self.applicationWords[word.lowercased()], reading != .property(code), reading != .term(code) {
             return nil
         }
         return word
@@ -777,7 +1295,13 @@ package struct Registry: Sendable {
         self.names[dictionary.name.lowercased()] = dictionary.name
         self.variableWords = dictionary.variableWords
         self.variableWordKeys = Set(dictionary.variableWords.values.map { $0.lowercased() })
+        // The words of the language are added before its keywords are
+        // known here: `text` and `script` are words of the language.
+        self.keywords = []
         self.addWords(dictionary)
+        self.keywords = dictionary.keywords
+        self.longWordStarts.formUnion(dictionary.keywords.flatMap(\.wordStarts))
+        self.longWords.formUnion(dictionary.keywords.filter { $0.contains(" ") })
         // For a class of the language, the plural of the language is the
         // right one: `text 1 thru 2`, not `texts 1 thru 2`.
         for (code, plural) in dictionary.plurals where self.terms[code] == dictionary.terms[code] {
@@ -848,19 +1372,32 @@ package struct Registry: Sendable {
             self.commands[code] = known
         }
         for (code, name) in dictionary.terms where self.terms[code] == nil {
-            terms[code] = name
+            let className = dictionary.className(code).flatMap { self.canRead($0) ? $0 : nil }
+            guard let word = self.canRead(name) ? name : className else {
+                continue
+            }
+            terms[code] = word
+            classNames[code] = className
+            if dictionary.properties.contains(code), className == nil {
+                propertyOnly.insert(code)
+            }
         }
-        for (code, name) in dictionary.enums where self.enums[code] == nil {
+        for (code, name) in dictionary.enums where self.enums[code] == nil && self.canRead(name) {
             enums[code] = name
         }
-        for (code, name) in dictionary.constants where self.constants[code] == nil {
+        for (code, name) in dictionary.constants where self.constants[code] == nil && self.canRead(name) {
             constants[code] = name
         }
         // A plural is kept only with the name it belongs to: the
         // dictionary that gives the name of a code also gives its plural.
-        for (code, name) in dictionary.plurals where self.plurals[code] == nil && self.terms[code] == dictionary.terms[code] {
+        for (code, name) in dictionary.plurals
+            where self.plurals[code] == nil && self.terms[code] == dictionary.terms[code] && self.canRead(name)
+        {
             plurals[code] = name
         }
+        self.longWordStarts.formUnion(dictionary.longWordStarts)
+        self.longWords.formUnion(dictionary.longWords)
+        self.secondConstants.formUnion(dictionary.secondConstants)
     }
 
     /**
@@ -951,3 +1488,58 @@ package let intrinsicsDictionaryName = "Intrinsics"
  maps to the spelling used by the dictionaries.
  */
 let compatibilityEventAliases: [EventCode: EventCode] = ["CoRedelo": "coredelo", "CoRedoex": "coredoex"]
+
+package extension String {
+    /**
+     True for a name that the compiler can read as one word of a
+     dictionary. The lexer cuts the source into parts, and it looks
+     for the parts with one space between them (`TASLexer::NextToken`).
+     So a name is read only when it is such parts, with one space
+     between them:
+
+     ```
+     large 4 bit icon          yes: names and a number
+     Name & Extension panel    yes: `&` is a part by itself
+     desktop-object            no: the lexer makes `desktop`, `-`, `object`
+     read/write, ICN#          no
+     café                      no: a letter that is not ASCII ends a name
+     ```
+
+     The compiler was asked, with a dictionary made for the test. A
+     part is a name (`bit4`, `x_y`), a number (`12`, `1.5`), or one of
+     the signs `&`, `+`, `-`, `*`, `/` and `=`.
+     */
+    var isReadableTerm: Bool {
+        let parts = self.split(separator: " ", omittingEmptySubsequences: false)
+        return !parts.isEmpty && parts.allSatisfy { part in
+            guard let first = part.unicodeScalars.first else {
+                return false
+            }
+            let scalars = part.unicodeScalars
+            let isDigit: (Unicode.Scalar) -> Bool = { ("0" ... "9").contains($0) }
+            let isLetter: (Unicode.Scalar) -> Bool = { ("a" ... "z").contains($0) || ("A" ... "Z").contains($0) || $0 == "_" }
+            if isLetter(first) {
+                return scalars.allSatisfy { isLetter($0) || isDigit($0) }
+            }
+            if isDigit(first) {
+                let halves = part.split(separator: ".", omittingEmptySubsequences: false)
+                return halves.count <= 2 && halves.allSatisfy { !$0.isEmpty && $0.unicodeScalars.allSatisfy(isDigit) }
+            }
+            return scalars.count == 1 && "&+-*/=".unicodeScalars.contains(first)
+        }
+    }
+
+    /**
+     The starts of this name that have two parts or more, in lower
+     case, and the name itself:
+
+     ```
+     text item delimiters    →  "text item", "text item delimiters"
+     name                    →  nothing
+     ```
+     */
+    var wordStarts: [String] {
+        let parts = self.lowercased().split(separator: " ")
+        return parts.count < 2 ? [] : (2 ... parts.count).map { parts.prefix($0).joined(separator: " ") }
+    }
+}

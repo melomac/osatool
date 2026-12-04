@@ -217,6 +217,24 @@ end t
 on t(x, r)
     return {{length, class} of x, {item 1, item 2} of x, {alpha, beta} of r, {name of r, id of r}, {item 1 of x, item 1 of x}, {length, rest} of x & {1}}
 end t
+--- list of parts with the object itself and a part of a part
+on t(x)
+    return {{length, it} of x, {it} of x, {length, name of word 1} of x, {it, it} of word 1 of x, {beginning of it, word before it} of x}
+end t
+--- record of parts of one value
+on t(x)
+    return {{a:length, b:it} of x, {length, {a:it}, text 1 thru it, word 1 whose length > 2} of x}
+end t
+--- list of parts of the target of a tell block
+on t(x)
+    tell x
+        return {{length, it} of it, {length, it}}
+    end tell
+end t
+--- a list with globals of the language as a side of the test of a filter
+on t(x)
+    return every item of x whose {tab, {a:pi}} contains name
+end t
 --- selector that is a reference
 on pick(x)
     return 1
@@ -281,6 +299,12 @@ on f(x)
         return {text of "abc", every text of "abc", text of x, text of window 1}
     end tell
 end f
+--- the word of an application for text before a constant
+on f(x)
+    tell application "Mail"
+        return {rich text of "abc", every rich text of "abc", rich text of x, rich text of 5, every rich text of 5, rich text of "abc", every rich text of "abc"}
+    end tell
+end f
 --- every text as the value of a property
 property a : a reference to every text of current application
 property b : {a reference to every text of current application, 1}
@@ -290,11 +314,45 @@ on f()
 end f
 --- text before a form that the source writes with no container
 on f()
-    return {every text of character id 65, every text of Unicode text id 65, every text of application id "com.apple.finder", every text of application "/System/Library/CoreServices/Finder.app", text of string id 97 of me, text of character id {72, 105} of it}
+    return {every text of character id 65, every text of Unicode text id 65, every text of application id "com.apple.finder", every text of application "/System/Library/CoreServices/Finder.app", every text of string id 97, text of character id {72, 105}}
 end f
 --- the property with the code of text before a constant
 on f()
     return {«property ctxt» of "abc", text of "abc"}
+end f
+--- a reference that the file stores for styled text before a constant
+on f()
+    return {«class STXT» of "abc", «class itxt» of "abc", styled text of "abc"}
+end f
+--- the forms of a reference that take the word text
+on f(x)
+    return {text 1 of x, text -1 of x, text "a" of x, text 2 thru 3 of x, middle text of x, text of x, styled text 1 of x, middle styled text of x, international text 2 thru 3 of x}
+end f
+--- the forms of a reference that refuse the word text
+on f(x, y)
+    return {«class ctxt» id 5 of x, «class ctxt» named y of x, some «class ctxt» of x, «class ctxt» before x, «class ctxt» after x, «class ctxt» id 65, «class ctxt» id y}
+end f
+--- the forms of a reference that refuse the words styled text and international text
+on f(x)
+    return {«class STXT» id 5 of x, some «class STXT» of x, «class STXT» before x, «class itxt» id 5 of x, some «class itxt» of x, «class itxt» after x}
+end f
+--- the forms of a reference that refuse the word reference
+on f(x)
+    return {«class obj » 1 of x, «class obj » "a" of x, «class obj » id 5 of x, references 2 thru 3 of x, some «class obj » of x, «class obj » before x, every reference of x, middle reference of x}
+end f
+--- the word of an application for text in each form of a reference
+on f(x, y)
+    tell application "Mail"
+        return {rich text id 5 of x, rich text named y of x, some rich text of x, rich text before x, rich text 2 thru 3 of x, rich text id 65}
+    end tell
+end f
+--- the classes with the codes of key and key kind
+on f(x)
+    return {«class kMsg», «class kknd», x as «class kMsg», «class kMsg» 1 of x, every «class kknd» of x}
+end f
+--- range of a class with no plural name
+on f(x)
+    return {POSIX file 2 thru 3 of x, URL 2 thru 3 of x, type class 2 thru 3 of x, classes 2 thru 3 of x, web pages 2 thru 3 of x}
 end f
 --- the name of a class before current application
 property c : a reference to text of current application
@@ -339,3 +397,41 @@ end script
 on g()
     return {a, b, c, d, s}
 end g
+--- the property key after return
+on t(x)
+    if x = 1 then
+        return «class kMsg» of x
+    end if
+    if x = 2 then
+        return «class kknd» of x
+    end if
+    return {key of x, key kind of x, return key}
+end t
+--- an end of a range that is a part of the container
+on f(x, y)
+    tell y
+        set a to {text 1 thru length of x, text from word 1 to 3 of x, text from word 1 to word 2 of x, items 1 thru it of x}
+        set b to {text 1 thru (get it) of x, text 1 thru (length of x) of x, text from words 1 thru 2 to 9 of x, text 1 thru (get length) of x}
+        return {a, b}
+    end tell
+end f
+--- a global of the language as an end of a range
+on f(x, y)
+    tell y
+        set a to {text 1 thru tab of x, text tab thru 3 of x, text pi thru minutes of x}
+        set b to {text 1 thru (get tab) of x, text 1 thru (return) of x, text 1 thru result of x}
+        return {a, b}
+    end tell
+end f
+--- the global return with its code as an end of a range
+on f(x)
+    return {text 1 thru «property ret » of x, items «property ret » thru 2 of x}
+end f
+--- a global of the language as a side of the test of a filter
+on f(x, y)
+    tell y
+        set a to {every item of x whose name = tab, every item of x whose tab = pi, every item of x whose name = (get it)}
+        set b to {every item of x whose name = it, every item of x whose length = 3 and name ≠ space}
+        return {a, b}
+    end tell
+end f

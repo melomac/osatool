@@ -15,19 +15,54 @@ extension SourceFormatter {
         // `get` and `set` are statements of the language, with their own
         // instructions. An event with their code can only be written raw.
         let isRawOnly = node.code == "coregetd" || node.code == "coresetd"
-        var name = isRawOnly ? "" : node.name
-        if name.isEmpty, !isRawOnly, let command = terms?.command(node.code) {
-            name = command.name
-        }
+        let name = self.commandName(node)
         var call = name.isEmpty ? node.code.rawEvent : SourceText(name, .command)
-        let arguments = self.commandArguments(node.arguments, rawOnly: isRawOnly)
+        var given = node.arguments
+        // `{current date, length} of x`: the command gets the object that the list
+        // names once (see `unnamed`), and it has no direct parameter to write `it` in.
+        if
+            let unnamed = self.unnamed, let direct = given.first as? DirectArgument, direct.value === unnamed,
+            self.terms?.command(node.code)?.hasDirectParameter == false
+        {
+            given.removeFirst()
+        }
+        let arguments = self.commandArguments(given, rawOnly: isRawOnly)
         if !arguments.isEmpty {
-            call += " " + self.parts(arguments, barred: self.barring.commandArguments(node.arguments, rawOnly: isRawOnly))
+            call += " " + self.parts(arguments, barred: self.barring.commandArguments(given, rawOnly: isRawOnly))
         }
         if node.target != nil {
             call = self.expr(node.target, .term) + "'s " + call
         }
         return call
+    }
+
+    /**
+     The word of a command, or nothing for a command that is written
+     with its code.
+     */
+    func commandName(_ node: CommandCall) -> String {
+        if node.code == "coregetd" || node.code == "coresetd" {
+            return ""
+        }
+        return node.name.isEmpty ? self.terms?.command(node.code)?.name ?? "" : node.name
+    }
+
+    /**
+     True for a call that starts with the word of its command, when
+     the compiler reads this word with the word before it (see
+     `readable`). The call is then in parentheses:
+
+     ```
+     return key code 36          `return key` is an enumerator: the compiler refuses the line
+     return (key code 36)        the same code as the call alone
+     ```
+
+     Parentheses change nothing in the code of a call. A command has
+     no other form with the same code: its raw form compiles to the
+     same event, but a label of the command is then not known.
+     */
+    func startsWithAvoidedWord(_ node: CommandCall) -> Bool {
+        node.target == nil && self.isAvoided(self.commandName(node))
     }
 
     /**
@@ -192,7 +227,8 @@ extension SourceFormatter {
         guard let target = node.target else {
             return call
         }
-        if target is Me {
+        // `{f(1), length} of me`: there the owner is the object of the list, which is `it` (see `unnamed`).
+        if target is Me, target !== self.unnamed {
             return "my " + call
         }
         return self.owner(target) + "'s " + call

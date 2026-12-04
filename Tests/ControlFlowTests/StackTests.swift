@@ -397,3 +397,43 @@ func `what the compiler does with the stack has no finding`(index: Int) throws {
         #expect(stackPathFindings(code, number: largest).map(\.kind) == [.stack])
     }
 }
+
+/**
+ A global of the language as an end of a range, or as a side of the
+ test of a filter: the compiler writes no `Pop` for the copy of the
+ container, so its code leaves one value more (see
+ `StackScan.globalTakesCopy`). The two checks count the copy as taken
+ in this code only: with the instructions of the compiler around
+ `PushGlobal`, and with a literal that is a code.
+
+ ```
+ text 1 thru tab of x     PushVariable, Dup, PushLiteral, GCSwap, Dup, Pop, Push1,
+                          GCSwap, PushGlobal 1, MakeObjectAlias range, Return
+ ```
+ */
+@Test func `a global of the language in the place of a part takes the copy of the container`() throws {
+    func both(_ lines: [Line], word: @escaping (Int) -> Bool) throws -> (read: [String], paths: [String]) {
+        let code = assemble(lines).code
+        let read = try stackFindings(decode(2, code, strict: false).instructions, word: word) { _ in nil }.findings.map(\.message)
+        return (read, stackPathFindings(code, word: word) { _ in nil }.map(\.message))
+    }
+    let start: [Line] = [.op(.pushVariable), .op(.dup), .op(.pushLiteral), .op(.gcSwap), .op(.dup)]
+    let global: Line = .bytes([0xc1])
+    let second = start + [.op(.pop), .op(.push1), .op(.gcSwap), global, .op(.specifierRange), .op(.return)]
+    let first = start + [global, .op(.gcSwap), .op(.pop), .op(.push3), .op(.specifierRange), .op(.return)]
+    let twice = start + [global, .op(.gcSwap), global, .op(.specifierRange), .op(.return)]
+    for lines in [second, first, twice] {
+        let found = try both(lines) { $0 == 1 }
+        #expect(found.read == [] && found.paths == [])
+        // A global of the script has a name as its literal: the copy stays, and it is found.
+        let named = try both(lines) { _ in false }
+        #expect(named.read.first?.hasPrefix("Return leaves") == true && !named.paths.isEmpty)
+    }
+    // With other instructions around it, the global takes nothing: the value that stays is found.
+    let removed = start + [.op(.pop), .op(.push1), .op(.gcSwap), global, .op(.pop), .op(.specifierRange), .op(.return)]
+    let found = try both(removed) { $0 == 1 }
+    #expect(found.read == [] && found.paths == [])
+    let kept: [Line] = [.op(.pushLiteral), .op(.pushLiteral), .op(.gcSwap), global, .op(.pop), .op(.push0), .words(.messageSend, [2]), .op(.return)]
+    let call = try both(kept) { $0 == 1 }
+    #expect(!call.read.isEmpty && !call.paths.isEmpty)
+}

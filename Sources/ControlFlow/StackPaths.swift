@@ -134,12 +134,17 @@ let maximumPathDepth = 4096
 
  - `command`: true for a literal that is an event identifier, the word
    of a command (see `StackScan.commandIsAlone`).
+ - `word`: true for a literal that is a code and not a name:
+   `PushGlobal` reads a global of the language with it (see
+   `StackScan.globalTakesCopy`).
  - `number`: the whole number that a literal of the function is, or
    `nil` for another literal.
  */
-package func stackPathFindings(_ code: [UInt8], command: (Int) -> Bool = { _ in false }, number: (Int) -> Int?) -> [Finding] {
+package func stackPathFindings(
+    _ code: [UInt8], command: (Int) -> Bool = { _ in false }, word: (Int) -> Bool = { _ in false }, number: (Int) -> Int?,
+) -> [Finding] {
     var scan = PathScan(code: code)
-    scan.run(number, command)
+    scan.run(number, command, word)
     return scan.findings.listed
 }
 
@@ -268,6 +273,26 @@ struct PathScan {
     var following: Opcode? {
         let next = self.current.end
         return self.code.indices.contains(next) ? decodeInstruction(self.code, at: next).opcode : nil
+    }
+
+    /**
+     True when the instruction after the one being read is a global of
+     the language. After `Dup` or `GCSwap`, such a global takes the
+     copy that is on top: see `StackScan.globalTakesCopy`. Here the
+     instruction before is not known, so the copy is taken one
+     instruction early.
+     */
+    func globalTakesCopy(_ word: (Int) -> Bool) -> Bool {
+        let next = self.current.end
+        guard self.code.indices.contains(next) else {
+            return false
+        }
+        let global = decodeInstruction(self.code, at: next)
+        guard case let .pushGlobal(index) = global.opcode, word(index) else {
+            return false
+        }
+        let after = self.code.indices.contains(global.end) ? decodeInstruction(self.code, at: global.end).opcode : nil
+        return globalStandsForPart(after: self.current.opcode, before: after)
     }
 
     /**
@@ -485,7 +510,7 @@ struct PathScan {
         return count
     }
 
-    mutating func run(_ number: (Int) -> Int?, _ command: (Int) -> Bool) {
+    mutating func run(_ number: (Int) -> Int?, _ command: (Int) -> Bool, _ word: (Int) -> Bool) {
         // The places still to read, each with the stack of the path that leads to it.
         var waiting: [(offset: Int, stack: PathNode?)] = self.code.isEmpty ? [] : [(0, nil)]
         // A place is read again when a path changes what is known of its stack: this has an end, which
@@ -513,7 +538,7 @@ struct PathScan {
             self.current = instruction
             self.top = self.stacks[offset]
             self.goesOn = true
-            for (target, stack) in self.read(instruction, number, command) where self.goesOn && self.code.indices.contains(target) {
+            for (target, stack) in self.read(instruction, number, command, word) where self.goesOn && self.code.indices.contains(target) {
                 waiting.append((target, stack))
             }
         }
@@ -524,7 +549,9 @@ struct PathScan {
      it leads, each place with the stack on arrival. The effect of each
      one is that of its `BC…` function in AppleScript.framework.
      */
-    mutating func read(_ instruction: Instruction, _ number: (Int) -> Int?, _ command: (Int) -> Bool) -> [(Int, PathNode?)] {
+    mutating func read(
+        _ instruction: Instruction, _ number: (Int) -> Int?, _ command: (Int) -> Bool, _ word: (Int) -> Bool,
+    ) -> [(Int, PathNode?)] {
         let name = instruction.mnemonic
         let next = instruction.end
         switch instruction.opcode {
@@ -547,12 +574,17 @@ struct PathScan {
             // The last statement of a block keeps a copy of its value: that one can be any value.
             let slot = self.take(self.following == .storeResult ? .anyValue : .operand).duplicated
             self.push(slot.kept)
-            self.push(slot.copy)
+            // A global of the language takes the copy, which is then not counted.
+            if !self.globalTakesCopy(word) {
+                self.push(slot.copy)
+            }
         case .gcSwap:
             let above = self.take()
             let under = self.take()
             self.push(above)
-            self.push(under)
+            if !self.globalTakesCopy(word) {
+                self.push(under)
+            }
         case .pop:
             // A value of the statement, or the value of the last pass at the top of a loop without a test.
             self.take(.anyValue)

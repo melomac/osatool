@@ -349,6 +349,194 @@ import Testing
     // The property in code keeps its raw form, and a stored reference to anything else too.
     #expect(formatter.expr(Specifier(kind: .property, object: Keyword(code: .four("ctxt")), container: abc)) == "«property ctxt» of \"abc\"")
     #expect(formatter.expr(stored("ctxt", Variable(name: "x"))) == "«property ctxt» of x")
+    // `styled text` is the plural in every place: the stored reference needs the raw form of the class.
+    #expect(formatter.expr(stored("STXT", abc)) == "«class STXT» of \"abc\"")
+}
+
+/**
+ The rule of `text` before a constant is a rule of the code `ctxt`, so
+ it holds for the word of an application: `rich text` in Mail. A class
+ that is named like its plural, with another code, is a property
+ before `of`: `every` stays for it.
+
+ Measured with `osacompile`: for Mail, and for a dictionary made for
+ the test, with a class `sheep` whose plural is `sheep`.
+ */
+@Test func `the word of an application for text before a constant keeps every`() throws {
+    var registry = try Registry.default()
+    registry.add(ScriptingDictionary(name: "Farm", terms: ["shep": "sheep", "ctxt": "ink"], plurals: ["shep": "sheep", "ctxt": "inks"]))
+    func every(_ code: Code4, _ container: any Expr?) -> Specifier {
+        Specifier(kind: .every, object: Keyword(code: .four(code)), container: container)
+    }
+    func property(_ code: Code4, _ container: any Expr?, stored: Bool = false) -> Specifier {
+        let node = Specifier(kind: .property, object: Keyword(code: .four(code)), container: container)
+        node.isStored = stored
+        return node
+    }
+    let (abc, x) = (StringLiteral(value: "abc"), Variable(name: "x"))
+
+    let mail = SourceFormatter(terms: registry.scoped(to: "Mail"))
+    #expect(mail.expr(every("ctxt", x)) == "rich text of x")
+    #expect(mail.expr(every("ctxt", abc)) == "every rich text of \"abc\"")
+    #expect(mail.expr(property("ctxt", abc, stored: true)) == "rich text of \"abc\"")
+    #expect(mail.expr(property("ctxt", x)) == "«property ctxt» of x")
+
+    let farm = SourceFormatter(terms: registry.scoped(to: "Farm"))
+    // `sheep of x` is the property, so every sheep is written with `every`.
+    #expect(farm.expr(every("shep", x)) == "every sheep of x")
+    #expect(farm.expr(every("shep", abc)) == "every sheep of \"abc\"")
+    #expect(farm.expr(property("shep", x)) == "«property shep» of x")
+    #expect(farm.expr(property("shep", abc, stored: true)) == "«class shep» of \"abc\"")
+    // A class with the code of `text` and another plural: `ink of x` is every ink.
+    #expect(farm.expr(every("ctxt", x)) == "every ink of x")
+    #expect(farm.expr(every("ctxt", abc)) == "every ink of \"abc\"")
+    #expect(farm.expr(property("ctxt", x)) == "«property ctxt» of x")
+    #expect(farm.expr(property("ctxt", abc, stored: true)) == "«class ctxt» of \"abc\"")
+}
+
+/**
+ A word of the language that the compiler does not read as a class
+ name in a form of a reference is written with the code of the class
+ there. `osacompile` refuses the word in these forms:
+
+ ```
+ text id 5 of x              Expected end of line but found number.
+ some text of x              Expected class name but found “text”.
+ some styled text of x       Expected class name but found plural class name.
+ reference 2 of x            Expected “to”, etc. but found number.
+ every key of x              Expected class name but found property.
+ ```
+ */
+@Test func `a word that is not a class name in a form keeps its code there`() throws {
+    let formatter = try contractFormatter()
+    let x = Variable(name: "x")
+    func reference(_ kind: SpecifierKind, _ code: Code4, from: any Expr? = nil, to: any Expr? = nil, key: String = "") -> Specifier {
+        Specifier(kind: kind, object: Keyword(code: .four(code)), container: x, from: from, to: to, keyName: key)
+    }
+    func forms(_ code: Code4, in formatter: SourceFormatter) -> [String] {
+        let (one, three, y) = (NumberLiteral(integer: 1), NumberLiteral(integer: 3), Variable(name: "y"))
+        return [
+            reference(.index, code, from: one), reference(.index, code, from: StringLiteral(value: "a")),
+            reference(.range, code, from: one, to: three), reference(.every, code), reference(.middle, code),
+            reference(.key, code, from: NumberLiteral(integer: 5), key: "id"), reference(.key, code, from: y, key: "named"),
+            reference(.some, code), reference(.before, code), reference(.after, code),
+        ].map { formatter.expr($0).text }
+    }
+    #expect(forms("ctxt", in: formatter) == [
+        "text 1 of x", "text \"a\" of x", "text 1 thru 3 of x", "text of x", "middle text of x",
+        "«class ctxt» id 5 of x", "«class ctxt» named y of x", "some «class ctxt» of x", "«class ctxt» before x", "«class ctxt» after x",
+    ])
+    #expect(forms("STXT", in: formatter) == [
+        "styled text 1 of x", "styled text \"a\" of x", "styled text 1 thru 3 of x", "styled text of x", "middle styled text of x",
+        "«class STXT» id 5 of x", "«class STXT» named y of x", "some «class STXT» of x", "«class STXT» before x", "«class STXT» after x",
+    ])
+    #expect(forms("obj ", in: formatter) == [
+        "«class obj » 1 of x", "«class obj » \"a\" of x", "references 1 thru 3 of x", "every reference of x", "middle reference of x",
+        "«class obj » id 5 of x", "«class obj » named y of x", "some «class obj » of x", "«class obj » before x", "«class obj » after x",
+    ])
+    // A class name in every form, with a plural name for the range.
+    #expect(forms("TEXT", in: formatter) == [
+        "string 1 of x", "string \"a\" of x", "strings 1 thru 3 of x", "every string of x", "middle string of x",
+        "string id 5 of x", "string named y of x", "some string of x", "string before x", "string after x",
+    ])
+    // The word of Mail for the code of `text` is a class name.
+    let mail = try SourceFormatter(terms: Registry.default().scoped(to: "Mail"))
+    #expect(forms("ctxt", in: mail) == [
+        "rich text 1 of x", "rich text \"a\" of x", "rich text 1 thru 3 of x", "rich text of x", "middle rich text of x",
+        "rich text id 5 of x", "rich text named y of x", "some rich text of x", "rich text before x", "rich text after x",
+    ])
+    // `key` is a property and no class, in every place.
+    #expect(forms("kMsg", in: formatter).allSatisfy { $0.contains("«class kMsg»") })
+    #expect(formatter.expr(Coerce(value: x, type: Keyword(code: .four("kknd")))) == "x as «class kknd»")
+    #expect(formatter.expr(Keyword(code: .four("kMsg"))) == "«class kMsg»")
+}
+
+/**
+ A range is written with the plural name of the class. A class with
+ no plural name is written with its name. `osacompile` refuses
+ `POSIX files 1 thru 3 of x`, and it reads `classes 1 thru 3 of x`
+ as a range of `class`, not of `type class`.
+ */
+@Test func `a range of a class with no plural name has the name of the class`() throws {
+    let formatter = try contractFormatter()
+    func range(_ code: Code4) -> Specifier {
+        let (one, three) = (NumberLiteral(integer: 1), NumberLiteral(integer: 3))
+        return Specifier(kind: .range, object: Keyword(code: .four(code)), container: Variable(name: "x"), from: one, to: three)
+    }
+    #expect(formatter.expr(range("psxf")) == "POSIX file 1 thru 3 of x")
+    #expect(formatter.expr(range("url ")) == "URL 1 thru 3 of x")
+    #expect(formatter.expr(range("type")) == "type class 1 thru 3 of x")
+    #expect(formatter.expr(range("pcls")) == "classes 1 thru 3 of x")
+    #expect(formatter.expr(range("html")) == "web pages 1 thru 3 of x")
+}
+
+/**
+ `character id 65` makes text from a code point. The compiler gives
+ the form the container `me` when the key is a number of the source,
+ and `it` with any other key, as for every reference. The source has
+ neither. Measured with `osacompile`, with `of me` and `of it`, for
+ `character`, `string`, `Unicode text` and `«class ctxt»`:
+
+ ```
+ character id 65            the same file as `character id 65 of me`
+ character id 65.0          the same file as `character id 65.0 of me`
+ character id n             the same file as `character id n of it`
+ character id {72, 105}     the same file as `character id {72, 105} of it`
+ character id -5            the same file as `character id -5 of it`
+ character id 55296         the same file as `character id 55296 of it`
+ ```
+
+ The number must be a code point. A real number is rounded to the
+ nearest whole number, and to the even one from the middle: with
+ `-0.5` and `57343.5` the form has `me`, with `-0.6`, `55295.5` and
+ `1114111.5` it has `it`.
+ */
+@Test func `text from a code point has the container that the compiler gives it`() throws {
+    let formatter = try contractFormatter()
+    func made(_ code: Code4, _ key: any Expr, of container: any Expr?) -> SourceText {
+        formatter.expr(Specifier(kind: .key, object: Keyword(code: .four(code)), container: container, from: key, keyName: "id"))
+    }
+    let (number, real, n) = (NumberLiteral(integer: 65), NumberLiteral(real: 65, isReal: true), Variable(name: "n"))
+    let list = List(elements: [NumberLiteral(integer: 72), NumberLiteral(integer: 105)])
+    for (code, word) in [("cha ", "character"), ("TEXT", "string"), ("utxt", "Unicode text"), ("ctxt", "«class ctxt»")] as [(Code4, String)] {
+        // A number: `me` is what the source leaves out.
+        #expect(made(code, number, of: Me()).text == word + " id 65")
+        #expect(made(code, number, of: It()).text == word + " id 65 of it")
+        #expect(made(code, real, of: Me()).text == word + " id 65.0")
+        // Any other key: `it` is what the source leaves out.
+        #expect(made(code, n, of: It()).text == word + " id n")
+        #expect(made(code, n, of: Me()).text == word + " id n of me")
+        #expect(made(code, list, of: It()).text == word + " id {72, 105}")
+        #expect(made(code, list, of: Me()).text == word + " id {72, 105} of me")
+    }
+    // A number that is no code point: `it` is what the source leaves out.
+    func realNumber(_ value: Double) -> NumberLiteral {
+        NumberLiteral(real: value, isReal: true)
+    }
+    let minus = Unary(op: .negate, value: NumberLiteral(integer: 5))
+    for key in [minus, NumberLiteral(integer: -5), NumberLiteral(integer: 55296), NumberLiteral(integer: 1_114_112), realNumber(-0.6), realNumber(55295.5), realNumber(1_114_111.5)] as [any Expr] {
+        let text = formatter.expr(key).text
+        #expect(made("cha ", key, of: It()).text == "character id " + text)
+        #expect(made("cha ", key, of: Me()).text == "character id " + text + " of me")
+    }
+    for key in [NumberLiteral(integer: 0), NumberLiteral(integer: 1_114_111), realNumber(-0.5), realNumber(57343.5), realNumber(65.5)] {
+        let text = formatter.expr(key).text
+        #expect(made("cha ", key, of: Me()).text == "character id " + text)
+        #expect(made("cha ", key, of: It()).text == "character id " + text + " of it")
+    }
+    // Another class has `it` with a number too.
+    #expect(made("cobj", number, of: It()) == "item id 65")
+    #expect(made("cobj", number, of: Me()) == "item id 65 of me")
+    // The compiler knows the value only for a number: `every` stays before it.
+    func everyText(of container: any Expr) -> SourceText {
+        formatter.expr(Specifier(kind: .every, object: Keyword(code: .four("ctxt")), container: container))
+    }
+    func letter(_ code: Code4, _ key: any Expr) -> Specifier {
+        Specifier(kind: .key, object: Keyword(code: .four(code)), container: Me(), from: key, keyName: "id")
+    }
+    #expect(everyText(of: letter("TEXT", number)) == "every text of string id 65")
+    #expect(everyText(of: letter("ctxt", number)) == "every text of «class ctxt» id 65")
+    #expect(everyText(of: letter("cha ", n)) == "text of character id n of me")
 }
 
 /**

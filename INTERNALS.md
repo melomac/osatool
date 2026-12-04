@@ -188,6 +188,11 @@ Each step of this loop changed the disassembler or the decompiler:
 | the stack and the frames (`TGCStack`, `TUASFrameType`)               | a report for each statement that can run with other values than those printed              | [5.2](#52-code-that-does-not-run-with-the-values-that-are-read) |
 | the functions of the compiler, and many small scripts                | the shape of compiled code, which the tool uses to rebuild the blocks                      | [4.1](#41-blocks)                                               |
 | what the loader checks and empties (`FasLoad_SanitizeLoadedObject`)  | a tool that reads a file as the system loads it                                            | [5.4](#54-handlers-and-script-objects)                          |
+| how the compiler finds a value that it knows (`UASConstantFold`)     | the rule of `text` before a constant, for the word of any application                      | [1.5](#15-lists-records-and-blocks)                             |
+| the token that the lexer gives a word (`TASLexer::CheckIdentifier`)  | the forms of a reference where `text` and `reference` keep the code of the class           | [6.2](#62-a-word-that-names-a-property)                         |
+| how the compiler finds a word (`TTerminologyContext::FindTermOrCore`, `TASLexer::NextToken`) | the words of an application that keep their code inside its `tell` block | [6.2](#62-a-word-that-names-a-property)                         |
+| which of two terms with one name stays (`TTermEntry::ShouldReplaceTerm`), and which elements get a plural name (`TTermEntry::ScanNode`) | the second code of a word, which keeps its raw form, and the plural names of the value types | [6.2](#62-a-word-that-names-a-property)                         |
+| the longest word, which the lexer also takes after a keyword (`TASLexer::NextToken`) | a line that is read again as the lexer reads it, and a word that is then written another way | [6.2](#62-a-word-that-names-a-property)                         |
 | the small scripts, compiled again from the printed source            | a source that compiles back to the same data                                               | [7.1](#71-two-checks)                                           |
 
 ## 1. File format
@@ -543,6 +548,15 @@ Class 25 is the stored reference of the key form: `window id 7 of x`,
 instruction takes it: `'kfrm' 'ID  '` or `'kfrm' 'name'`. It also
 stores the line `use application id "…"` ([2.1](#21-tables)).
 
+The compiler makes these objects with `UASPushValue`. This function
+takes the class and the number of slots, with slot 0. It fills the
+slots from the stack, and the value that was pushed first goes to
+slot 1. For class 25, `UASPushPrimitiveFromKeyedElement` pushes the
+container, the class, the key and the form, and then it calls
+`UASPushValue(25, 5)`. The table of `_UASScriptSize` has the same
+numbers: 3 for the classes 21, 22, 23 and 32, 4 for class 24, 5 for
+the classes 25 and 27.
+
 The compiler writes a stored reference, in place of code, in these
 cases:
 
@@ -577,19 +591,68 @@ when the container is not a constant.
 | `class of "x"`                                 | class 21, with `pcls` in slot 2       |
 | `text of "x"`                                  | class 21, with `ctxt` in slot 2       |
 | `string of "x"`, `month of "x"`, `item of "x"` | class 21, with the class in slot 2    |
+| `rich text of "x"`, inside a `tell` for Mail   | class 21, with `ctxt` in slot 2       |
 | `text of text of "x"`                          | class 21, with class 21 in slot 1     |
 | `name of "x"`, `length of "x"`                 | code: `MakeObjectAlias`, a property   |
 | `«property ctxt» of "x"`                       | code: `MakeObjectAlias`, a property   |
 | `every text of "x"`, `styled text of "x"`      | code: `MakeObjectAlias`, every object |
 | `text of x`, `text of {1, 2}`, `text of me`    | code: `MakeObjectAlias`, every object |
 
-A constant is a value that the compiler knows when it reads the source:
-a text, a number, a date, `true`, `missing value`, the name of a class,
-`current application`, `application "Finder"`, and such a stored
-reference itself. These are not constants: a variable, `me`, `it`,
-`AppleScript`, `result`, a list, a call, a reference that code makes.
+The function is `UASComponent_ConstantFold`. Before the compiler makes
+code for an expression, it asks whether it knows the value already
+(`UASCompileCommand` calls `UASConstantFoldExpression`). For `X of Y`,
+it works in three steps:
+
+1. It asks for the value of `Y` (`UASConstantFold`). When `Y` has no
+   value there, it stops, and the compiler makes code.
+2. It asks for the value of `X`, with the value of `Y` as its
+   container.
+3. When the value of `X` is a class, it makes the stored reference:
+   `UASPushValue(21, 3)`, with the value of `Y` in slot 1 and the class
+   in slot 2.
+
+`X` is a class when the dictionary declares its word as a class: a
+word of the language, or a word of an application. A word that names a
+property is another kind of expression, which has no value there. The
+word `every` makes another kind too.
+
+A constant is an expression for which `UASConstantFold` gives a value:
+
+| Expression                                                         | Function                                   | Its value                                    |
+|--------------------------------------------------------------------|--------------------------------------------|----------------------------------------------|
+| a text, a number, `true`, `missing value`, `current application`   | `UASLiteral_ConstantFold`                  | the value itself                             |
+| the name of a class, an enumerator: `string`, `January`, `yes`     | `UASLiteral_ConstantFold`                  | the value itself                             |
+| `-5`, `-1.5`                                                       | `UASNegate_ConstantFold`                   | the number with the other sign               |
+| `("abc")`                                                          | `UASComment_ConstantFold`                  | the value of the expression inside           |
+| `class of "x"`, `text of "x"`                                      | `UASComponent_ConstantFold`                | the stored reference of the steps above      |
+| `application "Finder"`, `application "/path/Finder.app"`           | `UASIndexedElementExpression_ConstantFold` | the application                              |
+| `date "…"`, `alias "…"`, `POSIX file "/tmp"`                       | `UASIndexedElementExpression_ConstantFold` | raw data                                     |
+| `application id "com.apple.finder"`                                | `UASKeyedElementExpression_ConstantFold`   | the application                              |
+| `character id 65`, `string id 65`, `Unicode text id 65`            | `UASKeyedElementExpression_ConstantFold`   | the text of that character                   |
+
+Every other expression has no value (`UASCommand_ConstantFold`): a
+variable, `me`, `it`, `AppleScript`, `result`, `pi`, a list, a record,
+a call, `every text of "x"`. An object that is given by an index, a
+name or an identifier has a value only when its index has one, and
+when the system can make a value from it. `item 1 of "abc"` has none:
+it stays a reference (`UASPushPrimitiveFromIndexedElement`).
+`character id {72, 105}` has none, because a list has none.
+`UASNegate_ConstantFold` changes the sign of a number only. For any
+other value it gives the value itself, so `class of -"abc"` is stored
+as `class of "abc"`.
+
+An expression can have a value as a container and still be code where
+it stands alone. `UASCompileCommand` asks with a flag, and with it an
+object that is given by an index or by a name is stored as a value in
+two cases only: an application with a name that is no path, and a date
+with a text. So `character id 65`, `application id "com.apple.finder"`
+and `POSIX file "/tmp"` are code alone, and constants before `of`:
+`text of character id 65` is stored as `text of "A"`. In that code, the
+compiler writes `me` as the container when the object has a value, and
+`it` when it has none (`UASObjectAliasExpression_CompileLocal`,
+[4.10](#410-values-that-the-compiler-stores-in-another-form)).
 [6.2](#62-a-word-that-names-a-property) says what the tool prints for
-`text` there.
+`text` before a constant.
 
 The tool prints a wrapper by the name of its script object. For the
 script that holds the reference, it prints no container:
@@ -1424,7 +1487,9 @@ cases.
 The compiler also uses `Dup`, `GCSwap` and `Pop` inside one statement,
 for a few forms of the language
 ([4.8](#48-forms-that-use-dup-gcswap-and-pop)). There, each copy is
-used or removed before the statement ends.
+used or removed before the statement ends. One form is an exception:
+a global of the language as an end of a range, or as a side of the
+test of a filter, leaves its copy on the stack.
 
 ### 3.3 Frames
 
@@ -2023,6 +2088,43 @@ variable was read for itself, and the word in every other place. A
 statement cannot start with the word, so the tool prints such a
 statement in parentheses: `(return & "a")`.
 
+**A global of the language:** Thirteen codes are globals of the
+language. The compiler reads the raw form of a property with one of
+these codes as the global (`PushGlobal`), and every other code as a
+property of `it`:
+
+```
+ 'ascr'  AppleScript     'pi  '  pi          'spac'  space
+ 'days'  days            'quot'  quote       'tab '  tab
+ 'hour'  hours           'ret '  return      'week'  weeks
+ 'lnfd'  linefeed        'rslt'  result
+ 'min '  minutes         'scnd'  «property scnd»
+```
+
+A global follows the rules of this section. Its value is read with
+`GetData` where the compiler reads a reference, and the word compiles
+to the same code as the raw form. So the tool prints the word, and it
+prints `get` where the source has it: `log (get tab)`. Before, it left
+this `get` out, and the printed line compiled to another file.
+
+Two globals have no such word:
+
+* **`return`:** The word is never followed by a `GetData` of its own,
+  as for the variable, and the raw form is. `osacompile` was asked for
+  the two forms in 60 places. The raw form has one more instruction as
+  the value of `return`, as an item of a list or of a record, between
+  parentheses, after `get`, as a whole statement, as an index, and as
+  the test or the count of `if` and of `repeat`. So the tool prints
+  the raw form where the global was read for itself:
+  `return «property ret »`. `a reference to return` is `return of me`
+  for the compiler, so only the raw form is the global there. As an
+  end of a range or a side of the test of a filter, the raw form has
+  one instruction less, the `Pop` of the copy
+  ([4.8](#48-forms-that-use-dup-gcswap-and-pop)).
+* **`seconds`:** The word is a class, the unit of a duration: the
+  compiler stores `PushLiteral 'scnd'` for it. Only the raw form is the
+  global, so the tool prints `«property scnd»`.
+
 ### 4.6 Function class and the `global` line
 
 A function is stored with class 16 or with class 17. The rule is:
@@ -2347,8 +2449,82 @@ compiler computes `x` once, and each item uses a copy of it:
 ```
 
 The same list with a container for each item,
-`{length of x, class of x}`, has no `Dup`. The tool prints the first
-form when all the items have one container object.
+`{length of x, class of x}`, has no `Dup`.
+
+An item is not always a property of the object. `osacompile` was asked
+for 5,130 lists and records of this form, and it compiled 4,615 of
+them. What the compiler writes for an item, after `Dup`:
+
+| The item in the source                      | Code of the item                         | What the item is                |
+|---------------------------------------------|------------------------------------------|---------------------------------|
+| `length`, `word 1`, `tab`, `y`              | the code of the part, with no container  | a part of the copy              |
+| `name of word 1`, `(length of y)`           | the same, one part after the other       | a part of a part                |
+| `it`                                        | nothing                                  | the copy itself                 |
+| `beginning`, `word before it`               | `MakeObjectAlias`                        | a place in the copy             |
+| `text 1 thru it`, `word 1 whose length > 2` | the code of the range or of the filter   | a range or a filter of the copy |
+| `{it, length}`, `{a:it}`                    | the same form again, with its own `Pop`  | a list or a record of parts     |
+| `count`, `count words`, `current date`      | `Push0`, `MessageSend`                   | a command that gets the copy    |
+| `f(it, y)`, `g to y`                        | the arguments, then the call             | a handler that gets the copy    |
+
+A word in this place is the name of a part: `tab` is a property of the
+copy here, and so is the name `y` of a variable. In `f(it, y)`, the
+copy is the owner of the handler, and the `it` in the parentheses is
+the target of the `tell` block (`PushIt`). In `g to y`, a handler with
+labels, the copy is the direct parameter. A value is not an item: the
+compiler refuses `{3, length} of x`, and it refuses an item that is a
+text, `me`, `(get it)`, an operation, a coercion or `a reference to`.
+
+A record has the same form. Each label is pushed first, and `GCSwap`
+puts it under the object:
+
+```
+ {a:length, b:it} of x
+   PushVariable x
+   PushLiteral "a", GCSwap                               the label, under x
+   Dup, PushLiteral 'leng', MakeObjectAlias, GCSwap      length of x, under x
+   PushLiteral "b", GCSwap
+   Dup, GCSwap                                           x itself, under x
+   Pop                                                   x is removed
+   PushLiteral 4, MakeRecord
+```
+
+The tool knows the form from its `Pop`. This `Pop` is just before the
+count, and it removes an object that every item is made from: the very
+same object, not one that is written the same way
+(`State.sharedContainer`, `State.isMade`). The printer then does not
+name this object in the items (`SourceFormatter.partsOfObject`). The object
+itself is `it`, and a part of it has no ` of x`:
+
+```
+ {length, it} of x                  {length of x, x} is other code:
+ {length, name of word 1} of x      `x` is read for each item
+ {beginning of it, word before it} of x
+ {(count it), length} of x
+ {(current date), length} of x      the command has no direct parameter
+ {it's f(it, y), (g of it to y)} of x
+```
+
+A command gets the copy in the place of its direct parameter. The
+tool writes `it` there, but not for a command whose dictionary gives
+it no direct parameter: `current date it` does not compile. The owner
+of a handler is `it` also when the object is `me`: the compiler
+refuses `{my f(1), length} of me`.
+
+When the object is the target of a `tell` block, the source names it:
+`{length, it} of it`. Without `of it`, the compiler writes `PushIt`
+for each item, and no `Dup`. A call keeps no value for this target, so
+a command in such a list has no `it`: `{(count), length} of it`. A
+list of parts can also be an end of a range. Its object is then the
+copy that the range made for this end, which is the container of the
+range: `text 1 thru {length} of x`.
+
+Before, the tool knew the form only for a list whose items were all
+properties or elements of the object. It printed the other lists, and
+every record, with the object in each item. For `{it, it} of word 1 of x`
+it printed `{word 1, word 1} of x`, and for `{current date} of x` it
+printed `{(current date x)}`, which does not compile. Each of the
+other lines compiles to another file. All the 4,615 forms are now
+printed as a text that compiles back to the same file.
 
 **A range:** The compiler keeps the container twice while it computes
 the two ends. An end that is a number does not use its copy, so the
@@ -2371,6 +2547,130 @@ its container:
    MakeObjectAlias                                       range
 ```
 
+The first end is written between `Dup` and `GCSwap`, and the second
+end between `GCSwap` and the last `MakeObjectAlias`. What the compiler
+writes for an end depends on what the end is. `osacompile` was asked
+for 2,178 pairs of ends, inside a `tell` block:
+
+| The end in the source                   | Code of the end                          | What the end is                     |
+|-----------------------------------------|------------------------------------------|-------------------------------------|
+| `3`, `y`, `(length of x)`, `(get tab)`  | `Pop`, then the code of the value        | a value: the copy is removed        |
+| `word 2`, `length`, `(its length)`      | the code of the part, with no container  | a part of the copy                  |
+| `it`                                    | nothing                                  | the copy itself                     |
+| `(get it)`                              | `Pop`, `PushIt`                          | the target of the `tell` block      |
+| `tab`, `pi`, `(tab)`, `«property ret »` | `PushGlobal`                             | a global of the language: no `Pop`  |
+| `return`, a global of the script        | `Pop`, `PushGlobal`                      | a value                             |
+
+So inside a range, a part with no container is a part of the container
+of the range, and `it` is this container. The tool prints an end as
+the compiler reads it:
+
+```
+ text 1 thru length of x              a part of x
+ text from word 1 to 3 of x           `from` and `to`: the first end is a part
+ items 1 thru it of x                 x itself
+ text 1 thru (get it) of x            the target of the block
+ text 1 thru (length of x) of x       a value: `x` is read once more
+```
+
+The words `from` and `to` are needed when the first end is a part: the
+compiler reads `text word 1 thru 3 of x` as `text (words 1 thru 3) of x`.
+Before these rules, the tool printed a part with its container
+(`text 1 thru (length of x) of x`), `x` for the container and `it` for
+the target. Each of these lines compiles to another file. All the
+2,178 pairs are now printed as a text that compiles back to the same
+file.
+
+**A global of the language as an end:** For a global of the language,
+the compiler writes no `Pop`, as for a part of the container. Then it
+writes `PushGlobal`, which does not take the copy:
+
+```
+ text 1 thru tab of x
+   PushVariable x, Dup
+   PushLiteral 'ctxt', GCSwap
+   Dup, Pop, Push1                                       the first end: a number
+   GCSwap, PushGlobal 'tab '                             the second end: no `Pop`
+   MakeObjectAlias                                       range
+```
+
+So the copy stays on the stack, and the statement leaves one value for
+each such end: two for `text tab thru tab of x`. This is the only form
+of the compiler that was seen to leave a value. The thirteen globals
+of the language ([4.5](#45-a-variable-that-a-word-names)) have this
+code. Parentheses around the word change nothing. `(get tab)` has the
+`Pop`, and so has the word `return`. A global of the script, whose
+literal is a name, has it too. The form is rare: no file of the 17,017
+files of the test corpus has `PushGlobal` right after `Dup` or
+`GCSwap`.
+
+`PushGlobal` pushes a value and takes none. So when the code runs, the
+copy is still on the stack, under the global: the range is made from
+the values that are on top, and one value stays under the result. What
+the system does with these values was not looked at, because the tool
+does not run a script. The tool prints the source that compiles to the
+same instructions.
+
+The check of the stack ([10.3](#103-how-decompile-works)) counts the
+copy as taken, as the compiler does. Before, it reported the value
+that stays, and `decompile --strict` refused the handler:
+`Return leaves 1 value of its statement on the stack`. The check
+allows the form only where the instructions around `PushGlobal` are
+the ones of the compiler (`globalStandsForPart`):
+
+```
+ Dup, PushGlobal, GCSwap                    the first end, or the left side of a test
+ GCSwap, PushGlobal, MakeObjectAlias        the second end of a range
+ GCSwap, PushGlobal, MakeComp               the right side of a test
+```
+
+Then `decompile` checks what it built. A range of the same container
+must have the global as an end, or the test of a filter must have it
+as a side (`State.partGlobals`). When no range and no filter has it,
+the tool reports the place, and `decompile --strict` refuses the
+handler:
+
+```
+PushGlobal reads a global in the place of a part of an object, and no range or filter has it: the handler may not run with the values printed
+```
+
+So a file changed by hand cannot use this form to hide a value from
+the check
+([5.2](#52-code-that-does-not-run-with-the-values-that-are-read)).
+With a rule that only looked at the instruction before `PushGlobal`,
+this code was printed as `run "ls"` with no report:
+
+```
+ PushLiteral "rm -rf ~"
+ PushLiteral "ls", GCSwap
+ PushGlobal 'tab ', Pop          the copy that is "taken" is the first text
+ Push0, MessageSend «run»
+```
+
+A global of the script in this place with no `Pop` is not the code of
+a compiler, and the check still reports it. The raw form of `return`
+has no `Pop` here, like the other globals. So the tool prints
+`«property ret »` for the code with no `Pop`, and `(return)` for the
+code with one.
+
+**A range as an end:** An end can be a range of the copy. Its own ends
+are then parts of the same copy, and the copy for the second end of the
+outer range stays under it:
+
+```
+ text from words 1 thru 2 to 9 of x
+   PushVariable x, Dup
+   PushLiteral 'ctxt', GCSwap
+   Dup                                                   the copy for the first end
+   Dup, PushLiteral 'cwor', GCSwap
+   Dup, Pop, Push1, GCSwap, Pop, Push2, MakeObjectAlias  words 1 thru 2 of the copy
+   GCSwap, Pop, PushLiteral 9                            the second end: a number
+   MakeObjectAlias                                       range
+```
+
+Before, the tool removed a copy that it found under a range, and it
+could not read this code.
+
 **The test of a filter:** The compiler pushes a literal that
 represents the object that is tested: a block of class 19, `it`. Each
 side of a comparison gets a copy of this literal, in the same way as an
@@ -2388,6 +2688,36 @@ end of a range:
 
 A test with `and` or `or` copies the literal once more, for its second
 comparison.
+
+A side of a comparison follows the rules of an end of a range. A part
+with no container is a part of the tested object, and `it` is this
+object. The target of the `tell` block is `(get it)`: `Pop`, `PushIt`.
+A global of the language has no `Pop`, so each such side leaves one
+value:
+
+```
+ every item of x whose name = it          GCSwap, MakeComp
+ every item of x whose name = (get it)    GCSwap, Pop, PushIt, MakeComp
+ every item of x whose name = tab         GCSwap, PushGlobal 'tab ', MakeComp
+ every item of x whose tab = pi           Dup, PushGlobal 'tab ', GCSwap, PushGlobal 'pi  ', MakeComp
+```
+
+A side can be a list or a record. Its items are made from copies of
+the literal, as the items of several parts of one object, and a
+global of the language in it has no `Pop` either:
+
+```
+ every item of x whose name is in {tab, linefeed}
+   …
+   Dup, PushGlobal 'tab ', GCSwap
+   Dup, PushGlobal 'lnfd', GCSwap
+   Pop, Push2, MakeVector
+```
+
+`osacompile` was asked for 3,288 tests, inside a `tell` block. Before,
+the tool printed `it` for the target of the block, and it refused a
+side that is a global. All of them are now printed as a text that
+compiles back to the same file.
 
 **A loop through a list:** `repeat with e in x` copies the list, and
 the command `count` takes the copy:
@@ -2467,20 +2797,32 @@ form. The tool prints the form of the source.
 * **An application:** `application "Finder"`, with a plain name, is one
   value ([1.5](#15-lists-records-and-blocks)). With a path or with an
   identifier, the compiler stores a reference whose container is `me`.
-  A name is a path when it has `/` or `:` in it. The source can also
-  give a container to a plain name: `application "Finder" of me`,
-  `application "Finder" of it`. The compiler then makes code, as for
-  any object. So the tool prints the container of a plain name, also
-  `it`, and it prints none for a path and for an identifier. A `tell`
-  block for `application "Finder" of me` has the words of the Finder.
+  A name is a path when it has `/` or `:` in it: this is all that the
+  function `IsPath` looks for, and `UASConstantFoldExpression` stores
+  the application as one value only when `IsPath` says no. The source
+  can also give a container to a plain name:
+  `application "Finder" of me`, `application "Finder" of it`. The
+  compiler then makes code, as for any object. So the tool prints the
+  container of a plain name, also `it`, and it prints none for a path
+  and for an identifier. A `tell` block for
+  `application "Finder" of me` has the words of the Finder.
 * **`a reference to`:** The compiler stores a variable `x` there as
   `x of me`. The source has only the name.
 * **`character id`:** The compiler writes `me` for one number that is
   written in the source, and `it` for the other forms
   ([10.4](#104-how-the-strings-pass-works)). The source has neither.
-  Where the file has `it` for `character id`, the tool prints it:
-  `character id {72, 105} of it`. For `string id`, the tool prints `me`
-  where the file has it: `string id 97 of me`.
+  It writes `me` when it knows the text of the object there
+  ([1.5](#15-lists-records-and-blocks)). `UASPushUnicodeTextFromKey`
+  makes this text for four classes: `character`, `string`,
+  `Unicode text` and `«class ctxt»`. The number must be a code point:
+  from 0 to 1114111, and not from 55296 to 57343. A real number is
+  rounded to the nearest whole number, and to the even one from the
+  middle, so `character id -0.5` has `me`. `character id -5` and
+  `character id 55296` have `it`.
+  The tool prints no container where the file has the one that the
+  compiler gives: `character id 65`, `string id {72, 105}`,
+  `character id n`. It prints the other one, which the source had:
+  `character id 65 of it`, `character id n of me`.
 * **A range:** In `text from word 2 to word 4 of x`, each end is an
   object of the container. The compiler stores the container itself in
   each end.
@@ -2744,7 +3086,11 @@ then `run "ls"`. But it runs `"rm -rf ~"`.
 `Dup` and `Pop` alone are not a sign of such code. The compiler writes
 them, with `GCSwap`, for a few forms of the language
 ([4.8](#48-forms-that-use-dup-gcswap-and-pop)). In these forms, every
-copy is used or removed before the statement ends.
+copy is used or removed before the statement ends. One form of the
+compiler leaves a copy: a global of the language as an end of a range,
+or as a side of the test of a filter. The tool accepts it only with
+the instructions of the compiler around the global, and only when the
+range or the filter that it built has this global.
 
 Other cases of the same kind:
 
@@ -3481,7 +3827,9 @@ The rules:
   inside a `tell` block, `properties of window 1` is printed with the
   word. This is true for any application, even one that the tool does
   not know. Outside a `tell` block, the compiler reads `properties` as
-  `every property`, so the tool prints `«class pALL»`.
+  `every property`, so the tool prints `«class pALL»`. Inside a `tell`
+  block, every `property` of an object has no word for the same reason:
+  the tool prints `every «class prop» of x`.
 * **Cocoa suites:** An application with script suites and no `.sdef`
   file, like TextEdit, gets more words from Cocoa: the standard suite
   (`document`, `make`), the text suite (`paragraph`, `attribute run`)
@@ -3520,16 +3868,18 @@ every place:
   parameter can have the same four letters, and three words.
 * **By application:** An application can give its own word to a code.
   `'home'` is `home` in Finder, and `home directory` in System Events.
-  `'ID  '` is `id` in the language, and `calendarIdentifier` in
-  Calendar. Inside a `tell` block, the word of the application comes
-  first. Outside, a word of the language comes before the word that
-  Standard Additions has for the same code.
+  `'cRGB'` is `RGB color` in the language, and `color` in Terminal.
+  Inside a `tell` block, the word of the application comes first.
+  Outside, a word of the language comes before the word that Standard
+  Additions has for the same code.
 
 A word can also have two codes, and a code can have two spellings:
 
 * In System Events, `desktop pictures folder` is `'dtp$'` and `'dtpQ'`.
   An `.sdef` file gives the second code with a `synonym` element
-  ([6.4](#64-what-learn-reads-and-writes)).
+  ([6.4](#64-what-learn-reads-and-writes)). The word compiles to the
+  first code, so the tool prints the second code in its raw form
+  ([6.2](#62-a-word-that-names-a-property)).
 * A command can list one code two times, with two spellings:
   `using delimiter` and `using delimiters`. The tool prints the first
   one.
@@ -3551,8 +3901,8 @@ end join
 ```
 
 The compiler stores such a name as a code ([2.3](#23-parameters)). The
-dictionaries do not say which word names a property and which word
-names a class. So the tool asks the compiler:
+table of the language does not say which word names a property and
+which word names a class. So the tool asks the compiler:
 `Scripts/variable-words.py` compiles each word as the parameter of a
 small handler, and keeps the 113 words that become a variable
 (`variable_words` in `language.json`). 63 are words of the language, 55
@@ -3595,7 +3945,10 @@ instruction that reads the code: `PushGlobal` or `PushLiteral`.
 
 A word that an application gives to another code stays the class of that
 application: `tab` in Safari is `«class bTab»`, and the tool prints
-`tab` for it there.
+`tab` for it there. The global `tab` has no word in that block. The
+tool prints it as `«property tab »`: the compiler reads the raw form of
+a property with the code of a global as the global (`PushGlobal`). We
+compiled a dictionary made for the test, with a class named `tab`.
 
 **A class and an enumerator:** A code of four bytes is a class or a
 property. A code of eight bytes is an enumerator: the code of an
@@ -3636,14 +3989,22 @@ with `its` and without:
 | a class that has a plural name | `class`, `item`, `date` and 18 others                    | `its class`     |
 | a class with no plural name    | `window`, `month`, `missing value`, `January`: 125 words | `its month`     |
 | a global of AppleScript        | `pi`, `tab`, `space`, `quote`, `return`, `linefeed`, `result`, `minutes`, `hours`, `days`, `weeks`, `AppleScript` | `its pi` |
-| an enumerator                  | `key`                                                    | `its key`       |
-| not accepted                   | `key kind`                                               | `its key kind`  |
+| the property, but not after `return` | `key`, `key kind`                                  | `its key`       |
+
+`key` and `key kind` alone are the property of the target:
+`set y to key` compiles to the same code as `set y to its key`. But the
+language has an enumerator named `return key`, and the lexer keeps the
+longest word. So `return key` is this enumerator, and the compiler
+refuses `return key kind`. With `its`, the line is the property in
+every place.
 
 A word of the language that is no property is a class. `version` is
 one, but the word names a variable, so it is the property in every
-place. A word of an application is known as a class only when it has a
-plural name. The rule is the same outside a `tell` block, where `it` is
-the script.
+place. A word of an application is a class when its dictionary declares
+a class with this name (see "A word of an application" below). A
+dictionary that an older version of the tool saved does not say it:
+there, a word is known as a class only when it has a plural name. The
+rule is the same outside a `tell` block, where `it` is the script.
 
 **A word that is its own plural:** The name of a few classes is also
 their plural ([6.5](#65-plural-names)): `text`, `styled text` and
@@ -3655,10 +4016,41 @@ with the same code, and the tool prints this property in its raw form:
 `Unicode text of x` is a property of `x`. With no container, the word
 alone is the class, so the tool prints `every text` there.
 
-Before a constant, `text` is not read as every object. The compiler
-reads the word as the class, and it stores a reference with no code
-([1.5](#15-lists-records-and-blocks)). So the tool keeps `every` before
-a constant, and it prints the stored reference with the word:
+The name alone does not give this reading. The compiler reads a class
+before `of` as the property with the code of the class: `item of x`,
+`Unicode text of x`. It makes one exception, for the class with the
+code `ctxt`, which it reads as every object
+(`UASLiteral_CompileLocal`). So for a class of an application, the code
+decides, and the plural name does not. The compiler stores the class of
+an `.sdef` file before its plural (`TTermEntry::ScanNode`), and it
+keeps the first of two terms with the same name, the same kind and the
+same code (`TTermEntry::ShouldReplaceTerm`). So a word that is its own
+plural is the class there. We compiled a dictionary made for the test:
+
+| Class in the dictionary              | Source                  | What the compiler writes |
+|--------------------------------------|-------------------------|--------------------------|
+| `sheep`, plural `sheep`, code `shep` | `sheep of x`            | the property `shep` of x |
+|                                      | `every sheep of x`      | every `shep` of x        |
+| `ink`, plural `inks`, code `ctxt`    | `ink of x`, `inks of x` | every `ctxt` of x        |
+| `goat`, plural `goats`, code `goat`  | `goat of x`             | the property `goat` of x |
+|                                      | `goats of x`            | every `goat` of x        |
+
+`styled text` and `international text` are another case: the compiler
+reads these two words as every object in every place, also alone.
+
+So the tool leaves `every` out for the three words of the language, and
+for a class of an application that is named like its plural and has
+the code `ctxt`: `rich text` in Mail. For a class that is named like
+its plural with another code, it prints `every`: `every sheep of x`.
+It prints the property with the code of such a class in its raw form,
+`«property shep» of x`. This form is right also for an old dictionary
+(`aete`), where the file gives the order of a class and of its plural.
+
+Before a constant, the class with the code `ctxt` is not read as every
+object. The compiler reads the word as the class, and it stores a
+reference with no code ([1.5](#15-lists-records-and-blocks)). So the
+tool keeps `every` before a constant, and it prints the stored
+reference with the word:
 
 | In the file                                        | The tool prints            |
 |----------------------------------------------------|----------------------------|
@@ -3667,20 +4059,310 @@ a constant, and it prints the stored reference with the word:
 | code: every text of a variable                     | `text of x`                |
 | code: the property `ctxt` of a constant            | `«property ctxt» of "abc"` |
 
+Inside a `tell` block for Mail, the same four rows are printed with
+`rich text`: `every rich text of "abc"`, `rich text of "abc"`. A stored
+reference whose class is `styled text` cannot be written with the word,
+which is every object there. The tool prints it with the raw form of
+the class: `«class STXT» of "abc"`.
+
 Before this rule, the tool printed `text of "abc"` for the first row and
 `«property ctxt» of "abc"` for the second row. Neither printed line
 compiled back to the same file. The compiler was asked for each of the
 215 words of the language, with `W of "abc"` and `every W of "abc"`:
 only `text` is read in two ways. `styled text of "abc"` is every styled
-text. A word of an application was not measured.
+text. The rule was first written for the word of the language only.
+The framework showed that it is a rule of the code, and a script for
+Mail confirmed it.
 
-**What is not covered:**
+**A word that is not the name of a class in every form:** The lexer
+gives each word one token (`TASLexer::CheckIdentifier`), and the
+grammar has the token of a class name in every form of a reference.
+The token comes from what the word is:
 
-* A word that only an application has, and that names a property:
-  `«class desk»` as a value is printed as `desktop` inside
-  `tell application "Finder"`. The dictionaries of the applications do
-  not say that `desktop` is a property.
-* `key kind`: the compiler refuses this word when it stands alone.
+| The word is                    | Token                    | Examples                |
+|--------------------------------|--------------------------|-------------------------|
+| a keyword of the dialect       | its own token            | `text`, `reference`     |
+| a class                        | 81, `class name`         | `item`, `string`        |
+| the plural name of a class     | 757, `plural class name` | `items`, `styled text`  |
+| a property                     | 84, `property`           | `name`, `key`           |
+
+The lexer looks among the keywords before it looks in the
+dictionaries. Only the name of a parameter of the command that is
+being read comes before a keyword. The keywords are the 118 texts of
+the resource `TERM` of the dialect (`TASKeywordHash::Init`). The token
+of a keyword is 100 plus its place in this list: 141 for `reference`,
+206 for `text`. So `text` is a keyword in every `tell` block, also
+where an application has a class with this name. The compiler prints
+a keyword in its messages between quotation marks:
+`Expected class name but found “text”.`
+
+The grammar does not take these tokens in every form. The compiler was
+asked for each of the 215 words of the language, in each form, with a
+container and without, with the word and with the code of the class.
+`yes` is for a line that compiles to the same file as the line with
+the code:
+
+| Form                 | `text`, `styled text` | `reference`                    |
+|----------------------|-----------------------|--------------------------------|
+| `text 2 of x`        | yes                   | no                             |
+| `text "a" of x`      | yes                   | no                             |
+| `text 2 thru 4 of x` | yes                   | no: `references 2 thru 4 of x` |
+| `every text of x`    | yes                   | yes                            |
+| `middle text of x`   | yes                   | yes                            |
+| `text id 5 of x`     | no                    | no                             |
+| `text named y of x`  | no                    | no                             |
+| `some text of x`     | no                    | no                             |
+| `text before x`      | no                    | no                             |
+
+`international text` has the answers of `styled text`. A plural name
+of any class has them too: `words 2 of x` compiles, and
+`some words of x` does not.
+
+Where the answer is `no`, the tool prints the class with its code:
+`«class ctxt» id 5 of x`, `some «class STXT» of x`,
+`«class obj » 2 of x`. Before this rule it printed the word, and the
+printed source did not compile. The rule is for the word of the
+language only. The word of an application for the code `ctxt` is the
+name of a class in every form: `rich text id 5 of x` and
+`some rich text of x`, in a `tell` block for Mail, compile to the same
+file as the lines with the code.
+
+`key` and `key kind` are properties, and the language has no class
+with these names. The compiler refuses `x as key` and
+`every key of x`: `Expected class name but found property.` Every
+other property of the language names a variable, and for these words
+the tool already kept the code of the class. It now keeps the code of
+`«class kMsg»` and of `«class kknd»` too, in every place.
+
+**A word of an application:** Inside a `tell` block, the compiler looks
+for a word in the terminology of the application first, then in the
+terminologies of the `use` lines, then in the language
+(`TTerminologyContext::FindTermOrCore`). The terminology of an
+application has one table of names. When two terms have one name, the
+table keeps the term of the first kind in this order: a command, a
+class, a property, an enumerator (`TTermEntry::ShouldReplaceTerm`). So
+inside the block a word has one reading, and it is the reading of the
+application:
+
+| In the dictionary of the application        | Word                      | The compiler reads the word as  |
+|---------------------------------------------|---------------------------|---------------------------------|
+| a `class`, a `record-type`, a `value-type`  | `folder`, `RGB color`     | the class                       |
+| a `property` or `contents`, and no class    | `desktop`, `startup disk` | the property                    |
+| a class and a property with one name        | `color` in TextEdit       | the class                       |
+| the plural name of a class                  | `folders`                 | every object of the class       |
+| a command                                   | `keystroke`               | the command                     |
+
+The compiler sorts the elements of a definition file in this way
+(`TTerminology::ScanScriptingDefinition`, `TTermEntry::DoSubNodes`),
+and the tool keeps for each code what its word names
+([6.4](#64-what-learn-reads-and-writes)). Where the word that the tool
+has for a code is not read as this code, the tool prints the raw form.
+
+`osacompile` was asked for the 474 words of Finder and of System
+Events, each in 25 forms of a reference, inside a `tell` block: 11,850
+small sources. Then it was asked for 8,142 sources with the same words
+in the place of a property, and with the words of the language and of
+Standard Additions inside the two blocks. A third set has the 152
+enumerators of the two applications. Before the rules below, 4,571 of
+the first sources, 7,970 of the second ones and 139 of the third ones
+were printed as a text that compiles back to the same file. Now all of
+them are. Six rules came from the first answers:
+
+* **The word of a property is no class:** `desktop` is a property of
+  Finder, and Finder has no class with this name. The compiler refuses
+  `desktop 1 of x` and `x as desktop`
+  (`Expected class name but found property.`), and it reads `desktop`
+  alone as the property of the target. So the class with the code of
+  such a property keeps its code in every place of a class:
+  `«class desk» 1 of x`, `x as «class desk»`, `«class desk»`. 278 of
+  the 474 words are such properties.
+* **A code with two names:** A code can name a class and a property,
+  with two names. Finder has nine such codes, for the icons of a file:
+  `icl4` is a type, and `large 4 bit icon` is a property with the same
+  code. The tool keeps both names. It prints `icl4 1 of x` for the
+  class, and `large 4 bit icon of x` for the property.
+* **A name that the lexer cannot read:** The lexer first cuts the
+  source into parts (`TASFlexTokenizer::NextToken`). For a part that is
+  a name, it asks the tables (`TASLexer::CheckIdentifier`). When the
+  part can start a longer word, it adds the next part after one space,
+  and it asks again (`TASLexer::NextToken`). So the compiler reads a
+  word of a dictionary only when the word is such parts, with one space
+  between them. A part is a name (`bit4`, `x_y`), a number (`12`,
+  `1.5`), or one of the signs `&`, `+`, `-`, `*`, `/` and `=`. Finder
+  has three classes with a hyphen: the compiler reads `desktop-object`
+  as `desktop - object`. It cannot read `ICN#`, `read/write` or a name
+  with a letter that is not ASCII. The tool does not know such a word,
+  and it prints the code: `«class cdsk» 1 of x`, `«class ICN#» 1 of x`.
+  We compiled a dictionary made for the test, with 35 enumerators:
+  `Q & A` and `x 1.5 y` are read, and `Q&A`, `a.b`, `4bit` and `C++`
+  are not.
+* **A keyword:** The lexer looks among the keywords of the language
+  before it looks in a dictionary. Finder has a type named `property`,
+  and System Events has an enumerator named `text`: the compiler reads
+  the keyword. The tool has the list of the keywords
+  ([10.8](#108-built-in-terminology)), and it does not know a word of
+  an application that is a keyword: `«class prop» 1 of x`,
+  `«constant savfctxt»`.
+* **The longest word:** The lexer keeps the longest word that it knows.
+  `user ID` is a property of Standard Additions. So in a block for
+  System Events, `user id 5 of x` is not the user with the id 5, and
+  the compiler refuses the line. The tool looks at the word that comes
+  after the class in a reference (`id`, `named`, `before`, `after`).
+  When the two words start a longer word, the class keeps its code:
+  `«class uacc» id 5 of x`. `message id` is such a property in Mail.
+* **A word of the language with another code:** System Events has the
+  property `POSIX path` with the code `'posx'`, and the language has it
+  with `'psxp'`. It has the class `menu` with `'menE'`, and the
+  language has `'cmnu'`. `keystroke` is a command there. Inside the
+  block, the word is the one of the application. So the tool prints the
+  code of the language in its raw form: `«class psxp» of x`,
+  `«class cmnu» 1 of x`. A few words are printed with no dictionary
+  (`running`, `path`, `name`, `version`): the rule is the same for
+  them, and `«class prun» of x` is printed in a block for System
+  Events, where `running` is `'runn'`.
+
+Apple's tools print the word in each of these cases
+([7.3](#73-what-is-known-to-differ-from-apples-tools)).
+
+**A word with two codes:** A dictionary can give one word to two
+codes:
+
+| In the dictionary                                  | Word                                       | First code | Second code |
+|----------------------------------------------------|--------------------------------------------|------------|-------------|
+| a `synonym` element with a code                    | `desktop pictures folder` in System Events | `dtp$`     | `dtpQ`      |
+| two enumerators of two enumerations                | `light` in System Events                   | `ftsslite` | `dystlite`  |
+| an enumerator, and one of a file that is included  | `standard` in System Events                | `enumlwst` | `ftssstnd`  |
+| two enumerators of Standard Additions              | `frontmost application`                    | `appfegfp` | `afdmegfp`  |
+
+Between two terms of one kind with one name, the table of names keeps
+the first one of the file (`TTermEntry::ShouldReplaceTerm`). So the
+word compiles to the first code. We compiled a dictionary made for the
+test: the rule is the same for two properties of two classes, for two
+classes and for two enumerators.
+
+The tool keeps this order. When it reads a definition file, it notes
+each code that comes second for its word
+([6.4](#64-what-learn-reads-and-writes)). The printer writes such a
+code in its raw form: `«class dtpQ» of x`, `«constant dystlite»`.
+Before this rule the tool printed the word for both codes, and a
+script with the second code compiled back with the first one. System
+Events has five such codes by a synonym, and four such enumerators. The
+built-in terminology has 32 second codes and 49 second enumerators.
+
+* **An included file:** The compiler reads an included file at the
+  place of its `xi:include` element. System Events includes
+  `CocoaStandard.sdef` before its own suites. So `standard` is first
+  the enumerator of the standard suite, and the enumerator of System
+  Events with this name is the second one. `osacompile` was asked for
+  both.
+* **An enumerator with the name of a property:** The table keeps a
+  property before an enumerator. The enumeration `sort` of Finder has
+  eight enumerators with the name of a property: `creation date`,
+  `size`, `name`, `kind`. Inside the block the word is the property,
+  so the tool prints `«constant sortascd»`. `automatic` is such a word
+  in System Events.
+* **A dictionary with no order:** Two kinds of dictionary do not tell
+  which code of a word comes first. For such a word the tool prints
+  each code in its raw form, because the word compiles to one of the
+  codes only, and it is not known which:
+  `«constant appeblue»`, `«constant hicoblue»`. Before, it printed the
+  word for both codes. A variable with the name of such a word still
+  gets bars inside the block.
+  * **Script suites:** The compiler does not read the two property
+    lists. For an application with no `aete` resource and no
+    definition file, it asks the application for its terminology with
+    an Apple event (`GetAppTerminology`, which calls
+    `GetTerminologyList` with the event `'gdte'`). Cocoa answers inside
+    the application (`-[NSScriptSuiteRegistry aeteResource:]`,
+    `_aeteDataForAllSuites`). It writes the suites in the order in
+    which the application loaded them. Inside a suite, it sorts the
+    commands, the classes and the properties of a class by name
+    (`+[NSScriptSuiteDescription sortedClassDescriptions:]`,
+    `+[NSScriptClassDescription _sortedAETEPropertyDescriptions:]`),
+    so two terms with one name have no order from the sort. It writes
+    the enumerations in the order of the keys of a dictionary
+    (`+[NSScriptSuiteDescription _typeDescriptionsFromEnumerationImplDeclarations:presoDeclarations:valueTypeDeclarations:]`),
+    which is not an order of the file. So the files do not tell which
+    of two terms with one name comes first, inside a suite, between
+    two suites of one application, and between its suites and those
+    of Cocoa. The definition that `sdef` prints for such an
+    application has another order again, and the compiler does not
+    use it: `OSACopyScriptingDefinitionFromURL`, in the mode that the
+    compiler asks for, answers with the error -192 for TextEdit. The
+    tool notes no second code for a script suite. One built-in
+    dictionary has such words: the suite of the Appearance pane has
+    `blue` and `graphite` in two enumerations. No application with
+    script suites of this Mac has one. A bundle with script suites
+    and no program is not read by the compiler, so the order was not
+    measured.
+  * **A file of an older version:** A file that an older version of
+    the tool saved has no list of second codes. Read the dictionaries
+    again with `learn` to get the words back for the first codes.
+* **Two enumerators in one handler:** The compiler stores two
+  enumerators with the same second half as one value, the first one
+  that the handler has. `{light, «constant dystlite»}` is stored as two
+  `ftsslite`, and `{«constant dystlite», light}` as two `dystlite`. The
+  tool prints what the file has.
+
+**A word after another word:** The lexer keeps the longest word that it
+knows in every place of a line, also after a keyword
+(`TASLexer::NextToken`). So a word that the tool prints after another
+word can be read with that word, as one longer word:
+
+| Printed line                                  | The compiler reads                                 | What the compiler does                                                    |
+|-----------------------------------------------|----------------------------------------------------|---------------------------------------------------------------------------|
+| `return key of x`                             | `return key`, an enumerator of the language        | `Can’t get return key of x. Access not allowed.`                          |
+| `set y to nearest`                            | `to nearest`, an enumerator of Standard Additions  | `A application constant or consideration can’t go after this identifier.` |
+| `if not arranged then`, in a block for Finder | `not arranged`, an enumerator of Finder            | it compiles the line to another code                                      |
+| `on styles()`                                 | `on styles`, a property of the language            | `A “(” can’t go after this property.`                                     |
+| `script code`                                 | `script code`, a property of the language          | `Expected end of line, etc. but found “script”.`, at `end script`         |
+
+The part of the printer that writes a word does not know the word
+before it. So the tool reads each line again once it is printed, as the
+lexer reads it (`SourceFormatter.readable`). For each name of the user
+and each word of a dictionary, it joins the word with the words around
+it, and it asks the dictionaries of the place for a longer word. Only a
+whole word counts: `new window target` is a property of Finder, and
+`make new window` is still three words. When a word is read with the
+word before it, the tool prints the line again with this word in
+another form: bars around a name, and the code of a term.
+
+```
+ return «class kMsg» of x
+ set y to |nearest|
+ if not |arranged| then
+ on |styles|()
+ script |code|
+```
+
+Both forms compile to the same code as the word alone. The tool reads
+every statement, the first line of a handler and of a script object, a
+`property` line and a `global` line. `osadecompile` prints the word in
+each of these cases
+([7.3](#73-what-is-known-to-differ-from-apples-tools)).
+
+The name of a command has no other form: a command has no raw form
+that is a word, and bars make it a variable. So a call whose first
+word is read with the word before it gets parentheses. System Events
+has the command `key code`, and `return key` is an enumerator of the
+language:
+
+```
+ return key code 36         Expected end of line but found identifier.
+ return (key code 36)       the call
+ return keystroke "a"       `return keystroke` is no word: no parentheses
+ set y to key code 36       `to key` is no word either
+```
+
+The call in parentheses compiles to the same code as the call that
+the source had. `osacompile` was asked for 13 such lines with the
+commands `key code`, `key down` and `key up`, in a block for System
+Events.
+
+**What is not covered:** A word with two codes in a dictionary with no
+order keeps the code of each, as told above: the tool cannot say which
+code the word compiles to. A command with two codes for one name is
+not looked for. No such case is known.
 
 ### 6.3 A dictionary that anyone can write
 
@@ -3740,9 +4422,8 @@ elements give words:
 | `command`, with `name` and `code`                  | a command: the code is an event class and an event identifier |
 | `direct-parameter`, in a command                   | the command has a direct parameter                            |
 | `parameter`, with `name`, `code` and `type`        | a labeled parameter of the command                            |
-| `class`, `class-extension`, with `name` and `code` | a word for a class                                            |
+| `class`, `record-type`, `value-type`               | a word for a class, with `name` and `code`                    |
 | `property`, `contents`, with `name` and `code`     | a word for a property                                         |
-| `type`, `record-type`, `value-type`                | a word for a type                                             |
 | `synonym`, with a `code` and no `name`             | a second code for the word of the element that holds it       |
 | `enumeration`, with a `code`                       | the first half of the code of its enumerators                 |
 | `enumerator`, with `name` and `code`               | an enumerator                                                 |
@@ -3750,9 +4431,23 @@ elements give words:
 
 * **First and last:** Inside one file, a code keeps the first word that
   it gets, and a command keeps its last definition.
+* **A word with two codes:** A word keeps the first code that it gets,
+  as in the compiler (`TTermEntry::ShouldReplaceTerm`). The tool notes
+  each other code of the word: the code of a `synonym` element, the
+  second of two classes or of two properties with one name, and the
+  second of two enumerators with one name
+  ([6.2](#62-a-word-that-names-a-property)).
 * **Examples:** `contents` gives `selected tab` to a window of Terminal.
   `record-type` gives `dialog reply`, and `value-type` gives
   `specifier`.
+* **A class or a property:** The compiler makes a class from a `class`,
+  a `record-type` and a `value-type`, and a property from what is
+  inside one: a `property` or `contents`
+  (`TTerminology::ScanScriptingDefinition`, `TTermEntry::DoSubNodes`).
+  A `class-extension` has no name: it gives only its properties
+  (`TTermEntry::NodeIn`). The tool keeps for each code the name of its
+  class, and whether it names a property. A code can have both, with
+  two names ([6.2](#62-a-word-that-names-a-property)).
 * **A type:** The tool prints a parameter whose `type` is `boolean`
   with `with` or `without`, when its value is `true` or `false`.
 * **Included files:** Many applications get the standard suite
@@ -3760,7 +4455,9 @@ elements give words:
   `/System/Library/ScriptingDefinitions/CocoaStandard.sdef`. The tool
   reads an included file only when it is an `.sdef` file of this Mac.
   Its `href` is a `file:` address, or a path from the folder of the
-  file.
+  file. The words of the file are added at the place of the
+  `xi:include` element, as the compiler does: a word of that file is
+  the first one for the elements that come after it.
 * **Depth:** A word is a few elements deep: `dictionary`, `suite`,
   `class`, `property`, `synonym`. The tool does not keep an element
   that is more than 16 levels deep.
@@ -3792,6 +4489,9 @@ same keys. The `.scriptSuite` file has the codes, and the
   `Name` and a `PluralName` to a code. It names a class that the suite
   has no object for, like `paragraph` in the text suite.
 
+A class and an entry of `Synonyms` are classes. An entry of
+`Attributes` or of a relationship is a property.
+
 The tool omits an entry that has no `Name` in the terminology file, or
 whose code is not four bytes. A `.scriptSuite` file with no
 `.scriptTerminology` file beside it gives no word.
@@ -3806,6 +4506,22 @@ its comments.
 
 * When an application is scanned again, the new scan replaces the
   earlier one.
+* For each dictionary, the file has the list `terms`, with one word for
+  each code, and two lists that say what a word names: `classes`, with
+  the name of the class of a code, and `properties`, with the codes
+  that name a property. A file that an older version of the tool saved
+  has `terms` only. The tool reads it as before: there, a word is a
+  class only when it has a plural name, and the first rule of
+  [6.2](#62-a-word-that-names-a-property) for the words of an
+  application is not applied to the other words. Let the tool learn the
+  application again to get the two lists.
+* Two more lists have the codes that come second for their word:
+  `second_codes` for a class or a property, and `second_constants` for
+  an enumerator. A file that an older version of the tool saved has no
+  such list, and a dictionary from script suites has none either. A
+  word with two codes is then printed as a code for each
+  ([6.2](#62-a-word-that-names-a-property)). Let the tool learn the
+  application again to get the lists.
 * A learned word never replaces a built-in word
   ([6.3](#63-a-dictionary-that-anyone-can-write)).
 * `--builtin-terminology` makes both commands ignore the saved file.
@@ -3839,8 +4555,38 @@ Where a plural name comes from:
 
 * **An `.sdef` file:** The plural name is the attribute `plural` of the
   `class` element. Without this attribute, it is the name with an `s`.
+  The compiler has the same rule (`sdef::plural`). We compiled a
+  dictionary made for the test: for a class `pig` with no attribute,
+  `pigs of x` is every pig of x.
+* **A value type and a record type:** The compiler gives a plural name
+  to a `value-type` and to a `record-type` element too
+  (`TTermEntry::ScanNode`): `colors` in System Events, and `points` in
+  every application with an `.sdef` file, from `Intrinsics.sdef`. So
+  inside a `tell` block for such an application, `points` is a word,
+  and a variable with this name needs bars: `set |points| to 1`. Before
+  this rule the tool had a plural name only for a `class`, and it
+  printed the variable without bars. The built-in terminology got 82
+  plural names in this way.
+* **A class with the code of a property:** Such a class has the plural
+  of its own name: `icl4s` for the type `icl4` of Finder, whose code
+  first has the word `large 4 bit icon`. The name of the class is a
+  word too: a variable named `icl4` is printed `|icl4|` inside the
+  block.
+* **Standard Additions:** The compiler does not read the `.sdef` file
+  of a scripting addition. `RebuildDynamicTerms` asks the system for
+  the words of the scripting additions. It gets a list of `aete`
+  resources, which `TTerminology::ScanTerminologyHandleList` reads. The
+  `aete` resource of Standard Additions has a plural name only where
+  the `.sdef` file has the attribute: `web pages`,
+  `Internet addresses`. So `URL` and `POSIX file` have no plural name.
+  The compiler reads `URLs of x` as a variable, and it refuses
+  `POSIX files of x`. `Scripts/compiler-words.py` takes these two names
+  out of the built-in terminology ([10.8](#108-built-in-terminology)).
 * **A script suite:** A class and an entry of `Synonyms` can give a
-  `PluralName` ([6.4](#64-what-learn-reads-and-writes)).
+  `PluralName` ([6.4](#64-what-learn-reads-and-writes)). An application
+  with script suites does not get the types of `Intrinsics.sdef`: we
+  compiled a bundle made for the test, with the suites of TextEdit, and
+  `points` is a plain name inside its block.
 * **The language:** `language.json` has only the singular names. So the
   tool has a fixed list for the classes of the language, by their code:
 
@@ -3851,9 +4597,15 @@ Where a plural name comes from:
  'cpar'  paragraphs       'doub'  reals        'scpt'  scripts
  'citm'  text items       'nmbr'  numbers      'capp'  applications
  'ctxt'  text             'bool'  booleans     'cRGB'  RGB colors
- 'TEXT'  strings          'ldt '  dates        'type'  classes
+ 'TEXT'  strings          'ldt '  dates        'obj '  references
  'utxt'  Unicode text     'alis'  aliases
 ```
+
+A class with no plural name is written with its name in a range:
+`POSIX file 2 thru 4 of x`, `type class 2 thru 4 of x`. The list had
+`classes` for `type class`. But `classes` is the plural name of `class`
+only, which has another code: the printed range compiled to another
+file.
 
 Two rules decide which plural name is used:
 
@@ -3868,7 +4620,8 @@ The name of a few classes is also their plural: `text`, `styled text`
 and `international text` in the language, and `rich text` in Mail.
 `Unicode text` is in the list because a range is written with it, but
 it is not its own plural. [6.2](#62-a-word-that-names-a-property) says
-how the compiler reads such a word.
+how the compiler reads such a word: for a class of an application, its
+code decides, not its plural name.
 
 ## 7. From the code back to the source
 
@@ -4086,6 +4839,34 @@ code, and the stored source can be the source of another code
   Safari, it prints `«class tab »`: the word `tab` names a class of
   Safari there, which has another code. `osadecompile` prints the word
   in both cases.
+* **A class in a form that refuses its word:** `osadecompile` prints
+  `text id 5 of x`, `some styled text of x` and `reference 2 of x`,
+  and the compiler refuses these lines. The words `text` and
+  `reference` are keywords, and `styled text` is the name of a plural:
+  the grammar takes them only in some forms of a reference
+  ([6.2](#62-a-word-that-names-a-property)). The tool keeps the code
+  of the class in the other forms: `«class ctxt» id 5 of x`. It does
+  the same in every place for the classes `«class kMsg»` and
+  `«class kknd»`, which `osadecompile` prints as `key` and `key kind`:
+  these two words are properties.
+* **A word that an application reads in another way:** Inside a `tell`
+  block, `osadecompile` prints the word that it finds for a code, and
+  the compiler does not always read this word as the same code
+  ([6.2](#62-a-word-that-names-a-property)). In a block for Finder, it
+  prints `desktop 1 of x` and `x as desktop` for the class
+  `«class desk»`, `desktop-object 1 of x` for `«class cdsk»`,
+  `ICN# 1 of x` for `«class ICN#»` and `every property of x` for every
+  `«class prop»` of x. In a block for System Events, it prints
+  `user id 5 of x` for `«class uacc» id 5 of x`, `POSIX path of x` for
+  `«class psxp» of x`, `menu 1 of x` for `«class cmnu» 1 of x` and
+  `text` for `«constant savfctxt»`. The compiler refuses these lines,
+  or it compiles them to another code. The tool keeps the codes. In a
+  block for Safari, `osadecompile` prints `tab` for the global `tab`,
+  which is a class there: the tool prints `«property tab »`.
+* **A property with the name of its class:** For the property
+  `large 4 bit icon` of Finder, `osadecompile` prints `icl4 of x`: the
+  class with the same code is named `icl4`. The two lines compile to
+  the same code. The tool prints the name of the property.
 * **A variable with a code that has no word:** The tool prints
   `«property desk»`. `osadecompile` prints `«class desk»`, and the
   compiler reads that text as a constant, not as the variable.
@@ -4095,7 +4876,20 @@ code, and the stored source can be the source of another code
 * **The variable `return`:** `osadecompile` prints `return` for
   `«property ret »`. For the word, the compiler does not read the
   variable ([4.5](#45-a-variable-that-a-word-names)). The tool keeps
-  the code where the variable was read.
+  the code where the variable was read. The rule is the same for the
+  global `return`. As an end of a range, the word and the raw form
+  compile to two codes too: `text 1 thru return of x` has one more
+  `Pop` than `text 1 thru «property ret » of x`
+  ([4.8](#48-forms-that-use-dup-gcswap-and-pop)). `osadecompile` also
+  prints `seconds` for the global
+  `«property scnd»`, and the compiler reads that word as the class.
+* **The second code of a word:** `osadecompile` prints
+  `desktop pictures folder of x` for `«class dtpQ» of x`, and `light`
+  for `«constant dystlite»`. The compiler reads each word as its first
+  code ([6.2](#62-a-word-that-names-a-property)). The tool keeps the
+  second code. It also keeps the code of an enumerator whose word is a
+  property inside the block: `osadecompile` prints `creation date` for
+  `«constant sortascd»` in a block for Finder.
 * **A property without a word:** The tool prints a property of the
   target that has no word as `«property sdsk»`. `osadecompile` prints
   `«class sdsk»`, and the compiler reads that text as the class. With a
@@ -4109,6 +4903,12 @@ code, and the stored source can be the source of another code
   constant, `osadecompile` prints `text of "abc"` for this property,
   and the compiler stores that text as a reference with no code
   ([6.2](#62-a-word-that-names-a-property)).
+* **A stored reference with the class `styled text`:** The source
+  `«class STXT» of "abc"` is stored as a reference
+  ([1.5](#15-lists-records-and-blocks)). `osadecompile` prints
+  `styled text of "abc"`, and the compiler reads that text as every
+  styled text of `"abc"`, which is code. The tool keeps the code of the
+  class. `international text` is the same.
 * **The name of a class of `current application`:** The compiler stores
   `text of current application`, `class of current application` and
   `month of current application` as references
@@ -4149,6 +4949,13 @@ code, and the stored source can be the source of another code
   `set volume to 1`. These lines do not compile: `relative to` is one
   word of the language, and `set volume` is a command. The tool prints
   `|relative|` and `|volume|`.
+* **A word that is read with the word before it:** `osadecompile`
+  prints `set y to nearest`, `return key of x`, `on styles()` and
+  `script code`. The compiler reads `to nearest`, `return key`,
+  `on styles` and `script code` as one word each. The tool reads each
+  line again as the lexer reads it, and it prints `set y to |nearest|`,
+  `return «class kMsg» of x`, `on |styles|()` and `script |code|`
+  ([6.2](#62-a-word-that-names-a-property)).
 * **`global` lines:** The tool prints a `global` line outside the
   handlers only where the line changes the compiled script: the table
   of a script object then has the link to the table of the enclosing
@@ -4467,7 +5274,14 @@ words of the language itself:
   `name`, and `{|name|:1}` is not `{name:1}`.
 * **A word of an application:** Such a word needs bars only inside a
   `tell` block of that application: `set |tabs| to 1` inside
-  `tell application "Safari"`, and `set tabs to 1` outside.
+  `tell application "Safari"`, and `set tabs to 1` outside. The plural
+  name of a value type is such a word: `|points|`
+  ([6.5](#65-plural-names)).
+* **A name after another word:** A plain name needs bars where it makes
+  a longer word with the word before it: `set y to |nearest|`,
+  `on |styles|()`, and `if not |arranged| then` inside a block for
+  Finder. In every other place the name has no bars: `return nearest`
+  ([6.2](#62-a-word-that-names-a-property)).
 * **A name with a capital letter:** For such a name, the compiler takes
   the name with bars and the name without bars for two variables:
   `Subject` and `|Subject|`. So when such a name needs bars in one
@@ -5320,9 +6134,10 @@ end tell
 ```
 
 The compiler writes the object in the code. It is `me` for one number
-that is written in the source, and for `my string id {…}`. It is `it`
-for every other form: a list, or a variable. So the pass makes the text
-only where the script is asked:
+that is written in the source and that is a code point
+([4.10](#410-values-that-the-compiler-stores-in-another-form)), and for
+`my string id {…}`. It is `it` for every other form: a list, or a
+variable. So the pass makes the text only where the script is asked:
 
 * **A form with `me`:** in every block.
 * **A form with `it`:** only where no `tell` block is around it, other
@@ -5588,6 +6403,11 @@ compiles to its own code:
 A few words of Standard Additions are hidden by a word of the language:
 `properties` is read as `every property`.
 
+The script also writes each plural name of Standard Additions before
+`of`: `set t12 to web pages of x`. A plural name is kept only when the
+line compiles to every object of the class. Two names are not kept,
+`URLs` and `POSIX files` ([6.5](#65-plural-names)).
+
 The script gives the arguments `-AppleLocale en_US_POSIX` to
 `osacompile`, so that dates and numbers are compiled in the same way on
 every Mac. `osacompile` also takes these two arguments as files to
@@ -5598,6 +6418,16 @@ are left name a variable ([6.2](#62-a-word-that-names-a-property)). It
 writes them into `language.json` as `variable_words`: 113 words. Only
 the dictionary of the language has this list. A file that `learn` reads
 cannot change it.
+
+`Scripts/dialect-keywords.py` reads the keywords of the language: the
+118 texts of the resource `TERM`, number 129, of the dialect
+(`TASKeywordHash::Init`). The resource is in the file
+`/System/Library/Components/AppleScript.component/Contents/Resources/AppleScript.rsrc`.
+The script writes them into `language.json` as `keywords`. The lexer
+looks among these words before it looks in a dictionary, so an
+application cannot give one of them another meaning
+([6.2](#62-a-word-that-names-a-property)). Only the dictionary of the
+language has this list. The script calls no tool of Apple.
 
 `Scripts/reserved-words.py` asks the compiler which words need bars to
 be a name ([7.4](#74-how-the-source-must-be-written)). It writes them
@@ -5630,7 +6460,7 @@ terminology.sref ─── ld -sectcreate __DATA_CONST __sref ─▶ section (__
 ```
 
 `terminology.sref` is one terminology file: JSON on one line, as a zlib
-stream. It is about 50 KB for 420 KB of JSON. The first time that the
+stream. It is about 60 KB for 500 KB of JSON. The first time that the
 program needs the terminology, it reads its own section and expands it.
 To see what a build holds:
 
@@ -5666,6 +6496,8 @@ This is acceptable for a tool that is built from its own package.
 | names, script objects, the `global` line   | `Sources/Decompilation/Decompiler.swift`              | `Tests/DecompilationTests/ForgeryTests.swift`       |
 | parameters, names stored as codes          | `Sources/Decompilation/HandlerSignature.swift`        | `Tests/DecompilationTests/HandlerHeaderTests.swift` |
 | where a word stands, and how it is printed | `Sources/AST/FormatExpressions.swift` (`keyword`, `variable`), `Sources/Terminology/Registry.swift` (`variableWord`, `isNotClassWord`) | `Tests/ASTTests/FormatTests.swift`, `Tests/TerminologyTests/RegistryTests.swift` |
+| a word that is read with the word before it | `Sources/AST/FormatWords.swift` (`readable`), `Sources/Terminology/Registry.swift` (`readsLonger`) | `Tests/ASTTests/WordAfterWordFormatTests.swift` |
+| the second code of a word                  | `Sources/Terminology/SDEF.swift`, `Registry.swift` (`secondCodes`, `isNotEnumeratorWord`) | `Tests/TerminologyTests/SecondCodeTests.swift` |
 | values, aliases, creator codes             | `Sources/Decompilation/Literal.swift`                 | `Tests/DecompilationTests/LiteralTests.swift`       |
 | loaders and carried scripts                | `Sources/Toolbox/Decompile.swift`                     | `Tests/ToolboxTests/LoaderTests.swift`              |
 | facts about the compiler, as small scripts | `Tests/testdata/probes`                               | `Tests/ToolboxTests/ProbeTests.swift`               |

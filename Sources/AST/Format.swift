@@ -23,6 +23,7 @@ final class NameNotes {
  FormatCalls.swift         calls to commands and to handlers
  FormatSpecifiers.swift    object specifiers: `item 1 of x`
  FormatText.swift          strings, names and raw codes
+ FormatWords.swift         a word that the compiler reads with the word before it
  ```
  */
 package struct SourceFormatter {
@@ -50,6 +51,26 @@ package struct SourceFormatter {
     var barredNames: Set<String> = []
     /** Where `name` notes the names for `barredNames`, while a script is printed the first time. */
     var notes: NameNotes?
+    /**
+     The words that this printer does not write as they are, in lower
+     case: a name of the user gets bars, and a term keeps its code. It
+     is the printer of the second print of a statement (see `readable`).
+     */
+    var avoided: Set<String> = []
+    /**
+     The object that this printer does not name. The compiler worked
+     it out once for several parts, and the source names it once:
+
+     ```
+     text 1 thru length of x       an end of a range (see `rangeEnd`)
+     {it, name of word 1} of x     the items of a list (see `partsOfObject`)
+     ```
+
+     In the copy that prints such a part, the object itself is `it`,
+     and a part of it has no ` of x`. A range with no container has
+     its ends in this object.
+     */
+    var unnamed: any Expr?
 
     package init(terms: Registry? = nil) {
         self.terms = terms
@@ -139,10 +160,12 @@ package struct SourceFormatter {
         switch member {
         case let .use(use):
             return prefix + self.use(use) + self.endComment(use.comments.opening)
+        // A line is read again as the lexer reads it: see `readable`.
         case let .globals(declaration):
-            return prefix + self.line(declaration)
+            return prefix + self.readable { $0.line(declaration) }
         case let .property(property):
-            return prefix + "property " + self.propertyName(property) + " : " + self.expr(property.value) + self.endComment(property.comments.opening)
+            let line = self.readable { "property " + $0.propertyName(property) + " : " + $0.expr(property.value) }
+            return prefix + line + self.endComment(property.comments.opening)
         case let .object(object):
             return self.scriptObject(object, indent)
         case let .handler(handler):
@@ -190,6 +213,13 @@ package struct SourceFormatter {
         let barred = SourceText("|" + text + "|", kind)
         let hasCapital = text != text.lowercased()
         let joins = joiningWords[text.lowercased()] != nil
+        // The compiler would read the name with the word before it: see `readable`.
+        if self.isAvoided(text) {
+            if hasCapital {
+                self.notes?.names.insert(text)
+            }
+            return barred
+        }
         if self.terms?.isScriptWord(text) == true {
             // A word of the application of this `tell` block only.
             if hasCapital, let all = self.allTerms, !all.isScriptWord(text) {
@@ -413,7 +443,8 @@ package struct SourceFormatter {
         let lines = self.declarations(node.members, then: node.comments.inside, indent + 1, keepsLayout: node.keepsLayout, isScript: false)
         let body = lines.isEmpty ? SourceText() : lines.joined(separator: "\n") + "\n"
         // A script object made in a handler can have no name.
-        let header: SourceText = node.name.isEmpty ? "script" : "script " + self.name(node.name)
+        // `script code` is a property of the language: see `readable`.
+        let header: SourceText = node.name.isEmpty ? "script" : self.readable { "script " + $0.name(node.name) }
         return prefix + header + self.endComment(node.comments.opening) + "\n" + body + prefix + "end script" + self.endComment(node.comments.closing)
     }
 }

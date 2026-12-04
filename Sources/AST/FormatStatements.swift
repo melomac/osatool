@@ -39,10 +39,18 @@ extension SourceFormatter {
     }
 
     /**
+     Prints one statement, with its margin, as the compiler can read it
+     (see `readable`).
+     */
+    func stmt(_ statement: any Stmt, _ indent: Int) -> SourceText {
+        self.readable { $0.printed(statement, indent) }
+    }
+
+    /**
      Prints one statement, with its margin. A statement is a block, with
      statements inside it, or one line (see `line`).
      */
-    func stmt(_ statement: any Stmt, _ indent: Int) -> SourceText {
+    func printed(_ statement: any Stmt, _ indent: Int) -> SourceText {
         switch statement {
         case let node as If:
             self.oneLine(node, indent) ?? self.ifBlock(node, indent)

@@ -64,6 +64,9 @@ package func parseScriptSuite(name: String, suite: Data, terminology: Data) thro
             if dictionary.terms[code] == nil {
                 dictionary.terms[code] = name
             }
+            if dictionary.classes[code] == nil {
+                dictionary.classes[code] = name
+            }
             // A class has a plural name when the terminology gives one. An attribute can have
             // the code and the name of a class, and come before it: `color` of a text.
             if dictionary.terms[code] == name, dictionary.plurals[code] == nil, let plural = text(classWords, "PluralName") {
@@ -74,9 +77,12 @@ package func parseScriptSuite(name: String, suite: Data, terminology: Data) thro
             let memberWords = table(classWords, group)
             for (member, memberCodes) in sorted(table(classCodes, group)) {
                 if let code = text(memberCodes, "AppleEventCode").flatMap({ try? Code4(parsing: $0) }),
-                   let name = text(memberWords[member], "Name"), dictionary.terms[code] == nil
+                   let name = text(memberWords[member], "Name")
                 {
-                    dictionary.terms[code] = name
+                    if dictionary.terms[code] == nil {
+                        dictionary.terms[code] = name
+                    }
+                    dictionary.properties.insert(code)
                 }
             }
         }
@@ -93,6 +99,7 @@ package func parseScriptSuite(name: String, suite: Data, terminology: Data) thro
             continue
         }
         dictionary.terms[code] = name
+        dictionary.classes[code] = name
         if let plural = text(synonym, "PluralName") {
             dictionary.plurals[code] = plural
         }

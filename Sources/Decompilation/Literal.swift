@@ -387,7 +387,7 @@ struct LiteralPath {
      */
     private mutating func literal(_ vector: Vector) -> any Expr {
         if vector.hasType, vector.type == 19 {
-            return It()
+            return It(isTested: true)
         }
         // A handler or a script object as a value. It is converted apart: this function calls itself
         // for each level of a value, and must use little of the stack.
@@ -873,8 +873,10 @@ extension KeywordCode {
     /**
      The keyword for the code.
 
-     A few codes always print as a fixed word, whatever the terminology
-     says, and one code is `current application`.
+     A few codes print as a fixed word with no dictionary, and one code
+     is `current application`. Inside a `tell` block, an application can
+     read such a word as another code: `running` is `'runn'` in System
+     Events. The printer then keeps the code (`SourceFormatter.word`).
      */
     var literal: any Expr {
         switch self {

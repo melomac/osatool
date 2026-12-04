@@ -95,6 +95,8 @@ private final class XMLTreeBuilder: NSObject, XMLParserDelegate {
  <class|class-extension|property|type>    → terms
  <record-type|value-type>                 → terms    (`dialog reply`, `specifier`)
      <synonym code>                       → terms    (a second code for the word)
+ <class|record-type|value-type>           → classes and plurals
+ <property|contents>                      → properties
  <enumeration code>
      <enumerator name code>               → enums and constants
  ```
@@ -102,6 +104,28 @@ private final class XMLTreeBuilder: NSObject, XMLParserDelegate {
  Inside one dictionary the first definition of a term wins, and the last
  definition of a command wins.
 
+ The compiler makes a class from a `class`, a `record-type` and a
+ `value-type`, and a property from a `property` and a `contents`
+ inside one of them (`TTerminology::ScanScriptingDefinition`,
+ `TTermEntry::DoSubNodes`). Each of the three has a plural name
+ (`TTermEntry::ScanNode`): the one that it gives, or its name with an
+ "s". A `class-extension` has no name of its own: it only brings its
+ properties. An `enumeration` has no name for the compiler either:
+ only its enumerators are words.
+
+ A word can come with two codes: a `synonym` with a code, two
+ properties with one name in two classes, two enumerators with one
+ name in two enumerations. The compiler has one table of names, and
+ between two terms of one kind the first one of the file stays
+ (`TTermEntry::ShouldReplaceTerm`). So the word compiles to the first
+ code, and each other code is noted (`secondCodes`,
+ `secondConstants`): the printer keeps its raw form.
+
+ - `include`: gives the dictionary of a file that this one includes,
+   from the text of its `href`, or `nil`. The compiler reads an
+   included file at the place of the `include` element, so its words
+   are added there: a word of that file is the first one for what
+   comes after it.
  - Throws: when the XML is not well formed or a command code is invalid.
  */
 package func parseSDEF(name: String, data: Data) throws -> ScriptingDictionary {
@@ -120,9 +144,12 @@ package func parseSDEF(name: String, data: Data) throws -> ScriptingDictionary {
  ```
 
  This function reads no other file: it returns each `href` as it is
- written. `scanTerminology` reads the files.
+ written, and it asks `include` for the words of the file.
+ `scanTerminology` reads the files.
  */
-package func parseSDEFDocument(name: String, data: Data) throws -> (dictionary: ScriptingDictionary, includes: [String]) {
+package func parseSDEFDocument(
+    name: String, data: Data, include: (String) -> ScriptingDictionary? = { _ in nil },
+) throws -> (dictionary: ScriptingDictionary, includes: [String]) {
     let builder = XMLTreeBuilder()
     let parser = XMLParser(data: data)
     parser.delegate = builder
@@ -134,6 +161,8 @@ package func parseSDEFDocument(name: String, data: Data) throws -> (dictionary: 
     }
     var dictionary = ScriptingDictionary(name: name)
     var includes: [String] = []
+    // The first code of each name that was read, to tell a second code.
+    var first = FirstCodes()
 
     func walk(_ node: XMLNode) throws {
         switch node.name {
@@ -141,6 +170,10 @@ package func parseSDEFDocument(name: String, data: Data) throws -> (dictionary: 
             let href = node.attr("href")
             if !href.isEmpty {
                 includes.append(href)
+                if let included = include(href) {
+                    dictionary.merge(included)
+                    first = dictionary.firstCodes
+                }
             }
         case "command":
             let codeText = node.attr("code")
@@ -178,10 +211,38 @@ package func parseSDEFDocument(name: String, data: Data) throws -> (dictionary: 
                 if dictionary.terms[code] == nil {
                     dictionary.terms[code] = termName
                 }
+                // What the word names, as the compiler sorts the elements.
+                let isClass = classElements.contains(node.name)
+                if isClass {
+                    if dictionary.classes[code] == nil {
+                        dictionary.classes[code] = termName
+                    }
+                } else {
+                    dictionary.properties.insert(code)
+                }
+                // The word with another code, after its first code: `size` in two classes.
+                let key = termName.lowercased()
+                if isClass {
+                    if let known = first.classes[key], known != code {
+                        if dictionary.classes[code] == termName, dictionary.terms[code] == termName {
+                            dictionary.secondCodes.insert(code)
+                        }
+                    } else {
+                        first.classes[key] = code
+                    }
+                } else if let known = first.properties[key], known != code {
+                    if dictionary.terms[code] == termName, dictionary.classes[code] == nil {
+                        dictionary.secondCodes.insert(code)
+                    }
+                } else {
+                    first.properties[key] = code
+                }
                 // A class has a plural name: the one it gives, or its
-                // name with an "s". A property can have the code and
-                // the name of a class, and come before it: `container`.
-                if node.name == "class", dictionary.terms[code] == termName, dictionary.plurals[code] == nil {
+                // name with an "s". A property can have the code of a
+                // class and come before it, with the same name
+                // (`container`) or with another one (`large 4 bit icon`
+                // and the type `icl4`): the plural is the one of the class.
+                if isClass, dictionary.classes[code] == termName, dictionary.plurals[code] == nil {
                     let plural = node.attr("plural")
                     dictionary.plurals[code] = plural.isEmpty ? termName + "s" : plural
                 }
@@ -194,6 +255,13 @@ package func parseSDEFDocument(name: String, data: Data) throws -> (dictionary: 
                         continue
                     }
                     dictionary.terms[other] = termName
+                    dictionary.secondCodes.insert(other)
+                    // The second code names what the first one names.
+                    if isClass {
+                        dictionary.classes[other] = termName
+                    } else {
+                        dictionary.properties.insert(other)
+                    }
                 }
             }
         case "enumerator":
@@ -213,6 +281,13 @@ package func parseSDEFDocument(name: String, data: Data) throws -> (dictionary: 
                     }
                     if let code = try? EventCode(parsing: groupText + memberText) {
                         dictionary.constants[code] = enumName
+                        // The name with another code, after its first code: `light` in two enumerations.
+                        if let known = first.constants[enumName.lowercased()], known != code {
+                            dictionary.secondConstants.insert(code)
+                        } else {
+                            first.constants[enumName.lowercased()] = code
+                            dictionary.secondConstants.remove(code)
+                        }
                     }
                 }
             }
@@ -231,3 +306,6 @@ package func parseSDEFDocument(name: String, data: Data) throws -> (dictionary: 
     }
     return (dictionary, includes)
 }
+
+/** The elements of a definition that the compiler makes a class from: see `parseSDEF`. */
+let classElements: Set<String> = ["class", "record-type", "value-type"]

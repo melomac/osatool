@@ -44,7 +44,9 @@ private func checkBothWays(_ input: [UInt8], _ name: String) throws {
         guard shapeFindings(instructions, size: function.code.count).isEmpty else {
             continue
         }
-        let onPaths = stackPathFindings(function.code, command: function.isCommand(literal:), number: function.wholeNumber(ofLiteral:))
+        let onPaths = stackPathFindings(
+            function.code, command: function.isCommand(literal:), word: function.isCode(literal:), number: function.wholeNumber(ofLiteral:),
+        )
         #expect(onPaths.map(\.message) == [], "\(name), function \(function.offset)")
     }
 }

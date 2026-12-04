@@ -355,7 +355,10 @@ import Testing
     var safari = formatter
     safari.terms = formatter.terms?.scoped(to: "Safari")
     #expect(safari.expr(keyword("bTab")) == "tab" && safari.expr(keyword("tab ")) == "«class tab »")
-    #expect(safari.expr(keyword("tab ", global: true)) == "tab")
+    // The global `tab` has no word there. The raw form of a property is compiled to the global
+    // (measured with `osacompile`, for a bundle of ours with a class named `tab`).
+    #expect(safari.expr(keyword("tab ", global: true)) == "«property tab »")
+    #expect(formatter.expr(keyword("zzzz", global: true)) == "«property zzzz»")
 }
 
 /** Before a colon, a word of the language needs bars like anywhere else. */
