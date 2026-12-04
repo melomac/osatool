@@ -1,14 +1,14 @@
 use framework "Foundation"
 use scripting additions
 property california : {9, 1}
-property t1 : {{9, 1}, {9, 1}}
-property t2 : {{{9, 1}, {9, 1}}, {{9, 1}, {9, 1}}}
-property t3 : {{{{9, 1}, {9, 1}}, {{9, 1}, {9, 1}}}, {{{9, 1}, {9, 1}}, {{9, 1}, {9, 1}}}}
-property t4 : {{{{{9, 1}, {9, 1}}, {{9, 1}, {9, 1}}}, {{{9, 1}, {9, 1}}, {{9, 1}, {9, 1}}}}, {{{{9, 1}, {9, 1}}, {{9, 1}, {9, 1}}}, {{{9, 1}, {9, 1}}, {{9, 1}, {9, 1}}}}}
+property t1 : {california, california}
+property t2 : {t1, t1}
+property t3 : {t2, t2}
+property t4 : {t3, t3}
 property nevada : {a:9, b:7}
-property r1 : {x:{a:9, b:7}, y:{a:9, b:7}}
-property r2 : {u:{x:{a:9, b:7}, y:{a:9, b:7}}, v:{x:{a:9, b:7}, y:{a:9, b:7}}}
-property r3 : {j:{u:{x:{a:9, b:7}, y:{a:9, b:7}}, v:{x:{a:9, b:7}, y:{a:9, b:7}}}, k:{u:{x:{a:9, b:7}, y:{a:9, b:7}}, v:{x:{a:9, b:7}, y:{a:9, b:7}}}}
+property r1 : {x:nevada, y:nevada}
+property r2 : {u:r1, v:r1}
+property r3 : {j:r2, k:r2}
 property texas : {5, 4, 3, 2, 1}
 property florida2 : {foo:42, bar:99}
 

@@ -67,6 +67,14 @@ extension Value? {
     }
 }
 
+/** One step from the value of a property to a value inside it: see `LiteralPath.holders`. */
+enum HeldStep {
+    /** The item of a list, counted from 1. */
+    case item(Int)
+    /** The field of a record, by its stored label. */
+    case field(Value)
+}
+
 /**
  Converts stored values into expressions, and remembers where it is
  inside the object graph: the containers it is inside of, and how deep.
@@ -150,6 +158,21 @@ struct LiteralPath {
      value, one of them is the name of that handler.
      */
     var handlers: Set<ObjectIdentifier> = []
+    /**
+     The table that defines each handler and each script object of the
+     script, by the stored function, or by the stored table of the
+     script object, and how many tables are around that table: 0 for
+     the table of the script. See `name`.
+     */
+    var definedIn: [ObjectIdentifier: (table: ScriptTable, depth: Int)] = [:]
+    /**
+     The first property that holds each list, record and text, among
+     the properties converted so far: its table, how many tables are
+     around that table, and its name. A list, a record or a text
+     inside the value of that property has the steps from the value to
+     it: `item 2`, then `x`, for `x of item 2 of a`. See `heldName`.
+     */
+    var holders: [ObjectIdentifier: (table: ScriptTable, depth: Int, name: Value, steps: [HeldStep])] = [:]
     /** The other functions met as values, not handled yet: see `Decompiler.printHeldHandlers`. */
     var heldFunctions: [Vector] = []
     /** Gives the name of a function: see `Value.functionName`. */
@@ -222,6 +245,10 @@ struct LiteralPath {
         guard let value else {
             return MissingLiteral()
         }
+        // The value of a property that comes before: its name.
+        if !self.holders.isEmpty, let held = self.heldName(value) {
+            return held
+        }
         // A container that was converted before starts a part that is written again.
         let wasConverted = value.node.map { !self.converted.enter($0) } ?? false
         let startsRepeat = wasConverted && self.repeating == 0
@@ -278,7 +305,7 @@ struct LiteralPath {
         case let .object(content):
             return self.literal(content)
         case let .rawData(data):
-            return self.data(data, data.rawDataLiteral)
+            return self.data(data.bytes, data.bytes.rawDataLiteral)
         case let .typedData(opaque):
             return self.data(opaque.data, OpaqueLiteral(runtimeType: opaque.type, data: opaque.data))
         case let .descriptor(descriptor):
@@ -362,14 +389,10 @@ struct LiteralPath {
         if vector.hasType, vector.type == 19 {
             return It()
         }
-        // A function as a value: a handler that the code can keep and call.
-        if Value.vector(vector).isTypedFunctionVector {
-            let name = self.functionName(vector)
-            if self.handlers.contains(ObjectIdentifier(vector)) {
-                return Variable(name: name)
-            }
-            self.heldFunctions.append(vector)
-            return Keyword(fallback: "«handler \(name.marked())»")
+        // A handler or a script object as a value. It is converted apart: this function calls itself
+        // for each level of a value, and must use little of the stack.
+        if let named = self.named(vector) {
+            return named
         }
         if vector.hasType, vector.children.count > 1 {
             if vector.type == 177 {
@@ -408,7 +431,7 @@ struct LiteralPath {
 
     /** The classes of the stored references, each with its form and the number of its children. */
     static let referenceKinds: [UInt8: (kind: SpecifierKind, count: Int)] = [
-        21: (.property, 3), 22: (.every, 3), 23: (.some, 3), 24: (.index, 4), 27: (.range, 5), 32: (.middle, 3),
+        21: (.property, 3), 22: (.every, 3), 23: (.some, 3), 24: (.index, 4), 25: (.key, 5), 27: (.range, 5), 32: (.middle, 3),
     ]
 
     /**
@@ -420,6 +443,7 @@ struct LiteralPath {
      class 22   every item of x        child 2: the class
      class 23   some item of x
      class 24   item 3 of x            child 3: the index, or a name
+     class 25   window id 7 of x       child 3: the key, child 4: the key form
      class 27   items 1 thru 2 of x    children 3 and 4: the two ends
      class 32   middle item of x
      ```
@@ -434,19 +458,38 @@ struct LiteralPath {
 
      A property named with a word of the user is stored as text:
      `alpha of x`.
+
+     The script that the reference is in is a container with no name
+     (see `container`). An application given by a plain name is the
+     exception: `application "Finder"` alone is one value, so a
+     reference to it has `me` in the source:
+
+     ```
+     a reference to application "Finder" of me       class 24, with the script as its container
+     a reference to application id "com.apple.x"     class 25, with the script as its container
+     a reference to application "Finder"             the application itself: no reference
+     ```
      */
     private mutating func reference(_ vector: Vector) -> (any Expr)? {
         guard let form = Self.referenceKinds[vector.type], vector.children.count >= form.count else {
             return nil
         }
-        let container = self.container(vector.children[1])
+        var container = self.container(vector.children[1])
         var object = self.literal(vector.children[2])
         if form.kind == .property, let text = object as? StringLiteral, text.value.isName {
             object = Variable(name: text.value)
         }
-        let from = form.count > 3 ? self.literal(vector.children[3]) : nil
-        let to = form.count > 4 ? self.literal(vector.children[4]) : nil
-        return Specifier(kind: form.kind, object: object, container: container, from: from, to: to)
+        if container == nil, !vector.children[1].isNull, (object as? Keyword)?.code == .four("capp") {
+            container = Me()
+        }
+        let stored = Specifier(kind: form.kind, object: object, container: container, from: form.count > 3 ? self.literal(vector.children[3]) : nil)
+        if form.kind == .key {
+            stored.keyName = State.keyName(of: self.literal(vector.children[4]))
+        } else if form.count > 4 {
+            stored.to = self.literal(vector.children[4])
+        }
+        stored.isStored = true
+        return stored
     }
 
     /**
@@ -479,6 +522,331 @@ struct LiteralPath {
             }
         }
         return self.literal(value)
+    }
+
+    /**
+     Converts a handler, or a script object of the script, that is a
+     value. Returns `nil` for any other vector.
+
+     A handler is a value: the code can keep it and call it. One that a
+     table of the script defines is written by its name, and so is a
+     script object of the script: `{helper, inner}`. A function that no
+     table has is kept for `Decompiler.printHeldHandlers`.
+     */
+    private mutating func named(_ vector: Vector) -> (any Expr)? {
+        if Value.vector(vector).isTypedFunctionVector {
+            let name = self.functionName(vector)
+            if self.handlers.contains(ObjectIdentifier(vector)) {
+                return self.name(name, of: vector, from: self.owner)
+            }
+            self.heldFunctions.append(vector)
+            return Keyword(fallback: "«handler \(name.marked())»")
+        }
+        if vector.hasType, vector.type == 15, vector.children.count == 5, let table = vector.children[4].vector, self.definedIn[ObjectIdentifier(table)] != nil {
+            return self.name(vector.children[1].identifier(or: unnamedScriptObject), of: table, from: self.owner)
+        }
+        return nil
+    }
+
+    /**
+     The name of a handler, or of a script object, as the value of a
+     property of `table` names it.
+
+     The file stores the object itself, not the words of the source.
+     When another table defines it, its name alone is not found, or is
+     another object. So the script objects on the way to it are named
+     too, from the first table that is around both:
+
+     ```
+     script O
+         script P
+             on f() … end f
+         end script
+         script Q
+             property a : f of P
+         end script
+     end script
+
+     property h : f of P of O
+     ```
+
+     ```
+     the table of the property    the table of `f`    written
+     the script                   P, in O             f of P of O
+     Q, in O                      P, in O             f of P
+     P                            P                   f
+     ```
+
+     A name of the table of the property, or of a table around it,
+     needs no more: the compiler looks for it there.
+
+     Each script object of the way is a word that is written again, so
+     it takes from `budget` as a value does. A file can nest script
+     objects some hundred deep, and name the innermost one in each of
+     its properties. With the budget used up, a way of `smallNodes`
+     script objects is still written, and a longer one is the mark of
+     `tooLarge`.
+
+     - `object`: the stored function, or the stored table of the script
+       object.
+     - `table`: the table of the property. Without one, and for an
+       object that no table of the script defines, the name is alone.
+     */
+    mutating func name(_ name: String, of object: Vector?, from table: ScriptTable?) -> any Expr {
+        self.name(Variable(name: name), in: object.flatMap { self.definedIn[ObjectIdentifier($0)] }, from: table)
+    }
+
+    /**
+     The stored object of a list, of a record or of a text, and `nil`
+     for any other value.
+
+     A property can take one of these from another property by its
+     name: `property b : a`. The compiler makes no copy then, and the
+     two entries hold one stored object. A value that the source writes
+     in two properties is stored two times, so one object in two places
+     shows the name. A number is not an object, and leaves nothing.
+     */
+    static func sharedObject(_ value: Value) -> ObjectIdentifier? {
+        switch value {
+        case let .vector(vector) where vector.hasType && (vector.type == 4 || vector.type == 177):
+            ObjectIdentifier(vector)
+        case let .binding(first):
+            ObjectIdentifier(first)
+        case let .rawData(block):
+            ObjectIdentifier(block)
+        default:
+            nil
+        }
+    }
+
+    /**
+     Returns the name of the property that holds this list, record or
+     text, when a property that comes before the one being converted
+     holds it. The value is then written once, at that property:
+
+     ```
+     property a : {1, 2}
+     property b : a                 the same stored list
+     property c : {a, 3}            the same list, as an item
+
+     script O
+         property d : a             from a script object: the name alone
+     end script
+     ```
+
+     From another script object, the name is written with the way to
+     it, like the name of a handler: `m of O` (see `name`).
+
+     The compiler finds a name alone through the tables around the
+     property, and each script object on that way gets the link to the
+     table around it. A property of the script can also be taken as a
+     property of the script object, which has the script as its
+     parent. That search leaves no link:
+
+     ```
+     property a : {1, 2}
+
+     script O
+         property d : a             `O` has the link to the script
+         property e : a of me       `O` has no link
+     end script
+     ```
+
+     So the name is written `a of me` when a script object on the way
+     has no link.
+
+     A property named with a word of the language is another case. The
+     compiler reads the word alone as a property of `it`, and that
+     search leaves no link either. The word is written alone, or with
+     `its` when the word alone is something else:
+
+     ```
+     property name : {3}
+     property class : {4}
+     property b : name
+     property c : its class         `class` alone is the class
+     ```
+
+     A list, a record or a text inside the value of a property is one
+     stored object too. A property takes it with the item or with the
+     label that leads to it:
+
+     ```
+     property a : {{1}, {x:"s"}}
+     property b : item 1 of a
+     property c : x of item 2 of a
+     ```
+
+     The properties are converted in the order of the source, and a
+     value can only name what is declared before it. So a holder is
+     known when its property was converted: see `hold`.
+     */
+    private mutating func heldName(_ value: Value) -> (any Expr)? {
+        guard
+            let owner = self.owner,
+            let holder = Self.sharedObject(value).flatMap({ self.holders[$0] })
+        else {
+            return nil
+        }
+        guard let keyword = holder.name.propertyKeyword else {
+            let name = holder.name.identifier(or: "")
+            if holder.depth == 0, !self.isLinked(owner, to: holder.table), !owner.names.contains(where: { $0.identifier(or: "").lowercased() == name.lowercased() }) {
+                return self.part(holder.steps, of: Specifier(kind: .property, object: Variable(name: name), container: Me()))
+            }
+            return self.part(holder.steps, of: self.name(Variable(name: name), in: (holder.table, holder.depth), from: owner))
+        }
+        // After `of`, the word is the property: `name of O`. Alone, it is a property of `it`
+        // (see `SourceFormatter.needsIts`).
+        let written = self.name(keyword, in: (holder.table, holder.depth), from: owner)
+        return self.part(holder.steps, of: written is Keyword ? Specifier(kind: .property, object: written, container: It()) : written)
+    }
+
+    /**
+     The values that a list or a record holds, each with the step that
+     leads to it, and nothing for any other value.
+     */
+    static func parts(of value: Value) -> [(step: HeldStep, part: Value)] {
+        switch value {
+        case let .vector(vector) where vector.hasType && vector.type == 4 && vector.children.count > 2:
+            guard let items = vector.children[2].vector else {
+                return []
+            }
+            return items.children.dropFirst(items.hasType ? 1 : 0).enumerated().map { (.item($0.offset + 1), $0.element) }
+        case let .binding(first):
+            var found: [(step: HeldStep, part: Value)] = []
+            var seen = Visited()
+            var current: Binding? = first
+            while let cell = current, !cell.empty, seen.enter(cell) {
+                found.append((.field(cell.key), cell.value))
+                current = cell.next.binding
+            }
+            return found
+        default:
+            return []
+        }
+    }
+
+    /**
+     Notes the value of a property that was converted, and the lists,
+     the records and the texts inside it, at any depth. A property
+     after this one can take each of them by a name:
+
+     ```
+     property a : {{1}, 3}
+     property b : a                 the stored list of `a`
+     property c : item 1 of a       the stored list that is item 1 of `a`
+     ```
+
+     The first property that holds an object is the one that wrote it,
+     so an object that is known keeps its holder. One case changes it:
+     an object that was known as a part gets the name with fewer steps.
+     After the three lines above, `{b, c}` is shorter than
+     `{a, item 1 of a}`, and it compiles to the same file.
+     */
+    mutating func hold(_ value: Value, of name: Value, in table: ScriptTable) {
+        guard let whole = Self.sharedObject(value), self.holders[whole]?.steps.isEmpty != true else {
+            return
+        }
+        let depth = self.definedIn[ObjectIdentifier(table.raw)].map { $0.depth + 1 } ?? 0
+        self.holders[whole] = (table, depth, name, [])
+        var pending: [(value: Value, steps: [HeldStep])] = [(value, [])]
+        while let next = pending.popLast() {
+            for (step, part) in Self.parts(of: next.value) {
+                // A part that is known with more steps is named from here: the steps get fewer each time, so this ends.
+                guard let stored = Self.sharedObject(part), self.holders[stored].map({ $0.steps.count > next.steps.count + 1 }) ?? true else {
+                    continue
+                }
+                self.holders[stored] = (table, depth, name, next.steps + [step])
+                pending.append((part, next.steps + [step]))
+            }
+        }
+    }
+
+    /** Writes the steps from the value of a property to a part of it: `x of item 2 of a`. */
+    private mutating func part(_ steps: [HeldStep], of whole: any Expr) -> any Expr {
+        var written = whole
+        for step in steps {
+            switch step {
+            case let .item(index):
+                written = Specifier(kind: .index, object: Keyword(code: .four("cobj")), container: written, from: NumberLiteral(integer: Int64(index)))
+            case let .field(key):
+                var label = self.literal(key)
+                if let text = label as? StringLiteral, text.value.isName {
+                    label = Variable(name: text.value)
+                }
+                written = Specifier(kind: .property, object: label, container: written)
+            }
+        }
+        return written
+    }
+
+    /**
+     True when every script object from `table` out to `outer` has the
+     link to the table around it: slot 0 of its table. A name of `outer`
+     that is written alone in `table` needs these links.
+     */
+    private func isLinked(_ table: ScriptTable, to outer: ScriptTable) -> Bool {
+        var inner = table
+        var steps = 0
+        while inner !== outer {
+            guard
+                inner.raw.children.first?.vector != nil,
+                let around = self.definedIn[ObjectIdentifier(inner.raw)],
+                steps < self.definedIn.count
+            else {
+                return false
+            }
+            inner = around.table
+            steps += 1
+        }
+        return true
+    }
+
+    /** `name(_:of:from:)`, for the word `plain` of what the table `place` defines. */
+    mutating func name(_ plain: any Expr, in place: (table: ScriptTable, depth: Int)?, from table: ScriptTable?) -> any Expr {
+        guard
+            let table,
+            var outer = place
+        else {
+            return plain
+        }
+        // The table of the property, and how many tables are around it.
+        var inner = (table: table, depth: self.definedIn[ObjectIdentifier(table.raw)].map { $0.depth + 1 } ?? 0)
+        // The script objects from the object out to the first table that is around the property too.
+        var way: [ScriptTable] = []
+        while outer.table !== inner.table {
+            // The deeper one of the two goes one table out. With no table around both, the file was changed by hand.
+            let leaves = outer.depth >= inner.depth ? outer.table : inner.table
+            guard let around = self.definedIn[ObjectIdentifier(leaves.raw)] else {
+                return plain
+            }
+            if leaves === outer.table {
+                way.append(leaves)
+                outer = around
+            } else {
+                inner = around
+            }
+        }
+        // The words of the way are written again.
+        if way.count <= self.budget {
+            self.budget -= way.count
+        } else if way.count > Self.smallNodes {
+            return self.tooLarge()
+        }
+        // `f of P of O`: the script object that is the farthest out is the last word.
+        var container: any Expr?
+        for inside in way.reversed() {
+            let word = Variable(name: inside.name.identifier(or: unnamedScriptObject))
+            if let outside = container {
+                container = Specifier(kind: .property, object: word, container: outside)
+            } else {
+                container = word
+            }
+        }
+        guard let container else {
+            return plain
+        }
+        return Specifier(kind: .property, object: plain, container: container)
     }
 
     /** Converts the items of a list. When nothing more can be written, one mark stands for the items that are left. */

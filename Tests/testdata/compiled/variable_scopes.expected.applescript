@@ -1,7 +1,7 @@
 global shared
 
 on reader()
-    global shared, other
+    global other
     set other to shared
     set mine to other
     return mine
@@ -9,7 +9,6 @@ end reader
 
 script worker
     on run
-        global shared
         set x to shared
         return x
     end run

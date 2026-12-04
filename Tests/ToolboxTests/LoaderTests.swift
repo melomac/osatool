@@ -163,9 +163,9 @@ func carrying(_ script: [UInt8], in outer: [UInt8]) throws -> [UInt8] {
 /** Of several scripts that one script carries, the first one of the file is the one opened. */
 @Test func `the scripts that a file carries are found in the order of the file`() {
     func data(_ text: String) -> Value {
-        .rawData(Array("scptFasd\(text)".utf8))
+        .rawData(RawData(Array("scptFasd\(text)".utf8)))
     }
-    let other = Value.rawData(Array("scptNot a script".utf8))
+    let other = Value.rawData(RawData(Array("scptNot a script".utf8)))
     let graph = Value.vector(Vector(children: [other, .vector(Vector(children: [data("1"), other])), data("2"), data("1")]))
     #expect(graph.carriedScripts.map { String(decoding: $0, as: UTF8.self) } == ["Fasd1", "Fasd2"])
     #expect(other.carriedScripts.isEmpty)

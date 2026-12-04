@@ -16,10 +16,13 @@ import Extensions
  A small value holds its content in the case itself. The four containers
  (`pair`, `binding`, `vector`, `statement`) are classes, because the graph
  can share a container, and can even contain loops: two values are the
- same container when they hold the same class instance.
+ same container when they hold the same class instance. A block of raw
+ data is a class too, because two places can hold the same block (see
+ `RawData`).
 
  Two values are equal when they have the same case and the same content.
- For a container, "the same content" means the same class instance.
+ For a container, "the same content" means the same class instance. For
+ a block of raw data, it means the same bytes.
 
  An optional `Value?` that is `nil` means "there is no value here": an
  index out of range, or a property the script does not have. It is not
@@ -45,7 +48,8 @@ package enum Value: Equatable {
     /** A raw byte string: a name, a classic string, or a block of bytecode. */
     case bytes([UInt8])
     case unicodeText(UnicodeText)
-    case rawData([UInt8])
+    /** A block of raw data, which is one stored object: see `RawData`. */
+    case rawData(RawData)
     case typedData(TypedData)
     case descriptor(Descriptor)
     case eventIdentifier(EventIdentifier)
@@ -76,6 +80,35 @@ package struct UnicodeText: Equatable {
     package init(text: [UInt8] = [], style: [UInt8] = []) {
         self.text = text
         self.style = style
+    }
+}
+
+/**
+ A block of raw data: a date, an alias, a file, `«data …»`. The first
+ four bytes are the type of the data.
+
+ The block is a class because it is one stored object of the file,
+ and two places can hold the same one. A property that takes a date
+ from another property by its name holds the same block:
+
+ ```
+ property e : date "…"
+ property f : e             the block of `e`: one instance
+ property g : date "…"      another block with the same bytes
+ ```
+
+ Two blocks are equal when they have the same bytes. They are the same
+ stored object only when they are the same instance (`===`).
+ */
+package final class RawData: Equatable {
+    package let bytes: [UInt8]
+
+    package init(_ bytes: [UInt8] = []) {
+        self.bytes = bytes
+    }
+
+    package static func == (left: RawData, right: RawData) -> Bool {
+        left.bytes == right.bytes
     }
 }
 

@@ -843,7 +843,7 @@ extension Value {
         case 11:
             .constant(bigEndian())
         case 13:
-            .rawData(bytes)
+            .rawData(RawData(bytes))
         case 0:
             .bytes(bytes)
         case 0xb1:

@@ -234,3 +234,99 @@ on t(x)
         return {a, b, c, d}
     end tell
 end t
+--- its with a word that names a class
+on f(x)
+    tell x
+        return {its window, its document, its month, its weekday, its seconds, its missing value, its data, its reference, its constant, its January, its Monday, its class, its name, its version, its length}
+    end tell
+end f
+--- its with a word that is a global of AppleScript
+on f(x)
+    tell x
+        return {its pi, its tab, its space, its quote, its return, its linefeed, its result, its minutes, its hours, its days, its weeks, its AppleScript, pi, tab, minutes, result}
+    end tell
+end f
+--- its with the words key and key kind
+on f(x)
+    tell x
+        return {its key, its key kind}
+    end tell
+end f
+--- its with a word that names a class outside a tell block
+on f()
+    return {its window, its month, its pi, its name, window, month, pi}
+end f
+--- text before a constant is the class and every text is code
+on f(x)
+    return {text of "abc", every text of "abc", text of x, text of {1, 2}, text of me, styled text of "abc", every styled text of "abc"}
+end f
+--- text before each kind of constant
+on f()
+    return {every text of current application, text of missing value, every text of missing value, text of 1, every text of 1, text of true, text of string, every text of string, text of application "Finder", every text of application "Finder"}
+end f
+--- text before a reference that the file stores
+on f()
+    return {text of text of "abc", every text of text of "abc", text of class of "abc", every text of class of "abc", text of string of "abc", class of text of "abc", words of text of "abc", count of text of "abc"}
+end f
+--- text before a constant in a tell block
+on f(x)
+    tell application "Finder"
+        return {text of "abc", every text of "abc", text of x, text of window 1}
+    end tell
+end f
+--- every text as the value of a property
+property a : every text
+property b : {every text, 1}
+
+on f()
+    return {a, b}
+end f
+--- text before a form that the source writes with no container
+on f()
+    return {every text of character id 65, every text of Unicode text id 65, every text of application id "com.apple.finder", every text of application "/System/Library/CoreServices/Finder.app", every text of string id 97, text of character id {72, 105}}
+end f
+--- the property with the code of text before a constant
+on f()
+    return {«property ctxt» of "abc", text of "abc"}
+end f
+--- the name of a class before current application
+property c : a reference to text of current application
+
+on f()
+    return {text of current application, class of current application, month of current application, c}
+end f
+--- application with a plain name and a container
+on f(x)
+    tell x
+        set a to {application "Finder", application "Finder" of me, application "Finder" of it, application named "Finder" of me}
+        set b to {application id "com.apple.finder", application "/System/Library/CoreServices/Finder.app", name of application "Finder" of me}
+        set c to {text of application "Finder" of me, every text of application "Finder"}
+        tell application "Finder" of me to set d to name of window 1
+        return {a, b, c, d}
+    end tell
+end f
+--- reference to an object given by a key as the value of a property
+property a : a reference to application id "com.apple.finder"
+property b : a reference to name of application id "com.apple.finder"
+property c : a reference to window id 3 of application "Finder"
+property d : a reference to window named "a" of application "Finder"
+property e : a reference to window id 3
+property f : {a reference to character id 65, a reference to string id 97}
+
+on g()
+    return {a, b, c, d, e, f}
+end g
+--- reference to an application with a plain name as the value of a property
+property a : a reference to application "Finder" of me
+property b : a reference to window 1 of application "Finder" of me
+property c : a reference to application "/System/Library/CoreServices/Finder.app"
+property d : a reference to window 1 of application "Finder"
+
+script s
+    property e : a reference to application "Finder" of me
+    property f : a reference to application id "com.apple.finder"
+end script
+
+on g()
+    return {a, b, c, d, s}
+end g

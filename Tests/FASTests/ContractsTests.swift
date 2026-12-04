@@ -103,6 +103,40 @@ func contractParser(_ data: [UInt8]) -> Parser {
     }
 }
 
+/**
+ A block of raw data is one stored object. Two slots with the same
+ reference hold the same block. A block that is stored again with the
+ same bytes is another object: the source wrote the value two times.
+
+ ```
+ property e : date "…"       reference 2
+ property f : e              reference 2 again
+ property g : date "…"       reference 3, the same bytes
+ ```
+ */
+@Test func `two references to a block of raw data give one object`() throws {
+    let block: [UInt8] = [13] + Array("ldt ".utf8) + [0, 0, 0, 0, 0, 0, 0, 1]
+    let stream: [UInt8] = [16, 0, 1, 0, 3, 0, 2, 0, 2, 0, 3] + [15, 0, 2, 0, 12] + block + [15, 0, 3, 0, 12] + block
+    let parser = contractParser(stream)
+    let root = try parser.loadObject(1)
+    #expect(parser.reader.remaining == 0)
+    let children = try #require(root.vector?.children)
+    guard children.count == 3, case let .rawData(first) = children[0], case let .rawData(second) = children[1], case let .rawData(third) = children[2] else {
+        Issue.record("three blocks of raw data are expected")
+        return
+    }
+    #expect(first === second)
+    #expect(first !== third && first == third)
+    // The outline shows which place holds a block again.
+    #expect(Document(root: root).outline() == """
+    root: vector #1 [3]
+      vector[0]: raw data 6c6474200000000000000001
+      vector[1]: same raw data 6c6474200000000000000001
+      vector[2]: raw data 6c6474200000000000000001
+
+    """)
+}
+
 @Test func `data block contracts`() throws {
     let scriptData = Array("scptDATA".utf8)
 
@@ -110,12 +144,12 @@ func contractParser(_ data: [UInt8]) -> Parser {
     do {
         let short = contractParser([13] + scriptData)
         var value = try short.loadBody(9, 15, 8)
-        #expect(value == .rawData(scriptData), "short data")
+        #expect(value == .rawData(RawData(scriptData)), "short data")
         #expect(short.lookup(9) == value, "short data was not registered")
 
         let data: [UInt8] = [13] + bigEndian32(8) + scriptData
         value = try contractParser(data).loadBody(-1, 18, 0)
-        #expect(value == .rawData(scriptData), "long data")
+        #expect(value == .rawData(RawData(scriptData)), "long data")
     }
 
     // Case "untyped-short-and-long".

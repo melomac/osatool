@@ -463,7 +463,7 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
     #expect((decompiler.literal(.unicodeText(wide), in: 2) as? Keyword)?.fallback.hasPrefix("«long text, 600 bytes: \"AAAA") == true)
     let object = Vector(type: 177, hasType: true, children: [.null, .unicodeText(wide)])
     #expect((decompiler.literal(.vector(object), in: 2) as? Keyword)?.fallback.hasPrefix("«long text, 600 bytes") == true)
-    let data = Value.rawData(Array("TEXT".utf8) + [UInt8](repeating: 1, count: 300))
+    let data = Value.rawData(RawData(Array("TEXT".utf8) + [UInt8](repeating: 1, count: 300)))
     #expect(decompiler.literal(data, in: 2) is RawDataLiteral)
     #expect((decompiler.literal(data, in: 2) as? Keyword)?.fallback == "«long data, 304 bytes»")
     // Inside a list that is written again, a long text is cut too.

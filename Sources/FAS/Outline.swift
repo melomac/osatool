@@ -21,6 +21,14 @@ package extension Document {
      met again, by a shared use or by a loop, only the number is
      written: `vector[2]: see #2`.
 
+     A block of raw data has no number. When two places hold the same
+     block, the line of the second place says so:
+
+     ```
+     vector[2]: raw data 6c647420…
+     vector[3]: same raw data 6c647420…
+     ```
+
      The lines are indented to show what is inside what, up to 40
      levels: a long list is a chain of pairs, each inside the one before.
 
@@ -37,6 +45,7 @@ package extension Document {
     func outline(comparable: Bool = false) -> String {
         var lines: [String] = []
         var numbers: [ObjectIdentifier: Int] = [:]
+        var blocks: Set<ObjectIdentifier> = []
         // The values still to write, the last one first.
         var pending: [(place: String, value: Value, depth: Int)] = [("root", self.root, 0)]
         while let (place, value, depth) = pending.popLast() {
@@ -55,7 +64,11 @@ package extension Document {
                 number = numbers.count + 1
                 numbers[ObjectIdentifier(node)] = number
             }
-            lines.append("\(margin)\(place): \(value.outlineLine(number, comparable))")
+            var shared = ""
+            if case let .rawData(block) = value, !blocks.insert(ObjectIdentifier(block)).inserted {
+                shared = "same "
+            }
+            lines.append("\(margin)\(place): \(shared)\(value.outlineLine(number, comparable))")
             for child in value.children.reversed() {
                 pending.append((child.place, child.value, depth + 1))
             }
@@ -77,7 +90,7 @@ private extension Value {
         case .secondActor: "second actor"
         case let .bytes(bytes): "bytes \(bytes.quoted)"
         case let .unicodeText(text): "unicode text \(text.text.hex) style \(text.style.hex)"
-        case let .rawData(bytes): "raw data \(bytes.hex)"
+        case let .rawData(block): "raw data \(block.bytes.hex)"
         case let .typedData(data): "typed data \(data.type) \(data.data.hex)"
         case let .descriptor(descriptor):
             "descriptor \(descriptor.type.bytes.quoted)" + (comparable && descriptor.type == "alis" ? "" : " \(descriptor.content.hex)")

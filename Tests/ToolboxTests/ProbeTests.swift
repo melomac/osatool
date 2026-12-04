@@ -175,6 +175,10 @@ private let knownProbeDifferences: [String: String] = [
     "values.styled_text_as_a_class_and_as_every_one_of_them": "Apple prints `styled text` for the class «class STXT» as a value, and the compiler reads that as `every styled text`; the tool keeps the code",
     "scopes.class_constants_with_the_word_of_a_property_inside_a_tell_block": "Apple prints `name`, `kind` and `tab` for the classes «class pnam», «class kind» and «class tab », and the compiler reads these words as other things; the tool keeps the codes",
     "values.strings": "Apple prints a tab and a line end inside a string as they are; the tool writes \\t and \\n",
+    "specifiers.the_property_with_the_code_of_text_before_a_constant": "Apple prints `text of \"abc\"` for «property ctxt» of \"abc\", and the compiler stores that as a reference with no code; the tool prints the code",
+    "specifiers.the_name_of_a_class_before_current_application": "Apple prints `text`, `class` and `month` for the name of a class of current application, and the compiler reads the word alone as the class; the tool keeps the container",
+    "scripts.property_of_a_script_object_that_takes_a_number_of_the_script_by_its_name": "a number is not a stored object, so the file shows nothing of the name; the tool prints the value, and with no other name and no global to explain it, the script object has no link",
+    "scripts.script_object_made_by_a_statement_and_named_like_a_global_declared_after_the_handler": "a line `global g` before the handler would make its script object `g` the global, and the compiler refuses `local g` for it; the tool leaves the name out, so the script object has no link",
 ]
 
 /** What one probe shows: nothing, or the first difference found. */

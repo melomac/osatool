@@ -3,6 +3,7 @@ import AST
 import Extensions
 import FAS
 import Foundation
+import Model
 import Testing
 
 /**
@@ -115,9 +116,9 @@ private func aliasRecord(_ name: String) -> [UInt8] {
 }
 
 @Test func `raw data and long date contracts`() throws {
-    let raw = try #require(Value.rawData(Array("scptFasd".utf8)).literal as? RawDataLiteral)
+    let raw = try #require(Value.rawData(RawData(Array("scptFasd".utf8))).literal as? RawDataLiteral)
     try #require(String(decoding: raw.type.bytes, as: UTF8.self) == "scpt" && String(decoding: raw.data, as: UTF8.self) == "Fasd", "raw data")
-    let unknown = try #require(Value.rawData([0, 1, 2, 3, UInt8(ascii: "x")]).literal as? RawDataLiteral)
+    let unknown = try #require(Value.rawData(RawData([0, 1, 2, 3, UInt8(ascii: "x")])).literal as? RawDataLiteral)
     try #require(String(decoding: unknown.type.bytes, as: UTF8.self) == "****" && unknown.data.count == 5, "unknown raw data")
 
     var epoch = [UInt8](repeating: 0, count: 8)
@@ -130,7 +131,7 @@ private func aliasRecord(_ name: String) -> [UInt8] {
     let end = try #require(utc.date(from: DateComponents(year: 2025, month: 1, day: 1)))
     let seconds = UInt64(end.timeIntervalSince(start))
     epoch = (0 ..< 8).map { UInt8(truncatingIfNeeded: seconds >> (56 - 8 * UInt64($0))) }
-    date = Value.rawData(Array("ldt ".utf8) + epoch).literal
+    date = Value.rawData(RawData(Array("ldt ".utf8) + epoch)).literal
     try #require((date as? DateLiteral)?.value == "Wednesday, January 1, 2025 at 12:00:00\u{202F}AM", "raw date")
 }
 
@@ -267,7 +268,7 @@ private func aliasRecord(_ name: String) -> [UInt8] {
         #expect(DateLiteral(longDate: stored) == nil, "\(text)")
         // The two ways a file holds a date.
         let literals = [
-            Value.rawData(Array("ldt ".utf8) + stored).literal,
+            Value.rawData(RawData(Array("ldt ".utf8) + stored)).literal,
             Value.descriptor(Descriptor(type: "ldt ", content: stored)).literal,
         ]
         for literal in literals {
@@ -278,7 +279,7 @@ private func aliasRecord(_ name: String) -> [UInt8] {
     }
     // Not 8 bytes: not a date, and the bytes stay in their order.
     #expect([UInt8]([0, 0, 0]).longDateLiteral == nil)
-    let short = try #require(Value.rawData(Array("ldt ".utf8) + [1, 2, 3]).literal as? RawDataLiteral)
+    let short = try #require(Value.rawData(RawData(Array("ldt ".utf8) + [1, 2, 3])).literal as? RawDataLiteral)
     #expect(short.data == [1, 2, 3])
 }
 
@@ -317,4 +318,62 @@ private func aliasRecord(_ name: String) -> [UInt8] {
     #expect((styled.literal as? StringLiteral)?.value == "café")
     let plain = Value.object(.unicodeText(UnicodeText(text: [0, 0x41, 0, 0xe9])))
     #expect((plain.literal as? StringLiteral)?.value == "Aé")
+}
+
+/** The words of a name: `f of P of O` is `f`, `P`, `O`. */
+private func words(_ expression: any Expr) -> [String] {
+    var found: [String] = []
+    var next: any Expr? = expression
+    while let specifier = next as? Specifier {
+        found.append((specifier.object as? Variable)?.name ?? "?")
+        next = specifier.container
+    }
+    return found + [(next as? Variable)?.name ?? "?"]
+}
+
+/**
+ The value of a property can be a handler that another script object
+ defines. Its name is then written with the script objects on the way
+ to it, from the first table that is around the property too. Here ten
+ script objects are one inside the other, and the innermost one has the
+ handler.
+
+ Each script object of the way is a word that is written again. A file
+ can nest them some hundred deep and name the innermost one in every
+ property, so the way takes from the budget: a short one is always
+ written, and a long one is not when the budget is used up.
+ */
+@Test func `a handler of another script object is named with the way to it`() throws {
+    let handler = Vector(type: 16, hasType: true, children: [.null, bytes("f"), .null, .null, .null, .null, .null, .bytes([0x0f])])
+    let function = try #require(Function(offset: 2, vector: handler))
+    var tables = [ScriptTable(name: bytes("s9"), names: [bytes("f")], entries: [Entry(offset: 2, name: bytes("f"), value: .vector(handler), kind: .function(function))])]
+    for level in (0 ..< 9).reversed() {
+        tables.insert(ScriptTable(name: bytes("s\(level)"), entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([tables[0]]))]), at: 0)
+    }
+    let root = ScriptTable(entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([tables[0]]))])
+    let decompiler = Decompiler(script: CompiledScript(table: root), options: RebuildOptions())
+    let whole = ["f"] + (0 ... 9).reversed().map { "s\($0)" }
+    let budget = decompiler.literalPath.budget
+
+    // From the script: every script object is on the way.
+    #expect(words(decompiler.name("f", of: handler, from: root, in: 2)) == whole)
+    #expect(decompiler.literalPath.budget == budget - 10)
+    // From a script object around the handler: the ones inside it.
+    #expect(words(decompiler.name("f", of: handler, from: tables[5], in: 2)) == ["f", "s9", "s8", "s7", "s6"])
+    // From the script object of the handler, and with no table: the name alone.
+    #expect(words(decompiler.name("f", of: handler, from: tables[9], in: 2)) == ["f"])
+    #expect(words(decompiler.name("f", of: handler, from: nil, in: 2)) == ["f"])
+    // What a table around the property defines: the name alone, which the compiler finds there.
+    #expect(words(decompiler.name("s0", of: tables[0].raw, from: tables[9], in: 2)) == ["s0"])
+    // A script object is named in the same way, by its stored table.
+    #expect(words(decompiler.name("s9", of: tables[9].raw, from: tables[0], in: 2)) == ["s9"] + (1 ... 8).reversed().map { "s\($0)" })
+    #expect(decompiler.diagnostics.isEmpty)
+
+    // With the budget used up, a way of eight script objects is still written, and a longer one is not.
+    decompiler.literalPath.budget = 0
+    #expect(words(decompiler.name("f", of: handler, from: tables[1], in: 2)) == Array(whole.dropLast(2)))
+    #expect(decompiler.literalPath.cut == 0)
+    #expect((decompiler.name("f", of: handler, from: root, in: 2) as? Keyword)?.fallback == "«value too large»")
+    #expect(decompiler.literalPath.cut == 1)
+    #expect(decompiler.diagnostics.map(\.message) == ["the script writes the same large values again and again: some are not printed in full"])
 }

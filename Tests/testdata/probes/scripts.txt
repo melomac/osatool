@@ -503,3 +503,722 @@ on t(a, b, c)
     end script
     return s
 end t
+--- parent that is a script object of the script and a variable of the script
+script Shape
+    property sides : 0
+end script
+
+script Square
+    property parent : Shape
+end script
+
+set chapters to 1
+--- parent that is a script object of the script and a global in a handler
+script Counter
+    on increment()
+        global calls
+        set calls to calls + 1
+    end increment
+end script
+
+script Loud
+    property parent : Counter
+end script
+
+set calls to 0
+--- global outside and a parent that is a script object of the script
+global calls
+
+script Counter
+    on increment()
+        set calls to calls + 1
+    end increment
+end script
+
+script Loud
+    property parent : Counter
+end script
+
+set calls to 0
+--- property of a script object that holds a script object of the script
+script Shape
+end script
+
+script Square
+    property other : Shape
+end script
+
+set chapters to 1
+--- property of a script object that holds a handler of the script
+on helper()
+end helper
+
+script Square
+    property action : helper
+end script
+
+set chapters to 1
+--- property of a script object that holds a number of the script
+property base : 3
+
+script Square
+    property sides : base
+end script
+
+set chapters to 1
+--- parent that is a script object of the script two levels out
+script A
+end script
+
+script B
+    script C
+        property parent : A
+    end script
+end script
+
+set chapters to 1
+--- global outside and a parent inside a script object
+global g
+
+script A
+    script A1
+    end script
+
+    script A2
+        property parent : A1
+    end script
+
+    on f()
+        set g to 1
+    end f
+end script
+--- global outside read by a handler of the script only
+global g
+
+script s
+    on f()
+    end f
+end script
+
+on helper()
+    return g
+end helper
+--- global outside read by a handler of a script object only
+global g
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- global outside set by the statements of the script only
+global g
+
+script s
+    on f()
+        return 1
+    end f
+end script
+
+set g to 1
+--- global outside read two script objects in
+global g
+
+script s
+    script u
+        on f()
+            return g
+        end f
+    end script
+end script
+--- global line in a script object read by a script object inside it
+script s
+    global g
+
+    script u
+        on f()
+            return g
+        end f
+    end script
+end script
+--- global outside declared again in a handler of a script object
+global g
+
+script s
+    on f()
+        global g
+        return g
+    end f
+end script
+
+on helper()
+    return g
+end helper
+--- global outside and a property of that name in a script object
+global g, h
+
+script s
+    property g : 1
+
+    on f()
+        return h
+    end f
+
+    script u
+        on k()
+            global g
+            return g
+        end k
+    end script
+end script
+--- global outside read by a script object made in a handler of a script object
+global g
+
+script s
+    on t()
+        script r
+            property c : g
+        end script
+        return r
+    end t
+
+    script w
+    end script
+end script
+--- global line in a script object read by a script object made in its handler
+script s
+    global g
+
+    on t()
+        script r
+            on show()
+                return g
+            end show
+        end script
+        return r
+    end t
+
+    script w
+    end script
+end script
+--- global outside read in one script object and declared in a handler of another
+global g
+
+script a
+    script a1
+    end script
+
+    on f()
+        global g
+        return g
+    end f
+end script
+
+script b
+    on k()
+        return g
+    end k
+end script
+--- variable of a handler named like a global declared after it
+on helper()
+    set g to 1
+    return g
+end helper
+
+global g
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- global outside and a parameter of that name
+global g
+
+on helper(g)
+    return g
+end helper
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- property that holds a handler of a script object
+global g
+
+script O
+    on f()
+        global g
+        set g to 1
+    end f
+end script
+
+property h : f of O
+--- properties that hold a handler and a script object two script objects in
+script O
+    script P
+        on f()
+            return 1
+        end f
+    end script
+end script
+
+property h : f of P of O
+property s : P of O
+
+on run
+    return {h, s, f of s}
+end run
+--- property of a script object that holds a handler of the script object beside it
+script A
+    on f()
+        return 1
+    end f
+end script
+
+script B
+    property h : f of A
+end script
+--- properties two script objects in that hold a handler and a script object beside
+script O
+    script P
+        on f()
+            return 1
+        end f
+    end script
+
+    script Q
+        property h : f of P
+        property s : P
+    end script
+end script
+--- properties two script objects in that hold what a script object further out has
+script A
+    script P
+        on f()
+            return 1
+        end f
+    end script
+end script
+
+script O
+    script Q
+        property h : f of P of A
+        property s : P of A
+        property t : A
+    end script
+end script
+--- properties that hold handlers of one name
+on f()
+    return 2
+end f
+
+script O
+    on f()
+        return 1
+    end f
+
+    script Q
+        property h : f
+    end script
+end script
+
+script R
+    property h : f
+    property k : f of O
+end script
+
+property h : f of O
+property k : f
+--- parent that is a script object inside a script object
+script O
+    script P
+    end script
+end script
+
+script Q
+    property parent : P of O
+end script
+--- lists and records that hold handlers and script objects
+on helper()
+    return 1
+end helper
+
+script O
+    on f()
+        return 1
+    end f
+
+    script P
+    end script
+end script
+
+script B
+    property l : {f of O, O, {k:f of O}}
+end script
+
+property l : {f of O, helper, 1}
+property c : {s:P of O, t:O, h:helper}
+--- handler and script object with names between bars held by a property
+script |my lib|
+    on |do it|()
+        return 1
+    end |do it|
+end script
+
+property h : |do it| of |my lib|
+property s : |my lib|
+--- properties that take a list, a record and a text of another property
+property a : {1, 2}
+property b : {1, 2}
+property c : a
+property m : {x:1}
+property n : m
+property t : "abc"
+property u : t
+property v : "abc"
+--- properties that take empty values of another property
+property a : {}
+property b : a
+property c : {}
+property t : ""
+property u : t
+--- properties that take values of a script object
+script O
+    property m : {1, 2}
+    property t : "abc"
+    property r : {x:1}
+    property name : {3}
+end script
+
+property l : m of O
+property u : t of O
+property s : r of O
+property n : name of O
+--- lists and records that hold the values of other properties
+property a : {1, 2}
+property t : "abc"
+property c : {a, 3, t}
+property r : {k:a, s:t}
+property d : {c, r}
+
+on f()
+    return {a, c, {1, 2}}
+end f
+--- property of a script object that takes a list of the script
+property base : {3, 4}
+
+script Square
+    property sides : base
+
+    on f()
+        return sides
+    end f
+end script
+--- property of a script object that takes a list of the script and a global in a handler
+property base : {3, 4}
+
+script Square
+    property sides : base
+end script
+
+on k()
+    global g
+    return g
+end k
+--- properties two script objects in that take values of a script object further out
+script A
+    property m : {1, 2}
+
+    script P
+        property t : "abc"
+    end script
+end script
+
+script O
+    script Q
+        property l : m of A
+        property u : t of P of A
+    end script
+end script
+--- properties that take the value of a property named with a word of the language
+property name : {3}
+property class : {4}
+property version : {5}
+property pi : {6}
+property b : name
+property c : its class
+property d : {name, version, its pi}
+
+script O
+    property e : name
+    property f : {its class, 1}
+
+    script P
+        property g : name
+    end script
+end script
+--- property named with a word of the language in a script object and taken from outside
+script A
+    property name : {1}
+    property month : {2}
+end script
+
+property b : name of A
+property c : month of A
+--- property of a script object that takes a list of the script as its own property
+property base : {3, 4}
+
+script Square
+    property sides : base of me
+
+    script Inner
+        property sides : base of me
+        property both : {base of me, 1}
+    end script
+end script
+--- properties of two script objects that take a list of the script alone and as their own property
+property base : {3, 4}
+
+script Square
+    property sides : base
+end script
+
+script Circle
+    property sides : base of me
+end script
+--- property of a script object that takes a text of the script as its own property and a global in a handler
+property label : "side"
+
+script Square
+    property title : label of me
+
+    on k()
+        global g
+        return g
+    end k
+end script
+--- properties that take a part of the value of a property
+property a : {{1}, {x:"s", y:{{2}}}}
+property b : item 1 of a
+property c : x of item 2 of a
+property d : y of item 2 of a
+property e : {b, c, item 1 of d}
+--- properties that take a part of a record by a label
+script O
+    property a : {|my label|:{1}, name:{2}, class:{3}}
+end script
+
+property b : |my label| of a of O
+property c : name of a of O
+property d : class of a of O
+--- properties of a script object that take a part of a list of the script
+property a : {{1}, 3}
+
+script O
+    property c : item 1 of a
+
+    on k()
+        global g
+        return g
+    end k
+end script
+
+script P
+    property d : {item 1 of a, 2}
+end script
+--- property of a script object that takes a part of a list of the script as its own property
+property a : {{1}, 3}
+property name : {{2}, 4}
+
+script O
+    property c : item 1 of a of me
+    property d : item 1 of name
+end script
+--- property of a script object that holds a list of the script in a list and a global in a handler
+property base : {3, 4}
+
+script Shape
+end script
+
+script Square
+    property sides : {base, 1}
+    property both : {a:Shape, b:{base}}
+
+    on k()
+        global g
+        return g
+    end k
+end script
+--- global outside and a local of that name in a handler of a script object
+global g
+
+script s
+    on f()
+        return g
+    end f
+
+    on k()
+        local g
+        set g to 2
+        return g
+    end k
+end script
+--- global outside and a local of that name in a script object made in a handler
+global g
+
+script s
+    on f()
+        return g
+    end f
+
+    on k()
+        script inner
+            on m()
+                local g
+                set g to 3
+                return g
+            end m
+        end script
+        return inner
+    end k
+end script
+--- global outside and locals of two names beside a parameter and a property
+global g, h
+property p : 1
+
+on one()
+    local p, g
+    set p to 2
+    set g to 1
+    return h
+end one
+
+on two(g)
+    local h
+    set h to g
+    return h
+end two
+
+script s
+    on f()
+        return {g, h}
+    end f
+end script
+--- variables of repeat and of on error named like a global declared after the handler
+on helper()
+    repeat with g from 1 to 3
+    end repeat
+    try
+        error "x"
+    on error g
+    end try
+end helper
+
+global g
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- script object made by a statement and named like a global declared after the handler
+on helper()
+    script g
+    end script
+    return g
+end helper
+
+global g
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- properties that take a date and raw data of another property
+property e : date "2/29/2000 9:05:07 AM"
+property f : e
+property g : «data abcd00FF»
+property h : g
+property j : {e, g, f, h}
+
+on k()
+    return {e, f, g, h, j}
+end k
+--- date written in two properties and taken by a name in two others
+property e : date "2/29/2000 9:05:07 AM"
+property f : date "2/29/2000 9:05:07 AM"
+property g : f
+property h : e
+property i : {e, f, g, h}
+
+on k()
+    return {e, f, g, h, i}
+end k
+--- properties that take a date and raw data inside a list and inside a record
+property a : {date "2/29/2000 9:05:07 AM", «data abcd01», {date "3/1/2000"}}
+property b : item 1 of a
+property c : item 2 of a
+property d : item 1 of item 3 of a
+property r : {x:date "3/2/2000", y:«data abcd02»}
+property s : x of r
+property t : {y of r, b, d}
+
+on k()
+    return {a, b, c, d, r, s, t}
+end k
+--- properties of script objects that take a date and raw data of the script
+property a : date "2/29/2000 9:05:07 AM"
+property name : «data abcd03»
+
+script O
+    property d : a
+    property e : {a, name}
+    property p : date "3/1/2000"
+
+    script I
+        property r : p
+        property s : a
+    end script
+end script
+
+script Q
+    property d : a of me
+end script
+
+property u : p of O
+--- property of a script object that takes a number of the script by its name
+property base : 3
+
+script Square
+    property sides : base
+    property area : base * base
+end script
+--- property of a script object that takes a number and a list of the script by their names
+property base : 3
+property sizes : {1, 2}
+
+script Square
+    property sides : base
+    property size : sizes
+end script
+--- property of a script object that takes a number of the script by its name and a global in a handler
+global g
+property base : 3
+
+script Square
+    property sides : base
+
+    on f()
+        return g
+    end f
+end script
+--- property of a script object that takes a number of the script as its own property
+property base : 3
+
+script Square
+    property sides : base of me
+    property area : (my base) * 2
+end script

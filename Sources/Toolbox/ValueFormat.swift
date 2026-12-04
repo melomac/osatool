@@ -39,7 +39,7 @@ extension Value {
         case let .object(content):
             return content.summary
         case let .rawData(data):
-            return "data[\(data.count)](\(data.hexPreview))"
+            return "data[\(data.bytes.count)](\(data.bytes.hexPreview))"
         case let .typedData(data):
             return "typed-data[\(data.type)](\(data.data.hexPreview))"
         case let .descriptor(descriptor):

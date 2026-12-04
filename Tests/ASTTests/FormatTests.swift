@@ -530,3 +530,33 @@ import Testing
     #expect(#"a\b"#.identifier == #"|a\\b|"#)
     #expect("plain".identifier == "plain")
 }
+
+/**
+ A property of `it` keeps `its` when the compiler reads the word alone
+ as something else: a class, or a global of AppleScript. With
+ `tell x to return its month`, the code has the property `month` of the
+ target; `return month` gives the class.
+ */
+@Test func `a property of it keeps its when the word alone is not the property`() throws {
+    let formatter = try SourceFormatter(terms: Registry.default())
+    func property(_ code: Code4, fallback: String = "") -> Specifier {
+        Specifier(kind: .property, object: Keyword(code: .four(code), fallback: fallback), container: It())
+    }
+    // The word alone is the property.
+    #expect(formatter.expr(property("pnam")) == "name")
+    #expect(formatter.expr(property("leng")) == "length")
+    #expect(formatter.expr(property("vers")) == "version")
+    // The word alone is the class.
+    #expect(formatter.expr(property("pcls")) == "its class")
+    #expect(formatter.expr(property("mnth")) == "its month")
+    #expect(formatter.expr(property("cwin")) == "its window")
+    #expect(formatter.expr(property("msng")) == "its missing value")
+    // The word alone is a global of AppleScript.
+    #expect(formatter.expr(property("pi  ")) == "its pi")
+    #expect(formatter.expr(property("min ")) == "its minutes")
+    // A word that is printed whatever the dictionaries say.
+    #expect(formatter.expr(property("lnfd", fallback: "linefeed")) == "its linefeed")
+    #expect(formatter.expr(property("pnam", fallback: "name")) == "name")
+    // With a container that is not `it`, the word is the property.
+    #expect(formatter.expr(Specifier(kind: .property, object: Keyword(code: .four("mnth")), container: Variable(name: "x"))) == "month of x")
+}

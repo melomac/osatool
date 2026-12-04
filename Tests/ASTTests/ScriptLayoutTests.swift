@@ -318,3 +318,37 @@ private func showProperty(_ name: String, _ code: String) -> SetStmt {
     #expect(Use(name: "com.apple.finder", application: true, isIdentifier: true).applicationName == .identifier("com.apple.finder"))
     #expect(Use(name: "Foundation", framework: true).applicationName == nil)
 }
+
+/**
+ An application given by a plain name is one value for the compiler,
+ with no code. With `of me` or `of it` in the source, it is code. So
+ the tool keeps the container that the code has for a plain name. For
+ a path and for an identifier, the compiler adds `me`, and the source
+ has none.
+ */
+@Test func `an application with a plain name keeps its container`() throws {
+    let formatter = try contractFormatter()
+    func application(_ kind: SpecifierKind, _ text: String, keyName: String = "", container: any Expr = Me()) -> Specifier {
+        Specifier(kind: kind, object: Keyword(code: .four("capp")), container: container, from: StringLiteral(value: text), keyName: keyName)
+    }
+    #expect(formatter.expr(application(.index, "Finder")) == #"application "Finder" of me"#)
+    #expect(formatter.expr(application(.index, "Finder.app")) == #"application "Finder.app" of me"#)
+    #expect(formatter.expr(application(.key, "Finder", keyName: "named")) == #"application named "Finder" of me"#)
+    #expect(formatter.expr(application(.index, "Finder", container: It())) == #"application "Finder" of it"#)
+    // A path and an identifier: the compiler adds `me`.
+    #expect(formatter.expr(application(.index, "/A/Finder.app")) == #"application "/A/Finder.app""#)
+    #expect(formatter.expr(application(.index, "Disk:A:Finder.app")) == #"application "Disk:A:Finder.app""#)
+    #expect(formatter.expr(application(.key, "com.apple.finder", keyName: "id")) == #"application id "com.apple.finder""#)
+    // Another container is printed as for any object, and another class leaves `it` out.
+    #expect(formatter.expr(application(.index, "Finder", container: Variable(name: "x"))) == #"application "Finder" of x"#)
+    #expect(formatter.expr(Specifier(kind: .index, object: Keyword(code: .four("cwin")), container: It(), from: StringLiteral(value: "a"))) == #"window "a""#)
+    // The application is still known, for the words of a `tell` block.
+    #expect(application(.index, "Finder").applicationName == .name("Finder"))
+    // Before `text`, only the forms with no code and with no container in the source are constants.
+    func everyText(_ container: any Expr) -> Specifier {
+        Specifier(kind: .every, object: Keyword(code: .four("ctxt")), container: container)
+    }
+    #expect(formatter.expr(everyText(application(.index, "Finder"))) == #"text of application "Finder" of me"#)
+    #expect(formatter.expr(everyText(application(.key, "com.apple.finder", keyName: "id"))) == #"every text of application id "com.apple.finder""#)
+    #expect(formatter.expr(everyText(Application(name: "Finder"))) == #"every text of application "Finder""#)
+}

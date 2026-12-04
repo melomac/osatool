@@ -306,6 +306,52 @@ import Testing
 }
 
 /**
+ Before a constant, the compiler reads `text` as the class: it makes no
+ code for `text of "abc"`, and it stores a reference. So `every` stays
+ there, and the stored reference is printed with the word.
+
+ ```
+ every text of "abc"      code: every text of the constant
+ text of "abc"            a stored reference
+ ```
+ */
+@Test func `text before a constant keeps every`() throws {
+    let formatter = try contractFormatter()
+    func every(_ code: Code4, _ container: any Expr?) -> Specifier {
+        Specifier(kind: .every, object: Keyword(code: .four(code)), container: container)
+    }
+    func stored(_ code: Code4, _ container: any Expr?) -> Specifier {
+        let node = Specifier(kind: .property, object: Keyword(code: .four(code)), container: container)
+        node.isStored = true
+        return node
+    }
+    let abc = StringLiteral(value: "abc")
+    // Code that asks for every text of a constant.
+    #expect(formatter.expr(every("ctxt", abc)) == "every text of \"abc\"")
+    #expect(formatter.expr(every("ctxt", CurrentApplication())) == "every text of current application")
+    #expect(formatter.expr(every("ctxt", MissingLiteral())) == "every text of missing value")
+    #expect(formatter.expr(every("ctxt", Keyword(code: .four("TEXT")))) == "every text of string")
+    // A value that code works out is not a constant.
+    #expect(formatter.expr(every("ctxt", Variable(name: "x"))) == "text of x")
+    #expect(formatter.expr(every("ctxt", Me())) == "text of me")
+    #expect(formatter.expr(every("ctxt", List(elements: [abc]))) == "text of {\"abc\"}")
+    // Only `text`: the compiler reads `styled text` as every one of them there too.
+    #expect(formatter.expr(every("STXT", abc)) == "styled text of \"abc\"")
+    // The reference that the file stores is written with the word.
+    #expect(formatter.expr(stored("ctxt", abc)) == "text of \"abc\"")
+    #expect(formatter.expr(stored("ctxt", stored("pcls", abc))) == "text of class of \"abc\"")
+    #expect(formatter.expr(every("ctxt", stored("ctxt", abc))) == "every text of text of \"abc\"")
+    // `character id 65` is code with `me`, but the compiler knows its value there.
+    let letter = Specifier(kind: .key, object: Keyword(code: .four("cha ")), container: Me(), from: NumberLiteral(integer: 65), keyName: "id")
+    #expect(formatter.expr(every("ctxt", letter)) == "every text of character id 65")
+    letter.container = It()
+    #expect(formatter.expr(every("ctxt", letter)) == "text of character id 65 of it")
+    // The property in code keeps its raw form, and a stored reference to anything else too.
+    #expect(formatter.expr(Specifier(kind: .property, object: Keyword(code: .four("ctxt")), container: abc)) == "«property ctxt» of \"abc\"")
+    #expect(formatter.expr(stored("ctxt", Variable(name: "x"))) == "«property ctxt» of x")
+}
+
+/**
  What selects one object is one term. A reference there has
  parentheses: `of` would take it apart. `osacompile` makes another
  script from `item item i of order of names`.

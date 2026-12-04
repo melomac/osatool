@@ -100,7 +100,7 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
             }
         }
     }
-    if let line = decompiler.globalsLine(for: output.members, of: table, names: rootScope.names) {
+    if let line = decompiler.globalsLine(for: output.members, of: table, names: rootScope.names, reaching: []) {
         output.members.insert(line, at: output.members.firstIndex { $0.use == nil } ?? output.members.count)
     }
     decompiler.giveUseComments(comments, to: &output.members)
@@ -244,6 +244,28 @@ final class Decompiler {
      */
     var handlerUse: [ObjectIdentifier: (globals: [String], locals: [String], parentDepth: Int)] = [:]
     /**
+     The table around each script object that an entry of a table
+     defines, by script object: see `propertiesUse`. A table is entered
+     once, so a file whose tables hold each other ends the search.
+     */
+    lazy var tableAround: [ObjectIdentifier: ScriptTable] = {
+        var around: [ObjectIdentifier: ScriptTable] = [:]
+        var pending = [self.script.table]
+        while let table = pending.popLast() {
+            for object in table.scriptObjects where object !== self.script.table && around[ObjectIdentifier(object)] == nil {
+                around[ObjectIdentifier(object)] = table
+                pending.append(object)
+            }
+        }
+        return around
+    }()
+
+    /**
+     The stored table of each script object that was rebuilt from one,
+     and the names of that table: see `globalsLine`.
+     */
+    var tableOfObject: [ObjectIdentifier: (table: ScriptTable, names: [String])] = [:]
+    /**
      The initializers of the script objects being rebuilt, one inside
      the other, and how many more can be rebuilt: see `actor`.
      */
@@ -285,10 +307,14 @@ final class Decompiler {
         self.script = script
         self.options = options
         // The handlers of every table of the script: see `printHeldHandlers`.
-        var tables = [script.table]
-        while let table = tables.popLast() {
+        var tables = [(table: script.table, depth: 0)]
+        while let (table, depth) = tables.popLast() {
             self.literalPath.handlers.formUnion(table.functions.map { ObjectIdentifier($0.raw) })
-            tables.append(contentsOf: table.scriptObjects)
+            // Where each handler and each script object is defined: see `LiteralPath.name`.
+            for defined in table.functions.map(\.raw) + table.scriptObjects.map(\.raw) where self.literalPath.definedIn[ObjectIdentifier(defined)] == nil {
+                self.literalPath.definedIn[ObjectIdentifier(defined)] = (table, depth)
+            }
+            tables.append(contentsOf: table.scriptObjects.map { ($0, depth + 1) })
         }
         let terms = options.terms
         self.literalPath.functionName = { vector in
@@ -353,14 +379,37 @@ final class Decompiler {
     func literal(_ value: Value?, in slot: Int) -> any Expr {
         let wasWhole = self.literalPath.cut == 0
         let result = self.literalPath.literal(value)
-        if wasWhole, self.literalPath.cut > 0 {
-            self.report(slot, "the script writes the same large values again and again: some are not printed in full")
-        }
+        self.reportCut(after: wasWhole, in: slot)
         self.printHeldHandlers(in: slot)
         for note in self.literalPath.notes {
             self.report(slot, note)
         }
         self.literalPath.notes = []
+        return result
+    }
+
+    /**
+     Reports, the first time, that a value is not written in full.
+
+     - `wasWhole`: true when every value was written in full before.
+     */
+    func reportCut(after wasWhole: Bool, in slot: Int) {
+        if wasWhole, self.literalPath.cut > 0 {
+            self.report(slot, "the script writes the same large values again and again: some are not printed in full")
+        }
+    }
+
+    /**
+     The name of a handler, or of a script object, that the value of a
+     property of `table` holds: see `LiteralPath.name`. Like a value,
+     a name can be too long to be written again: see `literal(_:in:)`.
+
+     - `slot`: the entry of the property.
+     */
+    func name(_ name: String, of object: Vector?, from table: ScriptTable?, in slot: Int) -> any Expr {
+        let wasWhole = self.literalPath.cut == 0
+        let result = self.literalPath.name(name, of: object, from: table)
+        self.reportCut(after: wasWhole, in: slot)
         return result
     }
 
@@ -664,10 +713,8 @@ final class Decompiler {
         let scopes = [scope] + parentScopes
         let comments = self.declarationComments(of: table)
         object.comments.opening = comments.opening
+        self.tableOfObject[ObjectIdentifier(object)] = (table, scope.names)
         defer {
-            if let line = self.globalsLine(for: object.members, of: table, names: scope.names) {
-                object.members.insert(line, at: 0)
-            }
             object.comments.inside = self.rest(of: comments)
             self.keep(object.comments, in: table.entryOffset)
             object.keepsLayout = self.keepsLayout(object.members)
@@ -737,7 +784,9 @@ final class Decompiler {
 
     /**
      Returns the `global` line that a script, or a script object, has
-     outside its handlers, or `nil` when it needs none.
+     outside its handlers, or `nil` when it needs none. The script
+     objects inside get their own line here too, and the handlers lose
+     the names that such a line gives them.
 
      ```
      global g                      script s
@@ -753,53 +802,232 @@ final class Decompiler {
 
      `helper` reads `g` with the same instruction in both scripts. What
      differs is the table of `s`: on the left it keeps a link to the
-     table around it. The compiler makes that link when a name of the
-     script around is used somewhere: a property, a script object, or a
-     name declared `global` there. The compiler was asked with some
-     twenty small scripts.
+     table around it. The compiler makes that link when something
+     inside the script around finds a name there, or further out: a
+     property, a script object, or a name declared `global` there. The
+     compiler was asked with some fifty small scripts.
 
      A property or a script object is read with its own instruction
-     (`PushParentVariable`), so that use is seen. When a script object
-     has the link and no such use explains it, a `global` line does.
+     (`PushParentVariable`), so that use is seen. The value of a
+     property of a script object is made when the source is compiled:
+     a name in it leaves no instruction, but it can leave what it
+     names, and that use is seen too (`propertiesUse`). When a script
+     object has the link and no such use explains it, a `global` line
+     does.
 
-     The names of the line are globals used inside the script objects,
-     or else at this level. A name that a handler of a script object
+     The line makes the link only when a handler finds the name
+     through it. A handler with its own `global` line does not: on the
+     left, `helper` with a line `global g` gives the file of the right.
+     So a handler under the line does not get the name again.
+
+     The search of a name goes from the handler to the line, one table
+     after the other, and the script objects of each table on that way
+     get the link:
+
+     ```
+     global g              -- the link of `s` says: here, or further out
+     script s
+         script u          -- the link of `u` says: in `s`, or further out
+             on f()
+                 return g
+     ```
+
+     So the line is as far out as the links go. `reaching` has the
+     names of the lines further out that a handler of this level can
+     find: every table between has the link in its script objects, and
+     no name of its own for that word. A table whose script objects
+     have no link stops them all: under it, a handler keeps its line.
+
+     The names of a new line are globals used inside the script
+     objects, or else at this level. A name that some handler inside
      uses as its own variable is left out: the line would turn it into
-     the global.
+     the global. A parameter is not such a variable: it stays a
+     parameter under the line.
 
      - `members`: what was read at this level.
      - `table`: the stored table of this level.
      - `names`: the names of the table: properties, handlers and script
        objects, which are never globals.
+     - `reaching`: the names of the `global` lines around, in lowercase.
      */
-    func globalsLine(for members: [Member], of table: ScriptTable, names: [String]) -> Member? {
-        guard
-            table.scriptObjects.contains(where: { $0.raw.children.first?.vector != nil }),
-            !self.usesTable(members, distance: 1)
-        else {
+    func globalsLine(for members: [Member], of table: ScriptTable, names: [String], reaching: Set<String>) -> Member? {
+        let objects = members.compactMap(\.object)
+        guard table.scriptObjects.isEmpty || self.linksScriptObjects(table) else {
+            // Nothing inside finds a name through this table.
+            objects.forEach { self.putGlobalsLine(in: $0, reaching: []) }
             return nil
         }
-        let inside = members.compactMap(\.object).flatMap(\.members)
-        var excluded = Set(names).union(self.handlers(in: inside).flatMap { self.handlerUse[ObjectIdentifier($0)]?.locals ?? [] })
-        func globals(_ members: [Member]) -> [String] {
-            self.handlers(in: members).flatMap { self.handlerUse[ObjectIdentifier($0)]?.globals ?? [] }.filter { excluded.insert($0).inserted }
-        }
-        var found = globals(inside)
-        if found.isEmpty {
-            found = globals(members)
-        }
-        return found.isEmpty ? nil : .globals(Declaration(names: found, global: true))
-    }
-
-    /** The handlers of some members, and of the script objects in them, at any depth. */
-    func handlers(in members: [Member]) -> [Handler] {
-        members.flatMap { member -> [Handler] in
-            switch member {
-            case let .handler(handler): [handler]
-            case let .object(object): self.handlers(in: object.members)
-            default: []
+        let own = Set(names.map { $0.lowercased() })
+        var here = reaching.subtracting(own)
+        var line: Member?
+        let level = members.compactMap(\.handler).flatMap { self.globals(of: $0) }
+        let inside = objects.flatMap { self.globalsThatReach($0) }
+        if
+            self.linksScriptObjects(table),
+            !self.usesTable(members, distance: 1),
+            !self.propertiesUse(table),
+            !(level + inside).contains(where: { here.contains($0.lowercased()) })
+        {
+            // Under the line, a variable of a handler with a name of the line would become the global. A
+            // handler keeps such a variable with a `local` line. The statements of a script have no line
+            // that was measured, and the name of a script object made by a statement accepts none: these
+            // names stay out of the line.
+            let users = self.functions(in: members)
+            let kept = users.flatMap { $0.isRunHandler ? self.variables(of: $0) : self.scriptStatementNames(in: $0.body) }
+            var excluded = own.union(kept.map { $0.lowercased() })
+            func free(_ names: [String]) -> [String] {
+                names.filter { excluded.insert($0.lowercased()).inserted }
+            }
+            var found = free(inside)
+            if found.isEmpty {
+                found = free(level)
+            }
+            if !found.isEmpty {
+                line = .globals(Declaration(names: found, global: true))
+                let declared = Set(found.map { $0.lowercased() })
+                here.formUnion(declared)
+                for handler in users where !handler.isRunHandler {
+                    self.declareLocal(self.variables(of: handler).filter { declared.contains($0.lowercased()) }, in: handler)
+                }
             }
         }
+        if !here.isEmpty {
+            for handler in members.compactMap(\.handler) {
+                for case let declared as Declaration in handler.body where declared.global {
+                    declared.names.removeAll { here.contains($0.lowercased()) }
+                }
+                handler.body.removeAll { ($0 as? Declaration)?.global == true && ($0 as? Declaration)?.names.isEmpty == true }
+            }
+        }
+        objects.forEach { self.putGlobalsLine(in: $0, reaching: here) }
+        return line
+    }
+
+    /** The variables of a handler, without its parameters: a parameter stays a parameter under a `global` line. */
+    func variables(of handler: Handler) -> [String] {
+        let parameters = Set(handler.parameters.flatMap(\.names))
+        return (self.handlerUse[ObjectIdentifier(handler)]?.locals ?? []).filter { !parameters.contains($0) }
+    }
+
+    /** The names of the script objects that the statements define: `script s` … `end script`. The compiler refuses `local s` for one. */
+    func scriptStatementNames(in statements: [any Stmt]) -> [String] {
+        statements.flatMap { statement -> [String] in
+            let name = ((statement as? Expression)?.value as? ScriptObject).map { [$0.name] } ?? []
+            return name + statement.bodies.flatMap { self.scriptStatementNames(in: $0) }
+        }
+    }
+
+    /**
+     Gives a handler a `local` line for `names`, or adds them to the
+     one it has. Under a `global` line outside the handlers, this keeps
+     a variable of the handler that has a name of that line:
+
+     ```
+     global g
+
+     on helper()
+         local g
+         set g to 1
+     end helper
+     ```
+
+     A handler that is written before the `global` line needs no
+     `local` line, and it compiles to the same code. The file does not
+     tell the two sources apart.
+     */
+    func declareLocal(_ names: [String], in handler: Handler) {
+        guard !names.isEmpty else {
+            return
+        }
+        if let line = handler.body.first as? Declaration, !line.global {
+            line.names += names.filter { name in !line.names.contains { $0.lowercased() == name.lowercased() } }
+        } else {
+            handler.body.insert(Declaration(names: names, global: false), at: 0)
+        }
+    }
+
+    /** Puts the `global` line of a script object before its members, when it needs one: see `globalsLine`. */
+    func putGlobalsLine(in object: ScriptObject, reaching: Set<String>) {
+        guard let (table, names) = self.tableOfObject[ObjectIdentifier(object)] else {
+            return
+        }
+        if let line = self.globalsLine(for: object.members, of: table, names: names, reaching: reaching) {
+            object.members.insert(line, at: 0)
+            object.keepsLayout = self.keepsLayout(object.members)
+        }
+    }
+
+    /** True when the script objects of a table have the link to that table. They all have it, or none has. */
+    func linksScriptObjects(_ table: ScriptTable) -> Bool {
+        table.scriptObjects.contains { $0.raw.children.first?.vector != nil }
+    }
+
+    /**
+     The names that a handler reads or sets as globals: those of its
+     code, and those of its `global` line, which also has the names of
+     the script objects that its code defines.
+     */
+    func globals(of handler: Handler) -> [String] {
+        var found = self.handlerUse[ObjectIdentifier(handler)]?.globals ?? []
+        for case let line as Declaration in handler.body where line.global {
+            found += line.names.filter { !found.contains($0) }
+        }
+        return found
+    }
+
+    /**
+     The globals that the handlers of a script object use, and those of
+     the script objects inside it, when a line around the object can
+     give them the name: see `globalsLine`. A name of a table on the
+     way is not one of them: there, the word is that name.
+     */
+    func globalsThatReach(_ object: ScriptObject) -> [String] {
+        guard
+            let (table, names) = self.tableOfObject[ObjectIdentifier(object)],
+            table.scriptObjects.isEmpty || self.linksScriptObjects(table)
+        else {
+            return []
+        }
+        let own = Set(names.map { $0.lowercased() })
+        return object.members.flatMap { member -> [String] in
+            switch member {
+            case let .handler(handler): self.globals(of: handler)
+            case let .object(inner): self.globalsThatReach(inner)
+            default: []
+            }
+        }.filter { !own.contains($0.lowercased()) }
+    }
+
+    /**
+     The handlers of some members and of the script objects in them, at
+     any depth, with the handlers of the script objects that their code
+     defines.
+     */
+    func functions(in members: [Member]) -> [Handler] {
+        var found: [Handler] = []
+        func read(_ members: [Member]) {
+            for member in members {
+                switch member {
+                case let .handler(handler):
+                    found.append(handler)
+                    search(handler.body)
+                case let .object(object):
+                    read(object.members)
+                default:
+                    break
+                }
+            }
+        }
+        func search(_ statements: [any Stmt]) {
+            for statement in statements {
+                if let object = (statement as? Expression)?.value as? ScriptObject {
+                    read(object.members)
+                }
+                statement.bodies.forEach(search)
+            }
+        }
+        read(members)
+        return found
     }
 
     /**
@@ -818,6 +1046,124 @@ final class Decompiler {
     }
 
     /**
+     True when a property of a script object inside `table`, at any
+     depth, holds a script object, a handler, a list, a record or a
+     text that `table`, or a table around it, has under a name.
+
+     ```
+     script Shape … end script          on helper() … end helper
+
+     script Square                      script Holder
+         property parent : Shape            property action : helper
+     end script                         end script
+     ```
+
+     The compiler makes the value of such a property when it compiles
+     the source. No instruction reads the name. But the file stores
+     what the name gave once, and both places hold that one stored
+     object. So the same object in the two places says that one was
+     written with the name of the other.
+
+     The order tells which one. A value can only name what is declared
+     before it, so the property of the script object used the name
+     when the other place comes first: before the script object in
+     `table`, or before the entry that leads to `table` in a table
+     around it. In the other order, the script around named something
+     of the script object, and that makes no link.
+
+     A list, a record or a text of a property is counted in the same
+     way: `property sides : base`, where `base` is `{3, 4}`, holds the
+     stored list of `base`, and the tool prints the name there (see
+     `LiteralPath.heldName`). So is what a list or a record holds, on
+     both sides: `property sides : {base, 1}` uses the name `base`, and
+     `property side : item 1 of base` uses it too. A number leaves
+     nothing at all: the tool prints the value, and only the `global`
+     line then makes the link again.
+     */
+    func propertiesUse(_ table: ScriptTable) -> Bool {
+        // A script object, a handler, a list, a record or a text: what the tool prints by a name as the value of a property.
+        func named(_ value: Value) -> ObjectIdentifier? {
+            guard let vector = value.vector, value.isTypedFunctionVector || (vector.hasType && vector.type == 15) else {
+                return LiteralPath.sharedObject(value)
+            }
+            return ObjectIdentifier(vector)
+        }
+        // The value, and what is inside a list or a record, at any depth: `{base, 1}` holds `base`.
+        func inside(_ value: Value) -> [ObjectIdentifier] {
+            var found: [ObjectIdentifier] = []
+            var seen: Set<ObjectIdentifier> = []
+            var pending = [value]
+            while let next = pending.popLast() {
+                guard let object = named(next), seen.insert(object).inserted else {
+                    continue
+                }
+                found.append(object)
+                pending.append(contentsOf: LiteralPath.parts(of: next).map(\.part))
+            }
+            return found
+        }
+        // What an entry gives under its name. For a list, a record or a text, the tool writes the name
+        // alone only when it is a word of the author, and the parts are named from it: see
+        // `LiteralPath.heldName`.
+        func given(_ entry: Entry) -> [ObjectIdentifier] {
+            if LiteralPath.sharedObject(entry.value) == nil {
+                return named(entry.value).map { [$0] } ?? []
+            }
+            return entry.name?.propertyKeyword == nil && self.holdable(entry) != nil ? inside(entry.value) : []
+        }
+        // What the tables around this one have under a name, before the entry that leads to this table.
+        var around: Set<ObjectIdentifier> = []
+        var entered: Set<ObjectIdentifier> = [ObjectIdentifier(table)]
+        var inner = table
+        while let outer = self.tableAround[ObjectIdentifier(inner)], entered.insert(ObjectIdentifier(outer)).inserted {
+            around.formUnion(outer.entries.filter { $0.offset < inner.entryOffset }.flatMap(given))
+            inner = outer
+        }
+        // What this table has under a name, and the first entry that holds it.
+        var first: [ObjectIdentifier: Int] = [:]
+        for entry in table.entries {
+            for value in given(entry) where first[value] == nil {
+                first[value] = entry.offset
+            }
+        }
+        for child in table.scriptObjects {
+            // The script object, and the script objects inside it at any depth.
+            var pending = [child]
+            while let object = pending.popLast() {
+                guard entered.insert(ObjectIdentifier(object)).inserted else {
+                    continue
+                }
+                let hasParent = object.names.contains { $0.isConstant("pare") }
+                let held = object.entries.filter(\.kind.isValue).map(\.value) + (hasParent ? [object.parent ?? .null] : [])
+                for value in held.flatMap(inside) where around.contains(value) || first[value].map({ $0 < child.entryOffset }) == true {
+                    return true
+                }
+                pending.append(contentsOf: object.scriptObjects)
+            }
+        }
+        return false
+    }
+
+    /**
+     The list, the record or the text of a property that another
+     property can take by the name of this one, or `nil`: see
+     `LiteralPath.sharedObject`. An entry that the tool does not print
+     as a property gives none.
+     */
+    func holdable(_ entry: Entry) -> ObjectIdentifier? {
+        guard
+            entry.kind.isValue,
+            let name = entry.name,
+            !name.isConstant("pare"),
+            !name.isConstant("pimr"),
+            name.propertyKeyword != nil || !name.identifier(or: "").isEmpty
+        else {
+            return nil
+        }
+        return LiteralPath.sharedObject(entry.value)
+    }
+
+    /**
      Returns the property that an entry of a table is, or `nil` when it
      is none. The name of the entry tells what it is:
 
@@ -832,11 +1178,16 @@ final class Decompiler {
         }
         if nameValue.isConstant("pare") {
             let parent = Keyword(code: .four("pare"), fallback: "parent")
-            return self.parentInitializer(table.parent, in: entry.offset).map { Property(keyword: parent, value: $0) }
+            return self.parentInitializer(table.parent, of: table, in: entry.offset).map { Property(keyword: parent, value: $0) }
         }
         self.literalPath.owner = table
         defer { self.literalPath.owner = nil }
         let value = self.rootInitializer(entry.value, in: entry.offset)
+        // A property after this one can take its list, its record or its text by this name, and what
+        // is inside: see `LiteralPath.heldName`.
+        if self.holdable(entry) != nil {
+            self.literalPath.hold(entry.value, of: nameValue, in: table)
+        }
         if let keyword = nameValue.propertyKeyword {
             return Property(keyword: keyword, value: value)
         }
@@ -855,13 +1206,18 @@ final class Decompiler {
      wrapper of that object, and its name is printed:
      `property parent : base`. Any other value is printed like the
      initial value of a property, for example `application "Finder"`.
+
+     - `table`: the table that has the property. A parent that another
+       script object defines is named from there: `base of library`
+       (see `LiteralPath.name`).
      */
-    func parentInitializer(_ parent: Value?, in slot: Int) -> (any Expr)? {
+    func parentInitializer(_ parent: Value?, of table: ScriptTable, in slot: Int) -> (any Expr)? {
         guard let parent else {
             return nil
         }
         if let wrapper = parent.vector, wrapper.hasType, wrapper.type == 15, wrapper.children.count > 1 {
-            return Variable(name: wrapper.children[1].identifier(or: unnamedScriptObject))
+            let stored = wrapper.children.count == 5 ? wrapper.children[4].vector : nil
+            return self.name(wrapper.children[1].identifier(or: unnamedScriptObject), of: stored, from: table, in: slot)
         }
         return self.rootInitializer(parent, in: slot)
     }
@@ -884,14 +1240,16 @@ final class Decompiler {
     func rootInitializer(_ entry: Value, in slot: Int) -> any Expr {
         // `property h : helper`, `property s : inner`: the value is a
         // handler or a script object, which has a name of its own.
+        // `property h : helper of inner`: another script object defines it.
+        let owner = self.literalPath.owner
         if entry.isTypedFunctionVector, let function = entry.vector.flatMap({ Function(offset: slot, vector: $0) }) {
             let name = function.name.identifier(or: "")
             if !name.isEmpty {
-                return Variable(name: name)
+                return self.name(name, of: function.raw, from: owner, in: slot)
             }
         }
-        if let wrapper = entry.vector, wrapper.hasType, wrapper.type == 15, wrapper.children.count == 5, wrapper.children[4].vector != nil {
-            return Variable(name: wrapper.children[1].identifier(or: unnamedScriptObject))
+        if let wrapper = entry.vector, wrapper.hasType, wrapper.type == 15, wrapper.children.count == 5, let stored = wrapper.children[4].vector {
+            return self.name(wrapper.children[1].identifier(or: unnamedScriptObject), of: stored, from: owner, in: slot)
         }
         guard
             let outer = entry.vector,

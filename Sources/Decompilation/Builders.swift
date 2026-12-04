@@ -180,17 +180,22 @@ extension State {
         let key = self.pop()
         let object = self.pop()
         let container = self.pop()
-        let form: Code4? = switch (keyForm as? Keyword)?.code {
+        return Specifier(kind: .key, object: object, container: container, from: key, keyName: Self.keyName(of: keyForm))
+    }
+
+    /** The word of a key form: `id`, `named` or `index`. */
+    static func keyName(of keyForm: any Expr?) -> String {
+        let keyword = keyForm as? Keyword
+        let form: Code4? = switch keyword?.code {
         case let .four(code)?: code
         case let .eight(code)? where code.first == "kfrm": code.second
         default: nil
         }
-        let keyName = switch form {
+        return switch form {
         case "indx": "index"
         case "name": "named"
         default: "id"
         }
-        return Specifier(kind: .key, object: object, container: container, from: key, keyName: keyName)
     }
 
     /**

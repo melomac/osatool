@@ -19,6 +19,12 @@ import Testing
     #expect(Value.vector(vector) != .vector(twin))
     #expect(Value.object(.vector(vector)) == .object(.vector(vector)))
     #expect(Value.pair(Pair(empty: true)) != .pair(Pair(empty: true)))
+
+    // A block of raw data is equal to a block with the same bytes, and it is still another object.
+    let block = RawData([1, 2])
+    #expect(Value.rawData(block) == .rawData(RawData([1, 2])))
+    #expect(Value.rawData(block) != .rawData(RawData([1, 3])))
+    #expect(block !== RawData([1, 2]))
 }
 
 @Test func `reading one case`() {

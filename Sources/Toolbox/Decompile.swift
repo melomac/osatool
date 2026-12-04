@@ -306,7 +306,7 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         return nested
     }
     // A file that is the data alone has no code of its own.
-    if !options.disableEmbeddedUnwrap, case let .rawData(data) = document.root, let payload = data.compiledScript {
+    if !options.disableEmbeddedUnwrap, case let .rawData(data) = document.root, let payload = data.bytes.compiledScript {
         return try open(payload, options, isAlone: true)
     }
     let script = try normalize(document)
@@ -370,7 +370,7 @@ extension Value {
         var waiting = [self]
         var scripts: [[UInt8]] = []
         while let value = waiting.popLast() {
-            if case let .rawData(data) = value, let script = data.compiledScript, !scripts.contains(script) {
+            if case let .rawData(data) = value, let script = data.bytes.compiledScript, !scripts.contains(script) {
                 scripts.append(script)
             }
             if seen.enter(value) {

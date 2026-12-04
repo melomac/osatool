@@ -16,8 +16,12 @@ extension SourceFormatter {
      */
     func specifier(_ node: Specifier) -> SourceText {
         // `application id "x"` is stored with `of me`, which the source does not have.
-        if node.applicationName != nil {
+        if node.applicationName != nil, !self.isNamedApplicationInContainer(node) {
             return self.specifier(node.withoutContainer)
+        }
+        // `application "Finder" of it`: without the container, the compiler stores one value.
+        if let container = node.container, container is It, self.isNamedApplicationInContainer(node) {
+            return self.specifier(node.withoutContainer) + " of " + self.expr(container, .reference)
         }
         return switch node.kind {
         case .range:
@@ -51,6 +55,33 @@ extension SourceFormatter {
         case .some:
             self.inContainer("some " + self.classTerm(node.object), node)
         }
+    }
+
+    /**
+     True for an application that is given by a plain name and that
+     has `me` or `it` as its container in the code. The source had
+     this container: for a plain name alone, the compiler stores one
+     value and makes no code.
+
+     ```
+     application "Finder"                  one value, no code
+     application "Finder" of me            code, written so in the source
+     application "/path/Finder.app"        code with `me`, which the source does not have
+     application id "com.apple.finder"     code with `me`, which the source does not have
+     ```
+
+     A name with `/` or `:` is a path.
+     */
+    func isNamedApplicationInContainer(_ node: Specifier) -> Bool {
+        guard
+            node.container is Me || node.container is It,
+            node.kind == .index || (node.kind == .key && node.keyName == "named"),
+            (node.object as? Keyword)?.code == .four("capp"),
+            let name = (node.from as? StringLiteral)?.value
+        else {
+            return false
+        }
+        return !name.contains("/") && !name.contains(":")
     }
 
     /**
@@ -104,11 +135,14 @@ extension SourceFormatter {
      ```
      n            a variable of the script      its n            a property of the target
      container    the class named `container`   its container    a property of the target
+     pi           a global of AppleScript       its pi           a property of the target
      name         the property, both ways
      ```
 
-     So `its` is kept for a word of the user, and for a word that is
-     also the name of a class.
+     So `its` is kept for a word of the user, and for a word that the
+     compiler reads as something else when it is alone: the name of a
+     class, or a global of AppleScript (see
+     `Registry.isNotPropertyAlone`).
      */
     func needsIts(_ node: Specifier) -> Bool {
         guard
@@ -120,8 +154,8 @@ extension SourceFormatter {
         if node.object is Variable {
             return true
         }
-        if let keyword = node.object as? Keyword, keyword.fallback.isEmpty, case let .four(code)? = keyword.code {
-            return self.terms?.plural(code) != nil
+        if let keyword = node.object as? Keyword, case let .four(code)? = keyword.code {
+            return self.terms?.isNotPropertyAlone(code, printedAs: keyword.fallback.isEmpty ? nil : keyword.fallback) == true
         }
         return false
     }
@@ -132,6 +166,15 @@ extension SourceFormatter {
      the compiler reads the short form the same way, and it is the form
      people write. Without a container the word alone is the class, and
      `every` stays.
+
+     `every` also stays for `text` before a constant. There the
+     compiler reads the word as the class, and it stores a reference
+     with no code (see `Registry.isClassOfConstant`):
+
+     ```
+     every text of "abc"      MakeObjectAlias every
+     text of "abc"            a stored reference: the class `text` of "abc"
+     ```
      */
     func isBarePlural(_ node: Specifier) -> Bool {
         guard
@@ -143,7 +186,43 @@ extension SourceFormatter {
         else {
             return false
         }
+        if self.terms?.isClassOfConstant(code) == true, self.isConstant(container) {
+            return false
+        }
         return self.terms?.isOwnPlural(code) == true
+    }
+
+    /**
+     True for a value that the compiler knows when it reads the source:
+     a text, a number, a date, a constant, `current application`, an
+     application, a reference that the file stores. Any expression
+     that code works out is not one: a variable, `me`, a list, a call.
+
+     Two forms are code, but the compiler knows their value where it
+     looks for a constant. They are the forms that the source writes
+     with no `of me` (see `specifier` and `keySpecifier`):
+
+     ```
+     application id "com.apple.finder"
+     character id 65
+     ```
+     */
+    func isConstant(_ expression: any Expr) -> Bool {
+        switch expression {
+        case is StringLiteral, is NumberLiteral, is BooleanLiteral, is MissingLiteral, is DateLiteral, is RawDataLiteral, is OpaqueLiteral,
+             is CurrentApplication, is Application:
+            true
+        case let node as Keyword:
+            !node.isGlobal
+        case let node as Specifier where node.isStored:
+            true
+        case let node as Specifier where node.applicationName != nil:
+            !self.isNamedApplicationInContainer(node)
+        case let node as Specifier:
+            node.kind == .key && node.container is Me && (node.object as? Keyword)?.code.map(textClasses.contains) == true
+        default:
+            false
+        }
     }
 
     /**
@@ -155,6 +234,15 @@ extension SourceFormatter {
      «property ctxt» of x     the property
      text of x                every text of x
      ```
+
+     A reference that the file stores is the exception. The compiler
+     made it from the word before a constant, and the raw form before
+     a constant is code (see `isBarePlural`):
+
+     ```
+     text of "abc"                a stored reference
+     «property ctxt» of "abc"     MakeObjectAlias property
+     ```
      */
     func rawPluralProperty(_ node: Specifier) -> SourceText? {
         guard
@@ -163,6 +251,9 @@ extension SourceFormatter {
             case let .four(code)? = keyword.code,
             self.terms?.isOwnPlural(code) == true
         else {
+            return nil
+        }
+        if node.isStored, self.terms?.isClassOfConstant(code) == true, let container = node.container, self.isConstant(container) {
             return nil
         }
         return code.rawProperty

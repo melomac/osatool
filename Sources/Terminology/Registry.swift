@@ -332,6 +332,39 @@ package struct Registry: Sendable {
     }
 
     /**
+     True when the word of `code`, alone, is not read as the property
+     of `it` with that code. The property is then written with `its`:
+
+     ```
+     its window, its month     the word alone is the class
+     its pi, its minutes       the word alone is a global of AppleScript
+     name, length, version     the word alone is the property
+     ```
+
+     A word that names a class is read as the class: a class that has
+     a plural name here, and every word of the language that is no
+     property. `version` is the exception: it names a variable, so it
+     is the property in every place (see `variableWord`). A word of an
+     application that has no plural name is not known as a class, and
+     it stays alone.
+
+     - `fixed`: the word that is printed for the code, when it does not
+       come from the dictionaries here: `linefeed`, `result`.
+     */
+    package func isNotPropertyAlone(_ code: Code4, printedAs fixed: String? = nil) -> Bool {
+        if fixed == nil, self.plurals[code] != nil {
+            return true
+        }
+        guard let word = self.language?.terms[code], (fixed ?? self.terms[code]) == word else {
+            return false
+        }
+        if languageProperties.contains(code) {
+            return languageWordsNotAlone.contains(code)
+        }
+        return self.variableWords[code] == nil
+    }
+
+    /**
      True for a class whose name is also its plural: `text` in the
      language, `rich text` in Mail. The compiler reads `text of x` as
      `every text of x`, so the printer can leave `every` out.
@@ -344,6 +377,29 @@ package struct Registry: Sendable {
             return languageOwnPlurals.contains(code)
         }
         return self.plurals[code] == name
+    }
+
+    /**
+     True for a class that is its own plural and that the compiler
+     still reads as the class before `of` and a constant: `text`.
+
+     ```
+     text of x                every text of x
+     text of "abc"            the class `text` of a constant
+     styled text of "abc"     every styled text of "abc"
+     ```
+
+     The compiler makes no code for `text of "abc"`: it stores a
+     reference, as it does for `class of "abc"`. The words that are
+     read as every object when they are alone are not such classes
+     (see `languageBarePlurals`). A word of an application was not
+     measured, and it is not one.
+     */
+    package func isClassOfConstant(_ code: Code4) -> Bool {
+        guard let word = self.language?.terms[code], self.terms[code] == word else {
+            return false
+        }
+        return languageOwnPlurals.contains(code) && !languageBarePlurals.contains(code)
     }
 
     /** Finds a term in the AppleScript language only, not in applications. */

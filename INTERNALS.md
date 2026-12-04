@@ -504,13 +504,14 @@ classes matter here:
 | 16, 17 | a function                                               | 0 to 7                      |
 |     19 | `it`                                                     |                             |
 |     20 | `a reference to …`: slot 1 holds a stored reference      |                             |
-|     25 | the line `use application id "…"`, as a stored reference |                             |
+|     25 | a stored reference; also the line `use application id`   |                             |
 |    123 | a parameter with a type or a default value               | 0 to 3                      |
 |    177 | a text: slot 1 holds a byte string, the text in UTF-16   |                             |
 
-Six other classes are **stored references:** a reference that the file
-holds as a value, not as code. Slot 1 holds the container. The next
-slots hold what the reference asks of the container.
+Class 25 and six other classes are **stored references:** a reference
+that the file holds as a value, not as code. Slot 1 holds the
+container. The next slots hold what the reference asks of the
+container.
 
 | Class | Source                | Also stores                                           |
 |------:|-----------------------|-------------------------------------------------------|
@@ -518,6 +519,7 @@ slots hold what the reference asks of the container.
 |    22 | `every item of x`     | the line `use scripting additions`                    |
 |    23 | `some item of x`      |                                                       |
 |    24 | `item 3 of x`         | a script library, a framework, or a class by its name |
+|    25 | `window id 7 of x`    | the line `use application id "…"`                     |
 |    27 | `items 1 thru 2 of x` |                                                       |
 |    32 | `middle item of x`    |                                                       |
 
@@ -532,12 +534,14 @@ The reference has one slot for each value that the instruction takes
 | 22    | every    | 1: the container, 2: the class                           |
 | 23    | some     | 1: the container, 2: the class                           |
 | 24    | index    | 1: the container, 2: the class, 3: the index or the name |
-| 25    | key      | 2: the class, 3: the text, 4: the key form               |
+| 25    | key      | 1: the container, 2: the class, 3: the key, 4: the form  |
 | 27    | range    | 1: the container, 2: the class, 3 and 4: the two ends    |
 | 32    | middle   | 1: the container, 2: the class                           |
 
-Class 25 is the stored reference of the key form. It stores the line
-`use application id "…"` ([2.1](#21-tables)).
+Class 25 is the stored reference of the key form: `window id 7 of x`,
+`window named "a" of x`. Slot 4 holds the constant of the form, as the
+instruction takes it: `'kfrm' 'ID  '` or `'kfrm' 'name'`. It also
+stores the line `use application id "…"` ([2.1](#21-tables)).
 
 The compiler writes a stored reference, in place of code, in these
 cases:
@@ -556,16 +560,54 @@ Slot 1 holds the container. It is not always a plain value:
 | `a reference to p`           | the wrapper of the script that has the property `p`         |
 | `a reference to p of inner`  | the wrapper of the script object `inner`                    |
 | `a reference to item 1 of p` | the value of the property `p`: the same object, not a copy  |
+| `a reference to window id 3` | the wrapper of the script that has the reference            |
 | `class of "x"`               | the text `x`                                                |
 | `class "NSObject"`           | `current application`; slot 2 is `pcls`, slot 3 is the name |
 
 In slot 2, a property with a name of the script is a user identifier:
 `alpha of x`.
 
+The case of `class of "x"` is wider than the word `class`. The compiler
+writes this stored reference for a word that names a class, before `of`
+and a constant. It writes code for a word that names a property, and
+when the container is not a constant.
+
+| Source                                         | What the compiler writes              |
+|------------------------------------------------|---------------------------------------|
+| `class of "x"`                                 | class 21, with `pcls` in slot 2       |
+| `text of "x"`                                  | class 21, with `ctxt` in slot 2       |
+| `string of "x"`, `month of "x"`, `item of "x"` | class 21, with the class in slot 2    |
+| `text of text of "x"`                          | class 21, with class 21 in slot 1     |
+| `name of "x"`, `length of "x"`                 | code: `MakeObjectAlias`, a property   |
+| `«property ctxt» of "x"`                       | code: `MakeObjectAlias`, a property   |
+| `every text of "x"`, `styled text of "x"`      | code: `MakeObjectAlias`, every object |
+| `text of x`, `text of {1, 2}`, `text of me`    | code: `MakeObjectAlias`, every object |
+
+A constant is a value that the compiler knows when it reads the source:
+a text, a number, a date, `true`, `missing value`, the name of a class,
+`current application`, `application "Finder"`, and such a stored
+reference itself. These are not constants: a variable, `me`, `it`,
+`AppleScript`, `result`, a list, a call, a reference that code makes.
+[6.2](#62-a-word-that-names-a-property) says what the tool prints for
+`text` there.
+
 The tool prints a wrapper by the name of its script object. For the
 script that holds the reference, it prints no container:
 `a reference to p`. It prints the value of a property by the name of
 that property: `a reference to item 1 of p`.
+
+An application is the exception. With a plain name and nothing after
+it, the compiler stores the application itself, and no reference. So a
+reference to an application with a plain name had `of me` in the
+source, and the tool prints it
+([4.10](#410-values-that-the-compiler-stores-in-another-form)):
+
+| Source                                              | The value of the property           |
+|-----------------------------------------------------|-------------------------------------|
+| `a reference to application "Finder"`               | the application: no reference       |
+| `a reference to application "Finder" of me`         | class 24, with the script in slot 1 |
+| `a reference to application "/path/Finder.app"`     | class 24, with the script in slot 1 |
+| `a reference to application id "com.apple.finder"`  | class 25, with the script in slot 1 |
 
 The first byte of a **data block** is also its class. Bytes follow it,
 not references:
@@ -712,10 +754,12 @@ of a table are the properties, the handlers and the script objects that
 the source has at that level, and a few values of the runtime.
 
 Slot 0 of the table of a script object links it to the table of the
-enclosing script. The compiler writes this link only when a name of the
-enclosing script is used somewhere: a property, a script object, or a
-name that a `global` line declares there. In every other case, and for
-the root, slot 0 holds nothing.
+enclosing script. The compiler writes this link only when a function
+inside the enclosing script finds a name of that script, or of a script
+further out: a property, a script object, or a name that a `global`
+line declares there. Every script object of the enclosing script then
+has the link. In every other case, and for the root, slot 0 holds
+nothing.
 [4.6](#46-function-class-and-the-global-line) says what the link shows
 about the source.
 
@@ -746,6 +790,47 @@ The function keeps its own name in its slot 1, so the entry `h` holds a
 function with another name. The tool prints the handler once, at the
 entry that has its name, and it prints `h` as a property.
 
+The two entries can be in two tables. The value of a property can be a
+handler, or a script object, that another script object defines:
+
+```applescript
+script O
+    script P
+        on f()
+            return 1
+        end f
+    end script
+
+    script Q
+        property a : f of P
+    end script
+end script
+
+property h : f of P of O
+property s : P of O
+```
+
+The entries `a` and `h` hold the function `f`, and the entry `s` holds
+the wrapper of `P`. The file does not keep the words `of P of O`, and
+the name alone is not enough: `property h : f` does not compile,
+because the script has no `f`. So the tool finds the table that defines
+the stored object. Then it names the script objects from that table out
+to the first table that encloses both the object and the property:
+
+| The table of the property | The table that defines the handler | The tool prints |
+|---------------------------|------------------------------------|-----------------|
+| the script                | `P`, in `O`                        | `f of P of O`   |
+| `Q`, in `O`               | `P`, in `O`                        | `f of P`        |
+| `P`                       | `P`                                | `f`             |
+| `Q`, in `O`               | `O`, or the script                 | `f`             |
+
+The last two rows need the name only: the compiler searches a name in
+the script object of the property, then in each enclosing script. The
+tool finds the stored object itself, not its name. So, when two
+handlers have the same name, it knows which one the property holds. The
+same rule gives `property parent : P of O`, and a handler or a script
+object that is an item of a list or of a record: `{f of O, O}`.
+
 The compiler computes the value of a property when it compiles the
 script. The entry holds the result, and the file does not keep the
 expression:
@@ -757,6 +842,85 @@ expression:
 | `property c : {a, b}`  | `property c : {2, 4}`                 |
 | `property d : "x" & a` | `property d : "x2"`                   |
 | `property e : a > 1`   | `property e : true`                   |
+
+A list, a record or a text that a property takes from another property
+is not a copy. With `property m : {1, 2}` and then `property l : m`,
+or `property l : m of O`, the two entries hold one stored list
+([1.4](#14-references)). A list, a record or a text that the source
+writes in two properties is stored two times. So one stored object in
+two entries comes from a name, and the tool prints that name at the
+second entry: `property l : m`. It does the same for an item of a list
+or of a record: `property c : {m, 3}`. With the value in both places,
+the source compiles to another file, which stores two lists.
+
+A date, an alias, a file and `«data …»` are stored objects too: each is
+one block of raw data ([1.5](#15-lists-records-and-blocks)), and a
+property that takes it by a name holds the same block. The other
+values leave nothing that shows the name:
+
+| The value of `e`                          | The entry of `property f : e`    | The tool prints  |
+|-------------------------------------------|----------------------------------|------------------|
+| a list, a record, a text                  | the same stored object           | `property f : e` |
+| a date, an alias, a file, `«data …»`      | the same block of raw data       | `property f : e` |
+| an integer, a real, a boolean, a constant | the value again                  | the value        |
+| an application                            | another object, the same content | the value        |
+
+For the last two rows, the name and the value compile to the same
+file. Two blocks of raw data with the same bytes are not one object:
+`property f : date "…"`, with the date of `e` written again, is stored
+as another block, and the tool prints the date again.
+
+The compiler finds a name in two ways, and the file shows which one
+the source had. A name alone is searched in the tables around the
+property, and every script object on that way gets the link to the
+table around it ([4.6](#46-function-class-and-the-global-line)). A
+property of the script can also be taken as a property of the script
+object, because the script is its parent. That search leaves no link:
+
+```applescript
+property base : {3, 4}
+
+script Square
+    property sides : base          -- `Square` has the link to the script
+end script
+
+script Circle
+    property sides : base of me    -- with this line alone, no link
+end script
+```
+
+`my base` and `its base` compile to the same file as `base of me`. So
+the tool prints `base of me` when a script object on the way has no
+link, and the name alone in every other case. In the example, the two
+script objects have the link, because `Square` needs it: the tool
+prints `base` in both.
+
+A property named with a word of the language is read in another way.
+The compiler reads the word alone as a property of `it`, and this
+search leaves no link. So the tool prints the word alone, or with `its`
+when the word alone is something else
+([6.2](#62-a-word-that-names-a-property)): after `property class : {4}`,
+it prints `property c : its class`. After `of`, the word is the
+property: `name of O`.
+
+A list, a record, a text or a block of raw data inside the value of a
+property is one stored object too. A property takes it with the item
+or with the label that leads to it, and the two entries then hold that
+one object:
+
+```applescript
+property a : {{1}, {x:"s"}}
+property b : item 1 of a
+property c : x of item 2 of a
+property d : {b, c}
+```
+
+So the tool also knows what is inside the value of each property, with
+the steps that lead to it, and it prints these steps before the name.
+When two names give the same object, it prints the one with fewer
+steps: `{b, c}` in the last line, not `{item 1 of a, x of item 2 of a}`.
+A number is not a stored object: `property n : item 2 of a`, with
+`{{1}, 3}`, is printed `property n : 3`.
 
 A reference stays a reference: `property r : a reference to q` holds a
 stored reference ([1.5](#15-lists-records-and-blocks)). A script object
@@ -1965,17 +2129,126 @@ only trace is the link in slot 0 of the table of a script object
 `helper` reads `g` with `PushGlobal` in both scripts. On the left, the
 table of `s` has the link. On the right, it has none.
 
-A handler reads a property or a script object of an enclosing script
-with `PushParentVariable`, so that use is in the code. When a script
-object has the link and the code has no such use, a `global` line
-explains the link. The tool then prints a `global` line outside the
-handlers:
+The rule for the link was measured with some fifty small scripts:
 
-* The line names the globals that the handlers of the script objects
-  use. When they use none, it names the globals that the handlers of
-  that level use.
-* A name that a handler of a script object uses as its own variable is
-  omitted: the line would make it a global.
+> The script objects of a table have the link when a function inside
+> that table finds a name through the table: a name of the table, or of
+> a table further out.
+
+A function finds three kinds of names in this way:
+
+* **A property or a script object of a script around:** A handler reads
+  it with `PushParentVariable`, so the code shows the use.
+* **A name in the value of a property of a script object:** An example
+  is `property parent : Shape`, where `Shape` is a script object of the
+  script around. The compiler makes this value when it compiles the
+  source, so no instruction reads the name. But the file stores a
+  script object, a handler, a list, a record, a text, a date or raw
+  data once, and the two places hold the same stored object. The
+  property used the name when the other place comes first in the
+  source. The name can be inside a list or a record,
+  `property sides : {base, 1}`, and it can give a part of a value,
+  `property side : item 1 of base`.
+* **A global whose `global` line is outside the handlers:** The code
+  does not show this use. `PushGlobal` is the same with a `global` line
+  in the handler.
+
+The search goes from the function to the place of the name, one table
+after the other. Every table on that way gets the link in its script
+objects:
+
+```
+ global g              the script objects of the script have the link
+ script s              the script objects of s have the link
+     script u
+         on f()
+             return g
+```
+
+With the line in `s`, the search ends there: `u` has the link and `s`
+has none.
+
+A handler that has its own `global` line finds the name in itself. It
+makes no link:
+
+| Line outside the handlers | Line in `helper` | Link of `s` |
+|---------------------------|------------------|-------------|
+| `global g`                | none             | yes         |
+| `global g`                | `global g`       | no          |
+| none                      | `global g`       | no          |
+
+The statements at the top level of the script are a function too. With
+the line `global g`, the statement `set g to 1` makes the link. Without
+the line, it makes none. A call of a handler, `helper()`, makes no
+link.
+
+So, when the script objects of a table have the link and the first two
+kinds of names do not explain it, a `global` line does. The tool then
+prints a `global` line outside the handlers:
+
+* **Place:** The line is in the outermost table whose script objects
+  have this link. One line there explains the link of every table on
+  the way to the handler.
+* **Names:** The line names the globals that the handlers of the
+  script objects use. When they use none, it names the globals that
+  the handlers of that level use.
+* **Handlers under the line:** A handler that finds the name through
+  the line gets no `global` line of its own for that name: with its own
+  line, it would make no link. A handler keeps its own line when a
+  table on the way has script objects with no link.
+* **A property of that name:** In a script object that has a property
+  of that name, the word is the property. A handler there that uses the
+  global keeps its own line.
+* **A variable of that name:** Under the line, a variable of a handler
+  that has a name of the line would be the global. So the tool gives
+  such a handler a `local` line for the name. The source can also have
+  the handler before the `global` line, with no `local` line: the two
+  sources compile to the same file, so the tool cannot tell which one
+  it was. A parameter of that name stays a parameter, with no line.
+* **Names that stay out of the line:** A variable of the statements of
+  a script has no `local` line that was measured. The name of a script
+  object that a statement makes accepts none: the compiler refuses
+  `local s` before `script s`. The tool leaves such a name out of the
+  line. The source then compiles to the same code, but the script
+  object has no link.
+
+A property can also hold a number of the script around:
+`property sides : base`, where `base` is 3. A number is not a stored
+object, so the file shows nothing of the name. The tool prints the
+value there, and the printed source has no name to find. The `global`
+line then makes the link again, when the script uses a global.
+
+**A link that the tool cannot explain:** When the number is the only
+thing that the script object takes from the script around, and the
+script uses no global, nothing in the file says why the link is there:
+
+```applescript
+property base : 3
+
+script Square
+    property sides : base          -- printed `property sides : 3`
+    property area : base * base    -- printed `property area : 9`
+end script
+```
+
+The tool prints the values, and the printed source compiles to the
+same code and the same values, but `Square` has no link: slot 0 of its
+table is empty. This is a known limit. The same is true for every
+value that is not a stored object, and for a value that the compiler
+works out from the name:
+
+| What the property takes by a name                     | In the file                | The link in the printed source |
+|-------------------------------------------------------|----------------------------|--------------------------------|
+| a list, a record, a text, a date, raw data            | the same stored object     | kept: the tool prints the name |
+| an integer, a real, a boolean, a constant             | the value again            | lost                           |
+| a value worked out from a name: `base * 2`, `{base}`  | the result                 | lost                           |
+| any of them, with `base of me`                        | no link in the source      | none to keep                   |
+| a number, beside another name or a global of the line | the link has another cause | kept                           |
+
+The tool could print the name of a property around that has the same
+value. But two properties can have the same value, and a value like 9
+has no name at all. So the tool does not guess: it prints what the
+file holds.
 
 ### 4.7 `tell` blocks that the compiler adds
 
@@ -2194,6 +2467,12 @@ form. The tool prints the form of the source.
 * **An application:** `application "Finder"`, with a plain name, is one
   value ([1.5](#15-lists-records-and-blocks)). With a path or with an
   identifier, the compiler stores a reference whose container is `me`.
+  A name is a path when it has `/` or `:` in it. The source can also
+  give a container to a plain name: `application "Finder" of me`,
+  `application "Finder" of it`. The compiler then makes code, as for
+  any object. So the tool prints the container of a plain name, also
+  `it`, and it prints none for a path and for an identifier. A `tell`
+  block for `application "Finder" of me` has the words of the Finder.
 * **`a reference to`:** The compiler stores a variable `x` there as
   `x of me`. The source has only the name.
 * **`character id`:** The compiler writes `me` for one number that is
@@ -3341,11 +3620,30 @@ always the property of the target:
  its n            a property of the target
  container        the class named `container`
  its container    a property of the target
+ pi               a global of AppleScript
+ its pi           a property of the target
  name             the property, in both forms
 ```
 
 So the tool prints `its` before a name of the script, and before a word
-that is also the name of a class.
+that the compiler reads as something else when the word is alone. The
+compiler was asked for each of the 215 words of the language table,
+with `its` and without:
+
+| The word alone                 | Words                                                    | The tool prints |
+|--------------------------------|----------------------------------------------------------|-----------------|
+| the property of the target     | `name`, `length`, `contents`, `version` and 47 others    | `name`          |
+| a class that has a plural name | `class`, `item`, `date` and 18 others                    | `its class`     |
+| a class with no plural name    | `window`, `month`, `missing value`, `January`: 125 words | `its month`     |
+| a global of AppleScript        | `pi`, `tab`, `space`, `quote`, `return`, `linefeed`, `result`, `minutes`, `hours`, `days`, `weeks`, `AppleScript` | `its pi` |
+| an enumerator                  | `key`                                                    | `its key`       |
+| not accepted                   | `key kind`                                               | `its key kind`  |
+
+A word of the language that is no property is a class. `version` is
+one, but the word names a variable, so it is the property in every
+place. A word of an application is known as a class only when it has a
+plural name. The rule is the same outside a `tell` block, where `it` is
+the script.
 
 **A word that is its own plural:** The name of a few classes is also
 their plural ([6.5](#65-plural-names)): `text`, `styled text` and
@@ -3356,6 +3654,25 @@ with the same code, and the tool prints this property in its raw form:
 `«property ctxt» of x`. `Unicode text` is not its own plural:
 `Unicode text of x` is a property of `x`. With no container, the word
 alone is the class, so the tool prints `every text` there.
+
+Before a constant, `text` is not read as every object. The compiler
+reads the word as the class, and it stores a reference with no code
+([1.5](#15-lists-records-and-blocks)). So the tool keeps `every` before
+a constant, and it prints the stored reference with the word:
+
+| In the file                                        | The tool prints            |
+|----------------------------------------------------|----------------------------|
+| code: every text of the constant `"abc"`           | `every text of "abc"`      |
+| a stored reference: `ctxt` of the constant `"abc"` | `text of "abc"`            |
+| code: every text of a variable                     | `text of x`                |
+| code: the property `ctxt` of a constant            | `«property ctxt» of "abc"` |
+
+Before this rule, the tool printed `text of "abc"` for the first row and
+`«property ctxt» of "abc"` for the second row. Neither printed line
+compiled back to the same file. The compiler was asked for each of the
+215 words of the language, with `W of "abc"` and `every W of "abc"`:
+only `text` is read in two ways. `styled text of "abc"` is every styled
+text. A word of an application was not measured.
 
 **What is not covered:**
 
@@ -3788,7 +4105,16 @@ code, and the stored source can be the source of another code
   is also its plural, so the compiler reads `text of x` as
   `every text of x` ([7.2](#72-what-a-compiled-script-does-not-keep)).
   A property can have the code of that class. The tool prints it as
-  `«property ctxt» of x`. `osadecompile` prints `text of x`.
+  `«property ctxt» of x`. `osadecompile` prints `text of x`. Before a
+  constant, `osadecompile` prints `text of "abc"` for this property,
+  and the compiler stores that text as a reference with no code
+  ([6.2](#62-a-word-that-names-a-property)).
+* **The name of a class of `current application`:** The compiler stores
+  `text of current application`, `class of current application` and
+  `month of current application` as references
+  ([1.5](#15-lists-records-and-blocks)). `osadecompile` prints the word
+  alone: `text`, `class`, `month`. The compiler reads the word alone as
+  the class. The tool keeps the container.
 * **`using terms from`:**
   * Outside the handlers, this block leaves nothing in the compiled
     script, so the tool does not print the block there. It prints the
@@ -3826,10 +4152,12 @@ code, and the stored source can be the source of another code
 * **`global` lines:** The tool prints a `global` line outside the
   handlers only where the line changes the compiled script: the table
   of a script object then has the link to the table of the enclosing
-  script. Each handler that uses the name also gets a `global` line of
-  its own. For a script object that is defined in a handler, the line
-  is in the place that the classes of the functions give.
-  [4.6](#46-function-class-and-the-global-line) explains both cases.
+  script. A handler that finds the name through that line has no
+  `global` line of its own for it. Every other handler that uses a
+  global has its own line. For a script object that is defined in a
+  handler, the line is in the place that the classes of the functions
+  give. [4.6](#46-function-class-and-the-global-line) explains both
+  cases.
 
 #### Statements and blocks
 
@@ -5076,6 +5404,9 @@ A limit of the second kind never hides what comes after it:
   it is used, whatever its size. It counts only what is written again.
 * Past a limit, the tool still writes small things again: a short text,
   a list of a few items, a short statement.
+* The script objects in a name like `f of P of O`
+  ([2.1](#21-tables)) are counted with the values that are written
+  again. A name with eight script objects or fewer is always written.
 * The tool never omits a statement. A large part of a statement that was
   printed before becomes `«value printed above»`, and the tool writes
   the rest of the statement.

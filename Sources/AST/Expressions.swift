@@ -602,6 +602,12 @@ package final class Specifier: Expr {
     package var from: any Expr?
     package var to: any Expr?
     package var keyName: String
+    /**
+     True for a reference that the file stores as a value: the compiler
+     made it from the source, and no code builds it. `class of "abc"`
+     is one, and so is the value of `property r : a reference to q`.
+     */
+    package var isStored = false
 
     package init(
         kind: SpecifierKind, object: any Expr? = nil, container: any Expr? = nil,

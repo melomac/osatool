@@ -242,6 +242,36 @@ let fixture = """
 }
 
 /**
+ A property of `it` is written with its word alone only when the
+ compiler reads that word as the property. `osacompile` was asked for
+ every word of the language table, in a `tell` block: `return its pi`
+ and `return pi`.
+ */
+@Test func `words that are not the property of it when they are alone`() throws {
+    let registry = try Registry.default()
+    // A class, with a plural name or with none: the word alone is the class.
+    for code: Code4 in ["pcls", "cobj", "ldt ", "cwin", "docu", "mnth", "wkdy", "scnd", "msng", "rdat", "obj ", "enum", "jan ", "mon "] {
+        #expect(registry.isNotPropertyAlone(code), "\(code)")
+    }
+    // A global of AppleScript, and the two words that the compiler reads in another way.
+    for code: Code4 in ["pi  ", "tab ", "spac", "quot", "ret ", "lnfd", "rslt", "min ", "hour", "days", "week", "ascr", "kMsg", "kknd"] {
+        #expect(registry.isNotPropertyAlone(code), "\(code)")
+    }
+    // A property: the word alone is the property. `version` names a variable, so it is one too.
+    for code: Code4 in ["pnam", "leng", "pcnt", "vers", "ID  ", "txdl", "rest", "rvse", "year", "time", "pare"] {
+        #expect(!registry.isNotPropertyAlone(code), "\(code)")
+    }
+    // A word that is printed whatever the dictionaries say: `linefeed`, `result`, `name`.
+    #expect(registry.isNotPropertyAlone("lnfd", printedAs: "linefeed") && registry.isNotPropertyAlone("rslt", printedAs: "result"))
+    #expect(!registry.isNotPropertyAlone("pnam", printedAs: "name") && !registry.isNotPropertyAlone("prop", printedAs: "properties"))
+    // A code that no dictionary has, and a word of an application with no plural name: not known as a class.
+    #expect(!registry.isNotPropertyAlone("zzzz"))
+    #expect(!registry.scoped(to: "Finder").isNotPropertyAlone("desk"))
+    // A class of an application has a plural name.
+    #expect(registry.scoped(to: "Finder").isNotPropertyAlone("cfol"))
+}
+
+/**
  The name of some classes is also their plural: the compiler reads
  `text of x` as `every text of x`. `osacompile` gives the same code for
  the two forms with these classes, and not with `Unicode text`.
@@ -257,6 +287,23 @@ let fixture = """
     let mail = registry.scoped(to: "Mail")
     #expect(mail.term("ctxt") == "rich text" && mail.isOwnPlural("ctxt"))
     #expect(mail.term("mssg") == "message" && !mail.isOwnPlural("mssg"))
+}
+
+/**
+ Before a constant, the compiler reads `text` as the class and stores a
+ reference: `text of "abc"`. Measured with `osacompile` for the words
+ that are their own plural, with `W of "abc"` and `every W of "abc"`.
+ */
+@Test func `a class that is read as the class before a constant`() throws {
+    let registry = try Registry.default()
+    #expect(registry.isClassOfConstant("ctxt"))
+    // Read as every one of them before a constant too.
+    #expect(!registry.isClassOfConstant("STXT") && !registry.isClassOfConstant("itxt"))
+    // Not their own plural, so `every` is always written.
+    #expect(!registry.isClassOfConstant("utxt") && !registry.isClassOfConstant("cobj") && !registry.isClassOfConstant("zzzz"))
+    // TextEdit has the word of the language. The word of Mail was not measured.
+    #expect(registry.scoped(to: "TextEdit").isClassOfConstant("ctxt"))
+    #expect(!registry.scoped(to: "Mail").isClassOfConstant("ctxt"))
 }
 
 /** The plurals are saved with a dictionary and read back. */

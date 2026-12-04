@@ -36,6 +36,30 @@ import Testing
 }
 
 /**
+ A property that takes a date or raw data from another property by its
+ name holds the same block of the file. The name is printed there. A
+ block with the same bytes that is stored again was written again.
+ */
+@Test func `a property that holds the block of raw data of another property is its name`() throws {
+    let date = RawData(Array("ldt ".utf8) + [0, 0, 0, 0, 0, 0, 0, 1])
+    let data = RawData(Array("abcd".utf8) + [0, 255])
+    let names = ["e", "f", "g", "h", "i", "j"].map(bytes)
+    let list = Vector(type: 4, hasType: true, children: [.null, .integer(2), .vector(Vector(children: [.rawData(date), .rawData(data)]))])
+    let values: [Value] = [.rawData(date), .rawData(date), .rawData(RawData(date.bytes)), .rawData(data), .vector(list), .rawData(data)]
+    let table = ScriptTable(names: names, entries: names.indices.map { Entry(offset: $0 + 2, name: names[$0], value: values[$0]) })
+    let result = try Decompilation.run(CompiledScript(table: table), options: RebuildOptions(strict: true))
+    let properties = result.script.properties
+    try #require(properties.count == 6)
+    #expect(properties[0].value is DateLiteral)
+    #expect((properties[1].value as? Variable)?.name == "e")
+    // The same bytes in another block: the value was written again.
+    #expect(properties[2].value is DateLiteral)
+    #expect(properties[3].value is RawDataLiteral)
+    #expect(((properties[4].value as? List)?.elements as? [Variable])?.map(\.name) == ["e", "h"])
+    #expect((properties[5].value as? Variable)?.name == "h")
+}
+
+/**
  A property whose name is a code is kept, at the top level and in a
  script object. The codes `pimr` and `pare` are not property names.
  */
@@ -130,9 +154,10 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
     let reader = Handler(name: "reader")
     let inside = Handler(name: "inside")
     let object = ScriptObject(name: "worker", handlers: [inside])
+    decompiler.tableOfObject[ObjectIdentifier(object)] = (linked, ["inside"])
     let members: [Member] = [.object(object), .handler(reader)]
-    func line() -> [String]? {
-        guard case let .globals(declaration)? = decompiler.globalsLine(for: members, of: table, names: ["worker", "reader"]) else {
+    func line(reaching: Set<String> = []) -> [String]? {
+        guard case let .globals(declaration)? = decompiler.globalsLine(for: members, of: table, names: ["worker", "reader"], reaching: reaching) else {
             return nil
         }
         return declaration.names
@@ -145,9 +170,45 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
     #expect(line() == ["shared", "other"])
     decompiler.handlerUse[ObjectIdentifier(inside)] = (["shared"], ["mine"], 0)
     #expect(line() == ["shared"])
-    // A name that the script object uses as its own variable is not declared outside.
-    decompiler.handlerUse[ObjectIdentifier(inside)] = ([], ["shared"], 0)
-    #expect(line() == ["other"])
+    // A line further out that gives one of these names explains the link: no line here.
+    #expect(line(reaching: ["shared"]) == nil)
+    #expect(line(reaching: ["unused"]) == ["shared"])
+    // A handler that has a variable of that name keeps it with a `local` line.
+    func locals(_ handler: Handler) -> [String]? {
+        guard let declaration = handler.body.first as? Declaration, !declaration.global else {
+            return nil
+        }
+        return declaration.names
+    }
+    decompiler.handlerUse[ObjectIdentifier(inside)] = ([], ["shared", "mine"], 0)
+    #expect(line() == ["shared", "other"])
+    #expect(locals(inside) == ["shared"] && locals(reader) == nil)
+    // The line is asked again: the handler has the name once.
+    #expect(line() == ["shared", "other"])
+    #expect(locals(inside) == ["shared"])
+    inside.body = []
+    decompiler.handlerUse[ObjectIdentifier(inside)] = (["shared"], [], 0)
+    decompiler.handlerUse[ObjectIdentifier(reader)] = ([], ["shared"], 0)
+    #expect(line() == ["shared"])
+    #expect(locals(reader) == ["shared"] && locals(inside) == nil)
+    reader.body = []
+    // A parameter of that name stays a parameter, with no line.
+    reader.parameters = [Parameter(name: "shared")]
+    #expect(line() == ["shared"])
+    #expect(locals(reader) == nil)
+    reader.parameters = []
+    // The statements of a script have no `local` line: the name stays out of the line.
+    let run = Handler(name: "run", isRunHandler: true)
+    decompiler.handlerUse[ObjectIdentifier(run)] = ([], ["shared"], 0)
+    guard case nil = decompiler.globalsLine(for: members + [.handler(run)], of: table, names: ["worker", "reader"], reaching: []) else {
+        Issue.record("a variable of the statements of the script is not declared as a global")
+        return
+    }
+    #expect(run.body.isEmpty)
+    // The name of a script object made by a statement accepts no `local` line: the name stays out too.
+    reader.body = [Expression(value: ScriptObject(name: "shared"))]
+    #expect(line() == nil)
+    reader.body = []
     // A name of the table read somewhere explains the link: no line.
     decompiler.handlerUse[ObjectIdentifier(reader)] = (["shared"], [], 1)
     #expect(line() == nil)
@@ -157,9 +218,80 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
     // Depth 1 inside the script object is its own table, not the one around.
     decompiler.handlerUse[ObjectIdentifier(inside)] = ([], [], 1)
     #expect(line() == ["shared"])
+    // A name of the script object is that name inside it, not the global.
+    decompiler.handlerUse[ObjectIdentifier(inside)] = (["inside", "deep"], [], 0)
+    #expect(line() == ["deep"])
     // A script object without the link needs no line.
     let free = ScriptTable(entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([ScriptTable()]))])
-    #expect(decompiler.globalsLine(for: members, of: free, names: []) == nil)
+    #expect(decompiler.globalsLine(for: members, of: free, names: [], reaching: []) == nil)
+}
+
+/**
+ A handler finds a global through the line outside the handlers, and
+ that makes the link. With a line of its own for the name, it would
+ not. So a handler under the line loses the name, and a handler that
+ the line cannot reach keeps it.
+ */
+@Test func `a handler under a global line does not declare the name again`() {
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    func handler(_ name: String, _ globals: [String]) -> Handler {
+        let handler = Handler(name: name, body: [Declaration(names: globals, global: true)])
+        decompiler.handlerUse[ObjectIdentifier(handler)] = (globals, [], 0)
+        return handler
+    }
+    func declared(_ handler: Handler) -> [String] {
+        handler.body.compactMap { $0 as? Declaration }.flatMap(\.names)
+    }
+    // The script has `worker`, which has `deep` and `closed`. `closed` has `last`, with no link.
+    let outer = Vector()
+    let middle = Vector(children: [.vector(outer), .null])
+    let deepTable = ScriptTable(raw: Vector(children: [.vector(middle), .null]))
+    let lastTable = ScriptTable()
+    let closedTable = ScriptTable(
+        raw: Vector(children: [.vector(middle), .null]),
+        entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([lastTable]))],
+    )
+    let workerTable = ScriptTable(raw: middle, entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([deepTable, closedTable]))])
+    let table = ScriptTable(raw: outer, entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([workerTable]))])
+
+    let reader = handler("reader", ["shared", "other"])
+    let inside = handler("inside", ["shared"])
+    let below = handler("below", ["shared"])
+    let apart = handler("apart", ["shared"])
+    let hidden = handler("hidden", ["shared"])
+    let deep = ScriptObject(name: "deep", handlers: [below])
+    let last = ScriptObject(name: "last", handlers: [hidden])
+    let closed = ScriptObject(name: "closed", handlers: [apart])
+    closed.members.append(.object(last))
+    let worker = ScriptObject(name: "worker", handlers: [inside])
+    worker.members.append(.object(deep))
+    worker.members.append(.object(closed))
+    decompiler.tableOfObject[ObjectIdentifier(worker)] = (workerTable, ["inside", "deep", "closed"])
+    decompiler.tableOfObject[ObjectIdentifier(deep)] = (deepTable, ["below"])
+    decompiler.tableOfObject[ObjectIdentifier(closed)] = (closedTable, ["apart", "last"])
+    decompiler.tableOfObject[ObjectIdentifier(last)] = (lastTable, ["hidden"])
+
+    let members: [Member] = [.object(worker), .handler(reader)]
+    guard case let .globals(line)? = decompiler.globalsLine(for: members, of: table, names: ["worker", "reader"], reaching: []) else {
+        Issue.record("the script has no global line")
+        return
+    }
+    #expect(line.names == ["shared"])
+    // The handlers that find the name through the line.
+    #expect(declared(reader) == ["other"])
+    #expect(inside.body.isEmpty)
+    #expect(below.body.isEmpty)
+    // One line explains the link of `worker` and the link of `deep`.
+    let lines = worker.members.filter { member in
+        if case .globals = member {
+            return true
+        }
+        return false
+    }
+    #expect(lines.isEmpty)
+    // The script objects of `closed` have no link: nothing in it finds a name outside.
+    #expect(declared(apart) == ["shared"])
+    #expect(declared(hidden) == ["shared"])
 }
 
 /**

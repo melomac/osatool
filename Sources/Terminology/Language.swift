@@ -231,6 +231,24 @@ let languageProperties: Set<Code4> = [
 ]
 
 /**
+ The properties of the language whose word, alone, is not the property
+ of `it`. The compiler was asked for every word of the language table,
+ in a `tell` block, with `its` and without:
+
+ ```
+ its pi, its tab, its minutes      a property of the target
+ pi, tab, minutes                  a global of AppleScript
+ key                               an enumerator: «constant eks$ks$\0»
+ key kind                          not accepted alone
+ ```
+
+ So such a property keeps `its`. See `Registry.isNotPropertyAlone`.
+ */
+let languageWordsNotAlone: Set<Code4> = [
+    "ascr", "days", "hour", "kMsg", "kknd", "lnfd", "min ", "pi  ", "quot", "rslt", "ret ", "spac", "tab ", "week",
+]
+
+/**
  The plural names of the classes of the language. The language file has
  only the singular names. A range is written with the plural:
  `items 2 thru 4 of x`.
