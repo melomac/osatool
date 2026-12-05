@@ -57,6 +57,16 @@ package struct SourceFormatter {
      parentheses: `(a's addObject:i)`.
      */
     var insideRepeatWith = false
+    /** The expression that is printed without the word `the` before it: see `bare`. */
+    var withoutArticle: any Expr?
+    /**
+     True where a container is written with `of` only, whatever the
+     stored source says: no `x's`, no `my`, no `its` (see
+     `inContainer`). These are the places where the compiler reads such
+     a word with what is before it: the object after `before` or
+     `after`, an end of a range, a property that is a key or an index.
+     */
+    var plainContainers = false
 
     /** True in the copy that prints a piece again with every name of `joiningWords` between bars: see `before`. */
     var barsJoiningNames = false

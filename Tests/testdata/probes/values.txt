@@ -212,10 +212,10 @@ end f
 on t(x)
     if x is 1 then return {x, «property ret », return, x & return}
     if «property ret » then set a to return
+    set c to a reference to «property ret »
     repeat «property ret » times
         set b to get «property ret »
     end repeat
-    set c to a reference to «property ret »
     return item «property ret » of x
 end t
 --- a get around a global of the language

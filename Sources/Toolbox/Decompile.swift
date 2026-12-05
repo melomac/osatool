@@ -47,12 +47,21 @@ public struct DecompileOptions: Sendable {
      handler, which the code does not say: the block ends there. And it
      keeps the form of a statement, where two forms are the same code:
      `if x then y` on one line, `tell x to y`, `get x`, `to` in place of
-     `on`, a run handler with or without its `on run` line.
+     `on`, a run handler with or without its `on run` line. It keeps the
+     words of an expression in the same way: `first item of x`,
+     `items of x`, `x's name`, `a is not b`, `the x`. They are printed
+     only where they are the same code as the words of the code alone.
 
      Without all this, the source is made from the code alone, as the
      one of a run-only script is.
      */
     public var comments: Bool
+    /**
+     For the tests: forms that every expression of the code gets, as a
+     stored source made by hand could give them. See
+     `RebuildOptions.forcedForms`.
+     */
+    package var forcedForms: [ExpressionForm]?
 
     public init(
         strict: Bool = false, disableEmbeddedUnwrap: Bool = false, forceEmbeddedUnwrap: Bool = false,
@@ -310,7 +319,9 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         return try open(payload, options, isAlone: true)
     }
     let script = try normalize(document)
-    let rebuilt = try Decompilation.run(script, options: RebuildOptions(strict: options.strict, terms: terms, comments: options.comments))
+    var rebuildOptions = RebuildOptions(strict: options.strict, terms: terms, comments: options.comments)
+    rebuildOptions.forcedForms = options.forcedForms
+    let rebuilt = try Decompilation.run(script, options: rebuildOptions)
     var tree = rebuilt.script
     if !options.disableEmbeddedUnwrap, let payload = tree.loaderPayload {
         return try open(payload, options)

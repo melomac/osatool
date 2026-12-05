@@ -170,7 +170,9 @@ private let knownStyleDifferences: [String: String] = [:]
  The pairs are not sure when Apple's text has one word twice in a row
  and the tool's text has it once: `return return` for
  `return «property ret »`. A probe must have another word between the
- two: `return item «property ret » of x`.
+ two: `return item «property ret » of x`. The end of a line is not a
+ word: after a line that ends with `«property ret »`, the next line
+ does not start with `return`.
 
  A word that differs for a reason that is known is in
  `knownStyleDifferences`.

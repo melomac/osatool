@@ -447,6 +447,44 @@ final class State {
      the one before.
      */
     var offset = 0
+    /** The offset after the last byte of that instruction. */
+    var instructionEnd = 0
+    /**
+     True when the expressions that the instructions make are noted in
+     `made`: the stored source has a form for some of them.
+     */
+    var notesMade = false
+    /**
+     Each expression that an instruction left on the stack, with the
+     offset after that instruction, and whether `GetData` follows it.
+     The stored source has a record for the expression that ends
+     there: see `Decompiler.addForms`. An expression is noted once,
+     by the instruction that made it, and it stays in memory as long
+     as this list.
+     */
+    var made: [(node: any Expr, end: Int, isRead: Bool)] = []
+    private var madeNodes: Set<ObjectIdentifier> = []
+
+    /**
+     Notes the expression that the last instruction left on the stack,
+     when no instruction before had made it. The `get` that `GetData`
+     puts around an expression is not another expression of the source:
+     the forms at its offset are the ones of what it reads.
+     */
+    func noteMade() {
+        guard self.notesMade, let top = self.stack.last else {
+            return
+        }
+        if let value = (top as? GetExpr)?.value, self.madeNodes.contains(ObjectIdentifier(value)) {
+            return
+        }
+        // `made` keeps every expression that is noted here: the identifier of one is never the one of a later expression.
+        guard self.madeNodes.insert(ObjectIdentifier(top)).inserted else {
+            return
+        }
+        self.made.append((top, self.instructionEnd, self.following == .getData))
+    }
+
     /** Where the statements made so far are in the code. */
     var places = CodePlaces()
     /** The offset of the first instruction read since the last statement was made: see `CodePlaces.started`. */

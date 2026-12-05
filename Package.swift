@@ -112,7 +112,8 @@ let package = Package(
         .testTarget(
             name: "ToolboxTests",
             dependencies: [
-                "OSAToolbox", "osatool", "Bytecode", "ControlFlow", "FAS", "Forks", "Model", "Terminology", "Extensions", "TestSupport",
+                "OSAToolbox", "osatool", "AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Terminology", "Extensions",
+                "TestSupport",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
         ),

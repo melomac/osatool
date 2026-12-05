@@ -226,9 +226,20 @@ extension SourceFormatter {
      do shell script (x as text)     not `do shell script x as text`
      write x to (f as alias)         not `write x to f as alias`
      ```
+
+     A word alone takes no `the` there (see `bare`). For a class that
+     only a `use` line gives, the compiler sends the command to the
+     application of that line, with a `tell` block of its own, and
+     with `the` before the class it does not:
+
+     ```
+     use application "Finder"
+     count folder             in a block for application "Finder"
+     count the folder         no block
+     ```
      */
     func argumentValue(_ value: any Expr?, _ place: Precedence) -> SourceText {
-        let text = self.expr(value, place)
+        let text = value is Keyword ? self.bare(value, place) : self.expr(value, place)
         // After a label, `get x` and `a reference to x` are not read as a value: "Expected expression but found “get”".
         let needsParentheses = value is Coerce || (place == .value && (value is GetExpr || value is Reference))
         return needsParentheses ? "(" + text + ")" : text
@@ -371,12 +382,25 @@ extension SourceFormatter {
      Prints the owner in `owner's name`. A property of something is
      written the same way, so that no parentheses are needed:
      `current application's NSString's …`.
+
+     - `ofPart`: true for the owner of a part of an object. A
+       reference there has parentheses only when it needs them.
      */
-    func owner(_ expression: any Expr) -> SourceText {
+    func owner(_ expression: any Expr, ofPart: Bool = false) -> SourceText {
         if let node = expression as? Specifier, node.kind == .property, let container = node.container, !(container is It) {
-            return self.owner(container) + "'s " + self.propertyTerm(node.object)
+            // `my q's name`, where the source wrote `my`: see `Me.isPossessive`.
+            if let me = container as? Me, me.isPossessive, !self.plainContainers, me !== self.unnamed {
+                return "my " + self.propertyTerm(node.object)
+            }
+            return self.owner(container, ofPart: ofPart) + "'s " + self.propertyTerm(node.object)
         }
         let text = self.expr(expression, .term)
+        // The owner of a part, in the form of the stored source (see `inContainer`). The compiler
+        // reads `'s` with the whole reference before it, when that reference has no container
+        // after `of`: `x's item 1's name`, `desktop's items`, `its name's length`.
+        if ofPart, expression is Specifier, !self.hasLabel(text.text, wordsBeforeOwner) {
+            return text
+        }
         return expression is Specifier || (expression as? Application)?.machine != nil ? "(" + text + ")" : text
     }
 
@@ -436,3 +460,20 @@ extension SourceFormatter {
         return call
     }
 }
+
+/**
+ The words of a reference that the compiler does not read as a part of
+ the owner in `owner's name`: after one of them, `'s` belongs to what
+ follows the word.
+
+ ```
+ item 1 of x's name        item 1 of (name of x)
+ x's item 1's name         name of (item 1 of x)
+ ```
+
+ A reference with one of these words outside parentheses has
+ parentheses as an owner: see `SourceFormatter.owner`.
+ */
+let wordsBeforeOwner: [[String]] = [
+    ["of"], ["in"], ["whose"], ["where"], ["thru"], ["through"], ["from"], ["to"], ["before"], ["after"], ["behind"], ["as"],
+]

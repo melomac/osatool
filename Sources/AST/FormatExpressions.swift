@@ -24,6 +24,9 @@ extension SourceFormatter {
         if let unnamed = self.unnamed, expression === unnamed {
             return SourceText("it", .keyword)
         }
+        if let expression, expression.hasArticle, expression !== self.withoutArticle, place != .negation, place != .term {
+            return SourceText(syntax: "the") + " " + self.bare(expression, place)
+        }
         return switch expression {
         case let node as List:
             "{" + node.elements.map { self.expr($0) }.joined(separator: ", ") + "}"
@@ -68,6 +71,32 @@ extension SourceFormatter {
         default:
             self.value(expression)
         }
+    }
+
+    /**
+     Prints an expression without the word `the` that the source has
+     before it (`Expr.hasArticle`). The expressions inside it keep
+     theirs.
+
+     The stored source of an editable script keeps the word, and the
+     code does not have it. The compiler was asked where the word
+     changes nothing: before every kind of expression, in every place
+     of a statement, but in three places.
+
+     ```
+     -the x                 does not compile
+     item the y of x        is `item (y of x)`: after the class, the word takes all that follows
+     the get x              does not compile
+     ```
+
+     So the word is not printed after a minus sign, nor where the
+     source wants one term (see `term`, `selector`), and a `get` has
+     none. `expr` prints it everywhere else.
+     */
+    func bare(_ expression: any Expr?, _ place: Precedence = .value) -> SourceText {
+        var inner = self
+        inner.withoutArticle = expression
+        return inner.expr(expression, place)
     }
 
     /** Prints an expression that has no other expression inside it. */
@@ -466,12 +495,15 @@ extension SourceFormatter {
      */
     func unary(_ node: Unary, _ place: Precedence) -> SourceText {
         if node.op == .not {
+            if let text = self.negated(node) {
+                return self.wrap(text, .comparison, in: place)
+            }
             return self.wrap("not " + self.expr(node.value, .term), .not, in: place)
         }
         // A minus sign can only be put in front of a name or a number:
         // `-item 3 of x` and `-f(x)` do not compile. And two minus
         // signs start a comment: the opposite of -5 is `-(-5)`.
-        let text = self.expr(node.value)
+        let text = self.bare(node.value)
         if node.value is Variable || node.value is NumberLiteral, !text.text.hasPrefix("-") {
             return "-" + text
         }
@@ -502,9 +534,114 @@ extension SourceFormatter {
             left = left?.withoutBooleanCoercion
             right = right?.withoutBooleanCoercion
         }
+        if let words = self.comparisonWords(node.op, node.wording) {
+            // `a is in b` is `b contains a`.
+            let isTurned = node.op == .contains
+            if let text = self.comparison(isTurned ? right : left, words, isTurned ? left : right, of: node.op) {
+                return self.wrap(text, level, in: place)
+            }
+        }
         let text = self.operand(left, node.op.groupsFromLeft ? level : level.next, of: node.op, isRight: false) + " "
             + SourceText(syntax: node.op.rawValue) + " " + self.operand(right, level.next, of: node.op, isRight: true)
         return self.wrap(text, level, in: place)
+    }
+
+    /**
+     The words of a comparison that the source wrote in another form
+     than the one of the code alone (see `ComparisonWording`), or
+     `nil` when the stored source gives none, or one that this
+     comparison does not have.
+     */
+    func comparisonWords(_ op: BinaryKind, _ wording: ComparisonWording?) -> String? {
+        switch (op, wording) {
+        case (.equal, .words): "is equal to"
+        case (.equal, .short): "is"
+        case (.notEqual, .words): "is not equal to"
+        case (.notEqual, .other): "is not"
+        case (.less, .words): "is less than"
+        case (.less, .other): "is not greater than or equal to"
+        case (.less, .order): "comes before"
+        case (.greater, .words): "is greater than"
+        case (.greater, .other): "is not less than or equal to"
+        case (.greater, .order): "comes after"
+        case (.lessEqual, .words): "is less than or equal to"
+        case (.lessEqual, .other): "is not greater than"
+        case (.lessEqual, .order): "does not come after"
+        case (.greaterEqual, .words): "is greater than or equal to"
+        case (.greaterEqual, .other): "is not less than"
+        case (.greaterEqual, .order): "does not come before"
+        case (.startsWith, .other): "begins with"
+        case (.contains, .words): "is in"
+        default: nil
+        }
+    }
+
+    /**
+     Prints a comparison with words between its two sides, or returns
+     `nil` when the words would not be read as they are printed.
+
+     The compiler was asked: each form of `ComparisonWording` compiles
+     to the same code as the sign. But words can be read with the word
+     that follows them, or with the one before:
+
+     ```
+     a is running        the test of an application, not `a = running`
+     a is not b          `a ≠ b`, not `a = (not b)`: the printer writes these parentheses
+     a is in b           `b contains a`, not `a = in …`
+     ```
+
+     So a right side that starts with such a word keeps the sign, and
+     so does a left side whose last word starts a longer word of a
+     dictionary with the first word of the operator.
+     */
+    func comparison(_ left: any Expr?, _ words: String, _ right: any Expr?, of op: BinaryKind) -> SourceText? {
+        let level = op.precedence
+        let before = self.operand(left, level.next, of: op, isRight: false)
+        let after = self.operand(right, level.next, of: op, isRight: true)
+        let next = after.text.prefix { $0.isLetter }.lowercased()
+        if wordsAfterComparison.contains(next) {
+            return nil
+        }
+        let first = String(words.prefix { $0 != " " })
+        let last = String(String(before.text.reversed().prefix { $0.isLetter || $0.isNumber || $0 == "_" }).reversed())
+        if !last.isEmpty, self.terms?.isContinued(last, by: first) == true {
+            return nil
+        }
+        return before + " " + SourceText(syntax: words) + " " + after
+    }
+
+    /**
+     Prints `a does not contain b` for `not (a contains b)`, where the
+     source wrote the `not` inside the operator (`Unary.isJoined`), or
+     returns `nil` for any other `not`.
+
+     ```
+     a does not contain b         not (a contains b)
+     a is not in b                not (b contains a), written `a is in b`
+     a does not start with b      not (a starts with b)
+     a does not end with b        not (a ends with b)
+     ```
+
+     The compiler was asked: the two forms are the same code. The
+     stored source keeps no other form: for `a does not begin with b`,
+     Apple's tools print `a does not start with b`.
+     */
+    func negated(_ node: Unary) -> SourceText? {
+        guard node.isJoined, let test = node.value as? Binary else {
+            return nil
+        }
+        switch (test.op, test.wording) {
+        case (.contains, .words):
+            return self.comparison(test.right, "is not in", test.left, of: test.op)
+        case (.contains, nil):
+            return self.comparison(test.left, "does not contain", test.right, of: test.op)
+        case (.startsWith, _):
+            return self.comparison(test.left, "does not start with", test.right, of: test.op)
+        case (.endsWith, nil):
+            return self.comparison(test.left, "does not end with", test.right, of: test.op)
+        default:
+            return nil
+        }
     }
 
     /**
@@ -570,7 +707,7 @@ extension SourceFormatter {
     func term(_ expression: any Expr?) -> SourceText {
         switch expression {
         case is Variable, is StringLiteral, is NumberLiteral, is BooleanLiteral, is List, is Record, is Me, is It:
-            return self.expr(expression)
+            return self.bare(expression)
         default:
             let text = self.expr(expression, .term)
             return text.text.isParenthesized ? text : "(" + text + ")"
@@ -677,6 +814,14 @@ enum KeywordPlace {
     case type
     case value
 }
+
+/**
+ The words that a comparison written with words is read with, when
+ one of them starts its right side: `is not`, `is in`, `is equal to`,
+ `is less than`, `is greater than`, `is contained by`, `is running`,
+ `in front of`, `in back of`. See `SourceFormatter.comparison`.
+ */
+let wordsAfterComparison: Set<String> = ["back", "contained", "equal", "equals", "front", "greater", "in", "less", "not", "or", "running", "than", "to"]
 
 /** The code of the word `return`: see `SourceFormatter.variable`. */
 let returnCode: Code4 = "ret "

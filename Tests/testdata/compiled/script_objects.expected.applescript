@@ -7,7 +7,7 @@ on makeWorkflow()
                 property |record| : {|path|:"/tmp"}
 
                 on addItem()
-                    set end of every item of _results to |record|
+                    set end of items of _results to |record|
                 end addItem
             end script
             return |item|

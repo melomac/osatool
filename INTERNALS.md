@@ -1677,20 +1677,27 @@ The script does not have a comment on the `end script` line. It does
 not have the comments of the handler that defines the object.
 
 A record has a tag, a type, two offsets, and slots. The first three
-slots hold nothing. The tool reads ten tags:
+slots hold nothing. The tool reads these tags:
 
-| Tag | What it is         | Slots                                                          |
-|----:|--------------------|----------------------------------------------------------------|
-| 104 | a script object    | 3: its name, 4: its content                                    |
-| 105 | a handler          | 3: its first line, whose slot 3 is its name, 4: its statements |
-| 106 | a property         | 3: its name, 4: its value                                      |
-| 107 | a block            | 3: a list of items                                             |
-| 108 | a line             | 3: what the line holds, 4 and 5: the text of its comment       |
-| 119 | `using terms from` | 3: its statements, 4: its application                          |
-| 120 | a `use` line       | 3: the name that it gives to what it uses, or nothing          |
-|  90 | `if`               | type 1 when the statement is on one line: `if x then y`        |
-|  79 | `tell`             | type 1 when the statement is on one line: `tell x to y`        |
-| 101 | `get`              | around the expression of the statement `get x`                 |
+|      Tag | What it is                   | Slots                                                          |
+|---------:|------------------------------|----------------------------------------------------------------|
+|      104 | a script object              | 3: its name, 4: its content                                    |
+|      105 | a handler                    | 3: its first line, whose slot 3 is its name, 4: its statements |
+|      106 | a property                   | 3: its name, 4: its value                                      |
+|      107 | a block                      | 3: a list of items                                             |
+|      108 | a line                       | 3: what the line holds, 4 and 5: the text of its comment       |
+|      119 | `using terms from`           | 3: its statements, 4: its application                          |
+|      120 | a `use` line                 | 3: the name that it gives to what it uses, or nothing          |
+|       90 | `if`                         | type 1 when the statement is on one line: `if x then y`        |
+|       79 | `tell`                       | type 1 when the statement is on one line: `tell x to y`        |
+|      101 | `get`                        | around the expression of the statement `get x`                 |
+| 114, 115 | `set`, `copy`                | 3: the value, 4: the target                                    |
+|       52 | an object given by its place | 3: its class, 4: its place                                     |
+|       50 | every object of a class      | 3: its class                                                   |
+|      110 | a part with its container    | 3: the part, 4: the container                                  |
+| 102, 103 | `me`, `it`                   | none                                                           |
+| 61 to 69 | a comparison                 | 3 and 4: its two sides                                         |
+|       72 | `not`                        | 3: the test                                                    |
 
 The type of a handler record (105) is 256 when the source starts the
 handler with `to`, not `on`.
@@ -1709,6 +1716,8 @@ A **line record** adds something to what it holds. Its type says what:
 | 3, 4, 7 | `-- …`, `(* … *)`, `# …` after the first line of the block that it holds |
 |       5 | parentheses around an expression                                         |
 |       9 | a line that goes on (`¬`) before an item                                 |
+|      10 | a line that goes on (`¬`) after a value                                  |
+|     256 | the word `the` before a value                                            |
 
 ```applescript
 on f(a) -- F                  type 3: holds the block of the statements of `f`
@@ -1724,6 +1733,12 @@ A comment is a line of its own, or the end of a line: the compiler does
 not allow one in the middle of a line. The text of a comment is stored
 without its marks, twice: as bytes in slot 4, and in UTF-16 in slot 5.
 An empty comment has neither.
+
+`set the y to the x` has two line records of type 256, each one around
+a value, with no text. A comment with no text, `(**)`, has the type 0.
+A comment after such a value is a record of its own, around the record
+of the word. So a record of type 256 with no text is no comment: it is
+the word `the` before what the record holds.
 
 An **empty line** of the source is a line record of type 2 that holds
 nothing.
@@ -1756,6 +1771,140 @@ block, or the one after:
  0004  Push1, Push0, MessageSend log                           log 1
  0009  StoreResult                                         end using terms from: 0 to 9
  000a  …                                                   the statement after the block
+```
+
+The record of **an object given by its place** (52) has a type that
+says how the source wrote the place:
+
+| Type | The source has                                              |
+|-----:|-------------------------------------------------------------|
+|    0 | the number after the class: `item 1 of x`                   |
+|    1 | a word before the class: `first item of x`                  |
+|  256 | `front` before the class: `front item of x`                 |
+|  257 | `back` before the class: `back item of x`                   |
+|  258 | a number with an ending before the class: `1st item of x`   |
+
+The words are `first` to `tenth`, for the places 1 to 10, and `last`,
+for the place -1. `front` is the place 1, and `back` is the place -1.
+The compiler takes any ending after a number: `1st`, `1th`, `1nd`. The
+record keeps only the number, and Apple's tools write the ending again:
+
+* `th` after a number that is 0 or less: `0th`, `-1th`;
+* `th` after a number whose last two digits are 11, 12 or 13: `11th`,
+  `112th`;
+* after any other number, `st`, `nd`, `rd` or `th`, as its last digit
+  is 1, 2, 3 or another one: `21st`, `22nd`, `103rd`, `4th`.
+
+The second offset of this record is the offset after the instruction
+that makes the object. One instruction makes one object:
+
+```
+ 0000  PushGlobal x                set y to first item of x
+ 0001  PushLiteral 'cobj'          first item of x: 1 to 4
+ 0002  Push1
+ 0003  MakeObjectAlias index
+ 0004  GetData
+ 0005  PopGlobal y
+```
+
+The other records that say how an expression was written have the
+same second offset: the offset after the instruction that makes the
+value of the expression.
+
+The record of **every object of a class** (50) has the type 0 for
+`every item of x`, and the type 1 for the plural name, `items of x`.
+`text of x` has no such record: its record is the one of a part with
+its container, and the part is the class.
+
+The record of **a part with its container** (110) has a type that says
+how the source named the container:
+
+| Type | The source has | The record holds                   |
+|-----:|----------------|------------------------------------|
+|    0 | `name of x`    | the part, then the container       |
+|  256 | `name in x`    | the same                           |
+|    3 | `x's name`     | the same                           |
+|    1 | `my name`      | the part, then a record of `me`    |
+|    2 | `its name`     | the part, then a record of `it`    |
+
+The record of `me` (102) and the record of `it` (103) have the offsets
+of their own instruction, `PushMe` or `PushIt`. `my q's name` is a
+record of type 1 around a record of type 3. But the code is the name
+of `q of me`. So the word `my` does not belong to one part of the code:
+it belongs to `me`.
+
+```
+ 0000  PushMe                      my q's name: type 1, 0 to 5
+ 0001  PushLiteral "q"             me: 0 to 1
+ 0002  MakeObjectAlias property    q: 1 to 3
+ 0003  PushLiteral 'pnam'          q's name: type 3, 1 to 5
+ 0004  MakeObjectAlias property
+ 0005  GetData
+```
+
+The record of **a comparison** has the tag of its operator, and a type
+that says which words the source has:
+
+| Tag | Type 0        | Type 1                        | Type 3 | Type 256                          | Type 257               |
+|----:|---------------|-------------------------------|--------|-----------------------------------|------------------------|
+|  61 | `=`           | `is equal to`                 | `is`   |                                   |                        |
+|  62 | `≠`           | `is not equal to`             |        | `is not`                          |                        |
+|  63 | `>`           | `is greater than`             |        | `is not less than or equal to`    | `comes after`          |
+|  64 | `≥`           | `is greater than or equal to` |        | `is not less than`                | `does not come before` |
+|  65 | `<`           | `is less than`                |        | `is not greater than or equal to` | `comes before`         |
+|  66 | `≤`           | `is less than or equal to`    |        | `is not greater than`             | `does not come after`  |
+|  67 | `starts with` |                               |        | `begins with`                     |                        |
+|  68 | `ends with`   |                               |        |                                   |                        |
+|  69 | `contains`    | `is in`                       |        |                                   |                        |
+
+The compiler takes more words than these, and it stores each one as
+one of these types: `equals` and `equal to` are the type 1 of `=`,
+`isn't` is `is not`, `/=` is `≠`, `<=` is `≤`, `is contained by` is
+`is in`. For `a is in b`, the code is the one of `b contains a`: the
+record has its two sides in the order of the code.
+
+`a does not contain b` is a record of `not` (72) directly around the
+record of `contains`. So are `a does not start with b` and
+`a does not end with b`, and `a is not in b` with the type 1 of
+`contains`. When the source has `not (a contains b)`, a line record of
+type 5, for the parentheses, is between the two.
+
+The record of **the word `the`** (a line record of type 256) has the
+offsets of the value that it holds:
+
+```
+ 0008  PushVariable x              set y to the name of the x
+ 0009  PushLiteral 'pnam'          the x: 8 to 9
+ 000a  MakeObjectAlias property    the name of the x: 8 to 11
+ 000b  GetData
+ 000c  PopVariable y
+```
+
+The target of `set` and of `copy` is not a value: its record has no
+offsets, and neither has a record of a container in it. The parts
+inside have theirs. A target that is a variable has no code of its
+own, and no offset at all: its word `the` is found only in slot 4 of
+the record of the statement.
+
+```
+ 000e  PushVariable y              set the name of the x to y
+ 000f  PushVariable x              the name of the x: line (256), 0 to 0
+ 0010  PushLiteral 'pnam'            a part with its container, 0 to 0
+ 0011  MakeObjectAlias property        the property: 16 to 18
+ 0012  SetData                         the x: line (256), 15 to 16
+```
+
+In a **`return` statement**, the record of the whole value ends one
+instruction later: after the `GetData` that reads the value. The
+records inside it end where their code ends. No other statement does
+that.
+
+```
+ 0027  PushVariable x              return the name of x
+ 0028  PushLiteral 'pnam'          the property: 40 to 42 (0x28 to 0x2a)
+ 0029  MakeObjectAlias property    the name of x: 39 to 43 (0x27 to 0x2b)
+ 002a  GetData
+ 002b  Return
 ```
 
 ## 3. Bytecode
@@ -4063,12 +4212,21 @@ takes only what the code does not have: the comments, the empty lines,
 where a `using terms from` block ends in a handler, and which of two
 forms that compile to the same code the author wrote
 ([7.2](#72-what-a-compiled-script-does-not-keep)). An empty line
-says nothing. A form is used only where the code has the statement
-that the form needs: `if x then y` is printed on one line only when
-the code of that `if` has one statement and no `else` part. The end of such a block changes no statement: it only
-says which words the compiler knows for the statements, and the tool
-prints each statement with the words that are known where it is
-printed. The tool uses that end only where a statement ends in the
+says nothing. A form is used only where the code has what the form
+needs: `if x then y` is printed on one line only when the code of that
+`if` has one statement and no `else` part, and `first item of x` is
+printed only where an instruction of the code makes an object by its
+place, with the place 1. A form is only another way to write the code
+that the tool read: `a is not b` is printed only for a `≠` of the
+code, and `x's name` only for a name of `x` in the code. And it is
+printed only in the places where the compiler reads it as the same
+code. The tests give every form to every expression of 736 scripts,
+as a file made by hand could, and the compiler reads each printed
+text as the same code ([10.6](#106-tests)). The end of a `using terms
+from` block changes no statement:
+it only says which words the compiler knows for the statements, and
+the tool prints each statement with the words that are known where it
+is printed. The tool uses that end only where a statement ends in the
 code. A comment is text that the author of the file wrote, and the tool
 cannot check it against the code. So the tool makes sure of three
 things:
@@ -5224,10 +5382,146 @@ if a then repeat 2 times
 end repeat
 ```
 
-For the forms inside an expression, like `a is b` or `first item of x`,
-the tool still prints the first form of the tables above. It prints the
-code, and the stored source can be the source of another code
-([5.8](#58-a-stored-source-that-is-not-the-source)).
+The tool also takes the words of an expression, where two ways to
+write it are the same code:
+
+| The author wrote                                             | From the code alone, the tool prints |
+|--------------------------------------------------------------|--------------------------------------|
+| `first item of x`, `tenth item of x`                         | `item 1 of x`, `item 10 of x`        |
+| `last item of x`                                             | `item -1 of x`                       |
+| `2nd item of x`, `11th item of x`                            | `item 2 of x`, `item 11 of x`        |
+| `front window`, `back window`                                | `window 1`, `window -1`              |
+| `items of x`                                                 | `every item of x`                    |
+| `x's name`, `name in x`                                      | `name of x`                          |
+| `my name`                                                    | `name of me`                         |
+| `its name`, in a `tell` block                                | `name`                               |
+| `a is b`, `a is equal to b`                                  | `a = b`                              |
+| `a is not b`, `a is not equal to b`                          | `a ≠ b`                              |
+| `a is less than b`, `a comes before b`                       | `a < b`                              |
+| `a is greater than b`, `a comes after b`                     | `a > b`                              |
+| `a is less than or equal to b`, `a does not come after b`    | `a ≤ b`                              |
+| `a is greater than or equal to b`, `a does not come before b`| `a ≥ b`                              |
+| `a is not greater than b`, `a is not less than b`            | `a ≤ b`, `a ≥ b`                     |
+| `a begins with b`                                            | `a starts with b`                    |
+| `a is in b`                                                  | `b contains a`                       |
+| `a does not contain b`, `a is not in b`                      | `not (a contains b)`, `not (b contains a)` |
+| `a does not start with b`, `a does not end with b`           | `not (a starts with b)`, `not (a ends with b)` |
+| `the x`                                                      | `x`                                  |
+
+The record of such an expression says which words the source has, and
+where the code of the expression ends ([2.6](#26-the-stored-source)).
+The tool gives the form to the expression that an instruction makes at
+that offset ([10.3](#103-how-decompile-works)). The stored source
+keeps one form for several words: the tool prints `a is equal to b`
+for `a equals b`, `a is not b` for `a isn't b`, `a is in b` for
+`a is contained by b`, and `a does not start with b` for
+`a does not begin with b`. Apple's tools print the same.
+
+The stored source is data of the file, and a file made by hand can
+give any form to any expression
+([5.8](#58-a-stored-source-that-is-not-the-source)). So the tool
+prints a form only where the compiler was asked that the form is the
+same code. In every other place it prints the form of the code alone.
+
+**An object given by its place:**
+
+* the place is a whole number that the code writes: not a variable,
+  not a real number;
+* for a word, the place is 1 to 10, or -1 for `last`;
+* for `front`, the place is 1, and for `back`, it is -1;
+* the class is a word of a dictionary, or a code. After `first`, the
+  compiler does not read a name of the user: `first |a| of x` does not
+  compile;
+* the class is not its own plural ([6.2](#62-a-word-that-names-a-property)).
+  The compiler takes `first text of x`, and it refuses
+  `last text of x` and `front styled text of x`: "Expected class name
+  but found plural class name." Such a class keeps the number after
+  it: `text -1 of x`.
+
+**A plural name:** `items of x` is printed when the dictionaries where
+the script is have a plural name for the word of the class, and when
+this name is no other word there: no class, no property, no
+enumerator, no command and no keyword
+(`Registry.isOnlyPlural`). The compiler keeps one reading for a word:
+inside a `tell` block, `properties` is a property of every
+application, and not every `property`.
+
+**`x's`, `my` and `its`:**
+
+* An owner that is a reference with `of` has parentheses:
+  `(item 1 of x)'s name`. Without them, `item 1 of x's name` is
+  `item 1 of (name of x)`. An owner with no `of` needs none, and the
+  compiler reads `'s` with the whole reference before it:
+  `x's item 1's name`, `my q's name`.
+* The object after `before` or `after` is written with `of`:
+  `item after x's item 1` is `item 1 of (item after x)`.
+* An end of a range is written with `of`, and so is a property that
+  is an index or a key: `character its id of x` does not compile.
+* A call to a handler keeps its form: `x's f(1)`, also for
+  `f(1) of x`.
+
+**The words of a comparison:**
+
+* A right side that starts with a word that the compiler reads with
+  the words of the operator keeps the sign. `a is running` is a test
+  of an application, `a is in b` is `b contains a`, and
+  `a is front window` is no comparison with `front`. The words are
+  `back`, `contained`, `equal`, `equals`, `front`, `greater`, `in`,
+  `less`, `not`, `or`, `running`, `than` and `to`.
+* A left side whose last word starts a longer word of a dictionary
+  with the first word of the operator keeps the sign.
+* Each side has the parentheses that the sign gives it.
+
+**The word `the`:** The compiler takes it before every kind of
+expression, in every place of a statement, and it changes nothing of
+the code, but in these places. There the tool does not print it:
+
+* after a minus sign: `-the x` does not compile;
+* where the source has one term: an index, a key, an end of a range,
+  the value after `not`. `item the y of x` is `item (the y of x)`;
+* before `get`: `the get x` does not compile;
+* before a word alone that a command gets. With
+  `use application "Finder"`, the compiler sends `count folder` to the
+  Finder with a `tell` block of its own
+  ([4.7](#47-tell-blocks-that-the-compiler-adds)), and it does not do
+  so for `count the folder`.
+
+The word before an owner goes before the whole: `x's the name` is
+printed `the x's name`.
+
+Two checks say that these rules are enough. The first one is about
+the sources that people write. The compiler was asked for 8,692
+sources with these forms in many statements, alone and in blocks for
+the Finder and System Events. 4 of them do not compile. The printed
+text of each of the 8,688 others compiles to the same file as the
+source.
+
+The second check is about a file made by hand. For each of the 627
+probes and of 109 fixtures, the tool prints the source 19 times, each
+time with one form, or one group of forms, given to every expression
+of the code. The compiler reads each printed text as the same script
+as the text with no form ([10.6](#106-tests)).
+
+What the tool still prints in the form of the code, from an editable
+script too:
+
+| The author wrote                          | The tool prints                    |
+|-------------------------------------------|------------------------------------|
+| parentheses that the code does not need   | no parentheses                     |
+| a line that goes on, with `¬`             | one line                           |
+| `count of x`                              | `count x`                          |
+| `items 1 through 2 of x`                  | `items 1 thru 2 of x`              |
+| `window in front of window 2`             | `window before window 2`           |
+| `every file of x where its name is "a"`   | `every file of x whose name is "a"`|
+| `f(1) of x`                               | `x's f(1)`                         |
+| `my name of x`, `x's (item y)`            | `name of my x`, `x's item y`       |
+| `not the x`                               | `not x`                            |
+| `its name`, in the test of a filter       | `name`                             |
+
+The compiler itself writes one comment. For `it's name`, it stores
+`its name` and the comment `-- Grammar Police`, in the middle of the
+line. The tool prints this comment on a line of its own, before the
+statement.
 
 ### 7.3 What is known to differ from Apple's tools
 
@@ -6342,6 +6636,37 @@ A statement that the stored source writes in a form of its own, like
 the two offsets of the record. The form is noted on it when it is a
 statement of that kind.
 
+The form of an expression, like `first item of x`, `x's name`,
+`a is not b` or `the x`, is found by one offset. After each
+instruction, the tool notes the expression that the instruction left
+on top of the stack, when no instruction before had made it: the
+expression, the offset after the instruction, and whether a `GetData`
+follows (`State.noteMade`). The `get` that `GetData` puts around an
+expression is not noted: it is no expression of the source. A record
+of the stored source has the offset where the code of its expression
+ends ([2.6](#26-the-stored-source)). So `Decompiler.addForms` gives
+the form of each record to the expression that was noted at this
+offset. For an expression that `GetData` reads, the forms at the next
+offset are taken too, when no expression was noted there: this is the
+value of a `return` statement.
+
+An expression takes one form of each kind, and only a form for its
+kind of expression: a comparison takes words, a `not` takes the `not`
+of `does not contain`, `me` and `it` take `my` and `its`. Two records
+of one kind that give two forms at one offset give no form of that
+kind: no compiler writes them. Two records that give the same form
+there are one: in `the x's the name`, the two words `the` end at one
+offset, and the tool prints `the x's name`. The word `the` before a
+target that is a variable has no offset: it goes to the target of the
+`set` or `copy` statement made between the two offsets of the record
+of that statement.
+
+The printer then uses a form only where the compiler was asked that
+it changes nothing of the code
+([7.2](#72-what-a-compiled-script-does-not-keep)): see
+`SourceFormatter.bare`, `comparison`, `negated`, `inContainer`,
+`everyClass` and `ordinal`.
+
 A `using terms from` block ends at the offset that the stored source
 has for it: the statements that start before that offset are those of
 the block, and the words of its application are known up to there.
@@ -6826,8 +7151,9 @@ OSATOOL_APPLE_TOOLS=1 swift test
   every place where the compiler allows one, and with empty lines. Each
   script is kept with its source, compiled as an editable script, and
   with the source that the tool must print for it. One has every
-  statement that can be written in two forms, and one has its own
-  spacing between its declarations. The sources are
+  statement that can be written in two forms, two have the words of an
+  expression that are the same code as other words, and one has its
+  own spacing between its declarations. The sources are
   written as the tool prints, so the tool must give each one back line
   for line. Two scripts are compiled run-only. One has the comments that
   such a script keeps. The other has `using terms from` blocks that end
@@ -6836,6 +7162,18 @@ OSATOOL_APPLE_TOOLS=1 swift test
   file made by hand could.
   `OSATOOL_APPLE_TOOLS=1 Scripts/update-comments.sh` compiles these
   scripts again. None of them has a `tell` block for an application.
+* **Forms:** The stored source of an editable script says how an
+  expression was written, and the tool prints these words
+  ([7.2](#72-what-a-compiled-script-does-not-keep)). The stored source
+  is data of the file, so a file made by hand can give any form to any
+  expression. With `OSATOOL_APPLE_TOOLS`,
+  `Tests/ToolboxTests/ForcedFormTests.swift` does what such a file
+  could do: for each probe and each fixture, the tool prints the source
+  19 times, each time with one form, or one group of forms, given to
+  every expression of the code. Apple's compiler must read each text
+  as the same script as the text without the forms. And each probe is
+  compiled as an editable script too: the text that the tool prints
+  with the forms of that source must compile to the same script.
 * **Forks:** `Tests/testdata/forks` holds a resource fork that
   `osacompile -r scpt:128` wrote, kept as a file, for AppleScript and
   for JavaScript, and the AppleDouble file that `ditto` made for it in

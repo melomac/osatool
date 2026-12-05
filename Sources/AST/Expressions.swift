@@ -4,6 +4,7 @@ import Terminology
 // MARK: Literals
 
 package final class StringLiteral: Expr {
+    package var hasArticle = false
     package var value: String
 
     package init(value: String = "") {
@@ -13,6 +14,7 @@ package final class StringLiteral: Expr {
 
 /** An integer, or a real when `isReal` is true. */
 package final class NumberLiteral: Expr {
+    package var hasArticle = false
     package var integer: Int64
     package var real: Double
     package var isReal: Bool
@@ -25,6 +27,7 @@ package final class NumberLiteral: Expr {
 }
 
 package final class BooleanLiteral: Expr {
+    package var hasArticle = false
     package var value: Bool
 
     package init(value: Bool = false) {
@@ -33,10 +36,12 @@ package final class BooleanLiteral: Expr {
 }
 
 package final class MissingLiteral: Expr {
+    package var hasArticle = false
     package init() {}
 }
 
 package final class DateLiteral: Expr {
+    package var hasArticle = false
     package var value: String
 
     package init(value: String = "") {
@@ -137,6 +142,7 @@ package enum KeywordCode: Hashable, Sendable {
  `fallback` and no code, for a fixed text such as `current application`.
  */
 package final class Keyword: Expr {
+    package var hasArticle = false
     package var code: KeywordCode?
     package var fallback: String
     /**
@@ -201,6 +207,7 @@ package final class Keyword: Expr {
  `SourceFormatter.variable`).
  */
 package final class Variable: Expr {
+    package var hasArticle = false
     package var name: String
     /** The code that names the variable, when the compiler stored one. */
     package var code: Code4?
@@ -243,6 +250,7 @@ package final class Variable: Expr {
  are in the source: the address of the machine, a `/`, and the name.
  */
 package final class Application: Expr {
+    package var hasArticle = false
     package var name: String
     /** The address of the computer that has the application, or `nil` for one of this computer. */
     package var machine: String?
@@ -331,16 +339,23 @@ package final class ScriptLibrary: Expr {
 }
 
 package final class Me: Expr {
+    package var hasArticle = false
+    /** True when the source wrote `my x` for `x of me`: see `ContainerForm`. */
+    package var isPossessive = false
+
     package init() {}
 }
 
 package final class It: Expr {
+    package var hasArticle = false
     /**
      True for the object that the test of a filter is about: inside
      `whose`, the word `it` names this object and not the target of
      the `tell` block (see `SourceFormatter.test`).
      */
     package var isTested: Bool
+    /** True when the source wrote `its x` for `x of it`: see `ContainerForm`. */
+    package var isPossessive = false
 
     package init(isTested: Bool = false) {
         self.isTested = isTested
@@ -352,10 +367,12 @@ package final class It: Expr {
  compiler stores it as the constant 'misc' 'cura'.
  */
 package final class CurrentApplication: Expr {
+    package var hasArticle = false
     package init() {}
 }
 
 package final class List: Expr {
+    package var hasArticle = false
     package var elements: [any Expr?]
 
     package init(elements: [any Expr?] = []) {
@@ -374,6 +391,7 @@ package struct RecordField {
 }
 
 package final class Record: Expr {
+    package var hasArticle = false
     package var fields: [RecordField]
 
     package init(fields: [RecordField] = []) {
@@ -389,8 +407,15 @@ package enum UnaryKind: String, Sendable {
 }
 
 package final class Unary: Expr {
+    package var hasArticle = false
     package var op: UnaryKind
     package var value: any Expr?
+    /**
+     True for a `not` that the source wrote inside the operator that
+     it negates: `a does not contain b`, `a is not in b`. The code is
+     the one of `not (a contains b)` (see `SourceFormatter.negated`).
+     */
+    package var isJoined = false
 
     package init(op: UnaryKind, value: any Expr? = nil) {
         self.op = op
@@ -422,10 +447,42 @@ package enum BinaryKind: String, Sendable {
     case of
 }
 
+/**
+ How the source wrote a comparison. The code is the same for each
+ form, and the stored source of an editable script says which one the
+ author wrote. The raw value is the type of its record:
+
+ ```
+                words (1)                      short (3)    other (256)                        order (257)
+ =              is equal to                    is
+ ≠              is not equal to                             is not
+ <              is less than                                is not greater than or equal to    comes before
+ >              is greater than                             is not less than or equal to       comes after
+ ≤              is less than or equal to                    is not greater than                does not come after
+ ≥              is greater than or equal to                 is not less than                   does not come before
+ starts with                                                begins with
+ contains       is in, with its two sides
+                the other way round
+ ```
+
+ The source has more forms than these: `a equals b`, `a isn't b`,
+ `a is contained by b`. The compiler keeps one type for each row, and
+ Apple's tools print the words above.
+ */
+package enum ComparisonWording: UInt16, Sendable {
+    case words = 1
+    case short = 3
+    case other = 256
+    case order = 257
+}
+
 package final class Binary: Expr {
+    package var hasArticle = false
     package var op: BinaryKind
     package var left: any Expr?
     package var right: any Expr?
+    /** How the source wrote the comparison, when the stored source says it: see `ComparisonWording`. */
+    package var wording: ComparisonWording?
 
     package init(op: BinaryKind, left: any Expr? = nil, right: any Expr? = nil) {
         self.op = op
@@ -451,6 +508,7 @@ package final class DefaultedPattern: Expr {
 
 /** `value as type`. */
 package final class Coerce: Expr {
+    package var hasArticle = false
     package var value: any Expr?
     package var type: any Expr?
 
@@ -481,6 +539,7 @@ package final class GetExpr: Expr {
 
 /** `a reference to value`. */
 package final class Reference: Expr {
+    package var hasArticle = false
     package var value: any Expr?
 
     package init(value: any Expr? = nil) {
@@ -546,6 +605,7 @@ package struct FlagArgument: Argument {
 
 /** A call to a command defined by terminology (an Apple event). */
 package final class CommandCall: Expr {
+    package var hasArticle = false
     package var code: EventCode
     package var name: String
     package var target: any Expr?
@@ -625,6 +685,7 @@ package struct LabeledArgument {
  call, so there is no target here.
  */
 package final class LabeledCall: Expr {
+    package var hasArticle = false
     package var name: String
     package var direct: any Expr?
     package var arguments: [LabeledArgument]
@@ -638,6 +699,7 @@ package final class LabeledCall: Expr {
 
 /** A call to a user handler: `name(a, b)`. */
 package final class HandlerCall: Expr {
+    package var hasArticle = false
     package var name: String
     package var target: any Expr?
     package var arguments: [any Expr?]
@@ -668,6 +730,48 @@ package enum SpecifierKind: String, Sendable {
 }
 
 /**
+ How the source wrote an object that is given by its place. The code
+ is the same for each form, and the stored source of an editable
+ script says which one the author wrote:
+
+ ```
+ item 1 of x          the form that the tool prints from the code alone
+ first item of x      word       first … tenth for 1 … 10, last for -1
+ 1st item of x        number     any whole number: 2nd, 3rd, 11th, 21st
+ front item of x      front      for 1
+ back item of x       back       for -1
+ ```
+
+ A form is printed only where the code has what it needs: a class
+ that is a word, and a place that the form can say (see
+ `SourceFormatter.ordinal`).
+ */
+package enum IndexSpelling: Sendable {
+    case word
+    case number
+    case front
+    case back
+}
+
+/**
+ How the source named the container of a part of an object. The code
+ is the same for each form, and the stored source of an editable
+ script says which one the author wrote:
+
+ ```
+ name of x        the form that the tool prints from the code alone
+ name in x        inside
+ x's name         possessive
+ my name          the same for `me`: it is noted on the node of `me` (`Me.isPossessive`)
+ its name         and for `it` (`It.isPossessive`)
+ ```
+ */
+package enum ContainerForm: Sendable {
+    case inside
+    case possessive
+}
+
+/**
  An object specifier: `object … of container`.
 
  Which fields are used depends on `kind`:
@@ -683,6 +787,7 @@ package enum SpecifierKind: String, Sendable {
  ```
  */
 package final class Specifier: Expr {
+    package var hasArticle = false
     package var kind: SpecifierKind
     package var object: any Expr?
     package var container: any Expr?
@@ -695,6 +800,23 @@ package final class Specifier: Expr {
      is one, and so is the value of `property r : a reference to q`.
      */
     package var isStored = false
+    /** How the source wrote an object given by its place, when the stored source says it: see `IndexSpelling`. */
+    package var indexSpelling: IndexSpelling?
+    /**
+     How the source wrote every object of a class, when the stored
+     source says it: true for the plural name, `items of x`, and false
+     for `every item of x`. The code is the same.
+     */
+    package var isPlural: Bool?
+    /** How the source named the container, when the stored source says it: see `ContainerForm`. */
+    package var containerForm: ContainerForm?
+
+    /** Takes the forms that the stored source gave to `other`: the copy is printed as `other` was written. */
+    package func takeForms(of other: Specifier) {
+        self.indexSpelling = other.indexSpelling
+        self.isPlural = other.isPlural
+        self.containerForm = other.containerForm
+    }
 
     package init(
         kind: SpecifierKind, object: any Expr? = nil, container: any Expr? = nil,
@@ -711,6 +833,7 @@ package final class Specifier: Expr {
 
 /** `object whose predicate`. */
 package final class Whose: Expr {
+    package var hasArticle = false
     package var object: any Expr?
     package var predicate: any Expr?
 

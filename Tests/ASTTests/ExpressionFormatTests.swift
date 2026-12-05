@@ -593,3 +593,293 @@ import Testing
     let inner = HandlerCall(name: "f", target: Binary(op: .add, left: Variable(name: "a"), right: Variable(name: "b")), arguments: [])
     #expect(formatter.term(inner) == "((a + b)'s f())")
 }
+
+/**
+ An object given by its place is printed in the form that the source
+ had, when the code has what the form needs: see `IndexSpelling`.
+ */
+@Test func `the place of an object before its class`() {
+    let formatter = SourceFormatter()
+    func printed(_ spelling: IndexSpelling?, _ place: any Expr, class object: any Expr = Keyword(fallback: "item")) -> String {
+        let node = Specifier(kind: .index, object: object, container: Variable(name: "x"), from: place)
+        node.indexSpelling = spelling
+        return formatter.expr(node).text
+    }
+    func number(_ value: Int64) -> any Expr {
+        value < 0 ? Unary(op: .negate, value: NumberLiteral(integer: -value)) : NumberLiteral(integer: value)
+    }
+    #expect(printed(nil, number(1)) == "item 1 of x")
+    // A word: first … tenth, and last.
+    let words = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
+    for (index, word) in words.enumerated() {
+        #expect(printed(.word, number(Int64(index) + 1)) == "\(word) item of x")
+    }
+    #expect(printed(.word, number(-1)) == "last item of x")
+    #expect(printed(.word, NumberLiteral(integer: -1)) == "last item of x")
+    // No word says these places.
+    #expect(printed(.word, number(11)) == "item 11 of x")
+    #expect(printed(.word, number(0)) == "item 0 of x")
+    #expect(printed(.word, number(-2)) == "item -2 of x")
+    // A number with its ending, as Apple's tools write it.
+    let endings: [(Int64, String)] = [
+        (1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (10, "10th"), (11, "11th"), (12, "12th"), (13, "13th"), (21, "21st"), (22, "22nd"),
+        (23, "23rd"), (101, "101st"), (111, "111th"), (112, "112th"), (0, "0th"), (-1, "-1th"), (-2, "-2th"), (-11, "-11th"),
+    ]
+    for (place, text) in endings {
+        #expect(printed(.number, number(place)) == "\(text) item of x")
+    }
+    // `front` is the place 1, and `back` the place -1.
+    #expect(printed(.front, number(1)) == "front item of x")
+    #expect(printed(.back, number(-1)) == "back item of x")
+    #expect(printed(.front, number(2)) == "item 2 of x")
+    #expect(printed(.front, number(-1)) == "item -1 of x")
+    #expect(printed(.back, number(1)) == "item 1 of x")
+    // The place is a whole number that the code writes.
+    #expect(printed(.word, Variable(name: "i")) == "item i of x")
+    #expect(printed(.word, NumberLiteral(real: 1, isReal: true)) == "item 1.0 of x")
+    #expect(printed(.word, StringLiteral(value: "a")) == #"item "a" of x"#)
+    // The class is a word or a code: after `first` the compiler refuses a name of the user.
+    #expect(printed(.word, number(1), class: Variable(name: "a")) == "a 1 of x")
+    #expect(printed(.word, number(1), class: Keyword(code: .four("zzzz"))) == "first «class zzzz» of x")
+    // Another reference has no such form.
+    let every = Specifier(kind: .every, object: Keyword(fallback: "item"), container: Variable(name: "x"))
+    every.indexSpelling = .word
+    #expect(formatter.expr(every) == "every item of x")
+    // With no container, and as the container of another reference.
+    let alone = Specifier(kind: .index, object: Keyword(fallback: "item"), container: It(), from: number(1))
+    alone.indexSpelling = .word
+    #expect(formatter.expr(alone) == "first item")
+    let inside = Specifier(kind: .property, object: Keyword(fallback: "name"), container: alone)
+    #expect(formatter.expr(inside) == "name of first item")
+}
+
+// MARK: - The forms that the stored source gives
+
+/** Marks an expression as written with `the` before it. */
+private func the<Node: Expr>(_ node: Node) -> Node {
+    node.hasArticle = true
+    return node
+}
+
+private func named(_ name: String) -> Variable {
+    Variable(name: name)
+}
+
+private func word(_ code: StaticString) -> Keyword {
+    Keyword(code: .four(Code4(stringLiteral: code)))
+}
+
+/**
+ The word `the` before an expression (`Expr.hasArticle`). The compiler
+ takes it before every kind of expression, and it changes nothing of
+ the code, but in a few places. There the word is not printed.
+ */
+@Test func `the word the before an expression`() throws {
+    let f = try contractFormatter()
+    #expect(f.expr(the(named("x"))) == "the x")
+    #expect(f.expr(named("x")) == "x")
+    #expect(f.expr(List(elements: [the(named("x")), the(NumberLiteral(integer: 1)), the(StringLiteral(value: "a"))])) == #"{the x, the 1, the "a"}"#)
+    #expect(f.expr(Binary(op: .concatenate, left: the(named("x")), right: the(named("y")))) == "the x & the y")
+    // Before a reference, and before its container.
+    let name = Specifier(kind: .property, object: word("pnam"), container: the(named("x")))
+    #expect(f.expr(name) == "name of the x")
+    #expect(f.expr(the(name)) == "the name of the x")
+    #expect(f.expr(the(List(elements: [named("x")]))) == "the {x}")
+    #expect(f.expr(GetExpr(value: the(named("x")))) == "get the x")
+    // `-the x` does not compile.
+    #expect(f.expr(Unary(op: .negate, value: the(named("x")))) == "-x")
+    // After `not`, the source wants one term.
+    #expect(f.expr(Unary(op: .not, value: the(named("x")))) == "not x")
+    // `item the y of x` is `item (the y of x)`: after a class, the word takes all that follows.
+    #expect(f.expr(Specifier(kind: .index, object: word("cobj"), container: the(named("x")), from: the(named("y")))) == "item y of the x")
+    let range = Specifier(kind: .range, object: word("cobj"), container: named("x"), from: the(NumberLiteral(integer: 1)), to: the(named("y")))
+    #expect(f.expr(range) == "items 1 thru y of x")
+    // A class alone, as what a command gets, makes the compiler add a `tell` block for a `use` line. With `the` it does not.
+    let count = try EventCode(parsing: "corecnte")
+    #expect(f.expr(CommandCall(code: count, arguments: [DirectArgument(value: the(word("cobj")))]), .statement) == "count item")
+    #expect(f.expr(CommandCall(code: count, arguments: [DirectArgument(value: the(named("x")))]), .statement) == "count the x")
+    // The target and the value of a statement.
+    #expect(f.stmt(SetStmt(target: the(named("z")), value: the(named("x"))), 0) == "set the z to the x")
+    #expect(f.stmt(Copy(source: the(named("x")), target: the(named("z"))), 0) == "copy the x to the z")
+    #expect(f.stmt(Return(value: the(Keyword(fallback: "result"))), 0) == "return the result")
+}
+
+/**
+ The words of a comparison (`Binary.wording`). Each form compiles to
+ the same code as the sign, so the form of the stored source is
+ printed when the comparison has it.
+ */
+@Test func `the words of a comparison`() throws {
+    let f = try contractFormatter()
+    func printed(_ op: BinaryKind, _ wording: ComparisonWording?, left: any Expr = named("a"), right: any Expr = named("b")) -> String {
+        let node = Binary(op: op, left: left, right: right)
+        node.wording = wording
+        return f.expr(node, .statement).text
+    }
+    let forms: [(BinaryKind, ComparisonWording, String)] = [
+        (.equal, .words, "a is equal to b"), (.equal, .short, "a is b"),
+        (.notEqual, .words, "a is not equal to b"), (.notEqual, .other, "a is not b"),
+        (.less, .words, "a is less than b"), (.less, .other, "a is not greater than or equal to b"), (.less, .order, "a comes before b"),
+        (.greater, .words, "a is greater than b"), (.greater, .other, "a is not less than or equal to b"), (.greater, .order, "a comes after b"),
+        (.lessEqual, .words, "a is less than or equal to b"), (.lessEqual, .other, "a is not greater than b"),
+        (.lessEqual, .order, "a does not come after b"),
+        (.greaterEqual, .words, "a is greater than or equal to b"), (.greaterEqual, .other, "a is not less than b"),
+        (.greaterEqual, .order, "a does not come before b"),
+        (.startsWith, .other, "a begins with b"),
+        // `b is in a` is `a contains b`: the two sides are turned.
+        (.contains, .words, "b is in a"),
+    ]
+    for (op, wording, text) in forms {
+        #expect(printed(op, wording) == text)
+    }
+    // With no form, and with a form that the comparison does not have, the sign is printed.
+    #expect(printed(.equal, nil) == "a = b")
+    #expect(printed(.equal, .other) == "a = b")
+    #expect(printed(.equal, .order) == "a = b")
+    #expect(printed(.notEqual, .short) == "a ≠ b")
+    #expect(printed(.startsWith, .words) == "a starts with b")
+    #expect(printed(.endsWith, .other) == "a ends with b")
+    #expect(printed(.contains, .short) == "a contains b")
+    #expect(printed(.add, .words) == "a + b")
+    // Each side keeps its own level: the parentheses are the ones of the sign.
+    let sum = Binary(op: .add, left: named("a"), right: NumberLiteral(integer: 1))
+    #expect(printed(.equal, .short, left: sum, right: sum) == "a + 1 is a + 1")
+    #expect(printed(.equal, .short, right: Unary(op: .not, value: named("b"))) == "a is (not b)")
+    let inner = Binary(op: .notEqual, left: named("b"), right: named("c"))
+    inner.wording = .other
+    #expect(printed(.equal, .short, right: inner) == "a is (b is not c)")
+    #expect(printed(.equal, .short, left: the(named("a")), right: the(named("b"))) == "the a is the b")
+    // A right side that starts with a word of a longer operator keeps the sign: `a is front window` is no comparison with `front`.
+    let front = Specifier(kind: .index, object: word("cwin"), container: named("b"), from: NumberLiteral(integer: 1))
+    front.indexSpelling = .front
+    #expect(printed(.equal, .short, right: front) == "a = front window of b")
+    #expect(printed(.contains, .words, left: front) == "front window of b contains b")
+    for start in wordsAfterComparison {
+        #expect(printed(.equal, .short, right: Keyword(fallback: start + " x")) == "a = \(start) x")
+        #expect(printed(.less, .order, right: Keyword(fallback: start + " x")) == "a < \(start) x")
+    }
+}
+
+/** `a does not contain b` for `not (a contains b)`, where the source wrote the `not` inside the words (`Unary.isJoined`). */
+@Test func `not inside the words of a test`() throws {
+    let f = try contractFormatter()
+    func test(_ op: BinaryKind, _ wording: ComparisonWording? = nil, isJoined: Bool = true) -> Unary {
+        let inner = Binary(op: op, left: named("a"), right: named("b"))
+        inner.wording = wording
+        let node = Unary(op: .not, value: inner)
+        node.isJoined = isJoined
+        return node
+    }
+    #expect(f.expr(test(.contains), .statement) == "a does not contain b")
+    #expect(f.expr(test(.contains, .words), .statement) == "b is not in a")
+    #expect(f.expr(test(.startsWith), .statement) == "a does not start with b")
+    // Apple's tools print `start` for `begin` there: the stored source has no other form.
+    #expect(f.expr(test(.startsWith, .other), .statement) == "a does not start with b")
+    #expect(f.expr(test(.endsWith), .statement) == "a does not end with b")
+    // A `not` of the source before the test.
+    #expect(f.expr(test(.contains, isJoined: false), .statement) == "not (a contains b)")
+    #expect(f.expr(test(.contains, .words, isJoined: false), .statement) == "not (b is in a)")
+    // Another test has no such form.
+    #expect(f.expr(test(.equal), .statement) == "not (a = b)")
+    #expect(f.expr(test(.equal, .short), .statement) == "not (a is b)")
+    #expect(f.expr(test(.less, .order), .statement) == "not (a comes before b)")
+    #expect(f.expr(test(.contains, .other), .statement) == "not (a contains b)")
+    // The whole is a comparison for what is around it.
+    #expect(f.expr(Binary(op: .and, left: named("x"), right: test(.contains)), .statement) == "x and a does not contain b")
+    #expect(f.expr(Binary(op: .equal, left: test(.contains), right: named("c")), .statement) == "(a does not contain b) = c")
+    #expect(f.expr(Unary(op: .not, value: test(.contains)), .statement) == "not (a does not contain b)")
+}
+
+/** How the container of a part is written: `name of x`, `x's name`, `name in x`, `my name`, `its name` (`ContainerForm`). */
+@Test func `the container of a part as the source wrote it`() throws {
+    let f = try contractFormatter()
+    func part(_ kind: SpecifierKind, _ code: StaticString, of container: any Expr, _ form: ContainerForm?, at place: Int64? = nil) -> Specifier {
+        let node = Specifier(kind: kind, object: word(code), container: container, from: place.map { NumberLiteral(integer: $0) })
+        node.containerForm = form
+        return node
+    }
+    func me(_ isPossessive: Bool = true) -> Me {
+        let node = Me()
+        node.isPossessive = isPossessive
+        return node
+    }
+    func it(_ isPossessive: Bool = true) -> It {
+        let node = It()
+        node.isPossessive = isPossessive
+        return node
+    }
+    let x = named("x")
+    #expect(f.expr(part(.property, "pnam", of: x, nil)) == "name of x")
+    #expect(f.expr(part(.property, "pnam", of: x, .possessive)) == "x's name")
+    #expect(f.expr(part(.property, "pnam", of: x, .inside)) == "name in x")
+    #expect(f.expr(part(.index, "cobj", of: x, .possessive, at: 1)) == "x's item 1")
+    #expect(f.expr(part(.index, "cobj", of: x, .inside, at: 1)) == "item 1 in x")
+    #expect(f.expr(part(.every, "cobj", of: x, .possessive)) == "x's every item")
+    #expect(f.expr(part(.some, "cobj", of: x, .possessive)) == "x's some item")
+    // The word `the` is before the whole.
+    #expect(f.expr(the(part(.property, "pnam", of: the(named("x")), .possessive))) == "the x's name")
+    // `my` and `its` are noted on `me` and on `it`.
+    #expect(f.expr(part(.property, "pnam", of: me(), nil)) == "my name")
+    #expect(f.expr(part(.property, "pnam", of: me(false), nil)) == "name of me")
+    #expect(f.expr(part(.property, "pnam", of: me(false), .possessive)) == "me's name")
+    #expect(f.expr(part(.property, "pnam", of: it(), nil)) == "its name")
+    #expect(f.expr(part(.property, "pnam", of: it(false), nil)) == "name")
+    #expect(f.expr(part(.index, "cobj", of: it(), nil, at: 1)) == "its item 1")
+    // A chain: the compiler reads `'s` with the whole reference before it, when that one has no `of`.
+    #expect(f.expr(part(.property, "pnam", of: part(.index, "cobj", of: x, .possessive, at: 1), .possessive)) == "x's item 1's name")
+    #expect(f.expr(part(.property, "pnam", of: part(.index, "cobj", of: x, nil, at: 1), .possessive)) == "(item 1 of x)'s name")
+    #expect(f.expr(part(.property, "pnam", of: part(.index, "cobj", of: x, .inside, at: 1), .possessive)) == "(item 1 in x)'s name")
+    #expect(f.expr(part(.property, "pnam", of: part(.index, "cobj", of: x, .possessive, at: 1), nil)) == "name of x's item 1")
+    #expect(f.expr(part(.property, "leng", of: part(.property, "pnam", of: x, .possessive), .possessive)) == "x's name's length")
+    #expect(f.expr(part(.property, "leng", of: part(.property, "pnam", of: me(), nil), .possessive)) == "my name's length")
+    #expect(f.expr(part(.property, "leng", of: part(.property, "pnam", of: me(false), nil), .possessive)) == "me's name's length")
+    #expect(f.expr(part(.property, "leng", of: part(.property, "pnam", of: it(), nil), .possessive)) == "its name's length")
+    #expect(f.expr(part(.property, "leng", of: part(.property, "pnam", of: it(false), nil), .possessive)) == "name's length")
+    #expect(f.expr(part(.property, "leng", of: part(.every, "cobj", of: x, .possessive), .possessive)) == "x's every item's length")
+    // An owner that is no reference keeps the parentheses that it needs.
+    #expect(f.expr(part(.property, "leng", of: Binary(op: .concatenate, left: x, right: named("y")), .possessive)) == "(x & y)'s length")
+    #expect(f.expr(part(.property, "leng", of: StringLiteral(value: "abc"), .possessive)) == #""abc"'s length"#)
+    // After `before` and `after`, the compiler reads `x's` with all that is before it: `item after x's item 1` is
+    // `item 1 of (item after x)`. So the object there is written with `of`.
+    let after = Specifier(kind: .after, object: word("cobj"), container: part(.index, "cobj", of: x, .possessive, at: 1))
+    #expect(f.expr(after) == "item after item 1 of x")
+    let before = Specifier(kind: .before, object: word("cobj"), container: part(.property, "pnam", of: me(), nil))
+    #expect(f.expr(before) == "item before name of me")
+    // An end of a range, and a property that is an index, are written with the words of the code.
+    let length = part(.property, "leng", of: named("y"), .possessive)
+    let range = Specifier(kind: .range, object: word("cobj"), container: x, from: NumberLiteral(integer: 1), to: length)
+    #expect(f.expr(range) == "items 1 thru (length of y) of x")
+    let key = Specifier(kind: .index, object: word("cobj"), container: x, from: part(.property, "leng", of: it(), nil))
+    #expect(f.expr(key) == "item length of x")
+}
+
+/** Every object of a class, with the plural name of the class where the source has it (`Specifier.isPlural`). */
+@Test func `every object of a class with the plural name`() throws {
+    let f = try contractFormatter()
+    func every(_ code: StaticString, _ isPlural: Bool?, of container: any Expr? = named("x")) -> String {
+        let node = Specifier(kind: .every, object: word(code), container: container)
+        node.isPlural = isPlural
+        return f.expr(node).text
+    }
+    #expect(every("cobj", nil) == "every item of x")
+    #expect(every("cobj", false) == "every item of x")
+    #expect(every("cobj", true) == "items of x")
+    #expect(every("cwor", true) == "words of x")
+    #expect(every("cpar", true) == "paragraphs of x")
+    #expect(every("cobj", true, of: It()) == "items")
+    // A class that is its own plural has one word for the two, and the source can have `every` before it.
+    #expect(every("ctxt", nil) == "text of x")
+    #expect(every("ctxt", true) == "text of x")
+    #expect(every("ctxt", false) == "every text of x")
+    // A class with no plural name here keeps `every`.
+    #expect(every("zzzz", true) == "every «class zzzz» of x")
+    // Another kind of reference has no such form.
+    let some = Specifier(kind: .some, object: word("cobj"), container: named("x"))
+    some.isPlural = true
+    #expect(f.expr(some) == "some item of x")
+    // With the two forms: `x's items`.
+    let both = Specifier(kind: .every, object: word("cobj"), container: named("x"))
+    both.isPlural = true
+    both.containerForm = .possessive
+    #expect(f.expr(both) == "x's items")
+}

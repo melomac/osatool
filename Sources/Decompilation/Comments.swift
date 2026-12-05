@@ -14,8 +14,10 @@ import Model
 
  The tool prints a script from its code, never from this tree. It only
  takes from it what the code does not have: the comments, the empty
- lines, and where a `using terms from` block ends. A few kinds of
- record are read, and the name of a declaration:
+ lines, where a `using terms from` block ends, and which of several
+ forms with the same code the author wrote (see `SourceForm`,
+ `ExpressionForm`). A few kinds of record are read, and the name of a
+ declaration:
 
  ```
  block (107)     [3] a list of items: lines, statements, declarations
@@ -27,16 +29,26 @@ import Model
  use (120)       [3] the name that it gives to what it uses, or nothing
  using terms from (119)      only its two offsets are read
  if (90), tell (79), get (101)     its type and its two offsets: see `SourceForm`
+ set (114), copy (115)             [4] its target: see `SourceForm.targetArticle`
+ an expression (50, 52, 61 to 69, 72, 110)     its type and its second offset: see `ExpressionForm`
  ```
 
  The type of a line record says what it adds to what it holds:
 
  ```
  0  (* … *)        3  -- …  after the first line of a block      5  parentheses
- 1  -- …           4  (* … *)  after the first line of a block   9  a line that goes on (¬)
- 2  nothing        7  # …  after the first line of a block
+ 1  -- …           4  (* … *)  after the first line of a block   9, 10  a line that goes on (¬)
+ 2  nothing        7  # …  after the first line of a block       256  the word `the` before it
  6  # …
  ```
+
+ The low byte is the type, and the other byte says how a word was
+ written. `set the x to the y` has two records of type 256, with no
+ text: they are the two words `the`, not two `(**)` comments, which
+ have the type 0. The compiler puts a comment in a record of its own,
+ around such a record. So a record with the other byte and no text is
+ no comment: it is the word `the` (see `Statement.isArticle`). One
+ with a text is made by hand, and its text is still printed.
 
  A line record of type 2 that holds nothing is an empty line of the
  source.
@@ -59,6 +71,21 @@ import Model
  place, and nothing else.
  */
 enum SourceTag {
+    /** Every object of a class: `every item of x`. Its type is 1 for the plural name, `items of x`. */
+    static let every: UInt8 = 50
+    /** An object given by its place: `item 1 of x`. Its type says how it was written: see `IndexSpelling`. */
+    static let index: UInt8 = 52
+    /** The comparisons, from `=` (61) to `contains` (69). The type says how one was written: see `ComparisonWording`. */
+    static let comparisons: ClosedRange<UInt8> = 61 ... 69
+    /** `starts with` (67), `ends with` (68) and `contains` (69): the three that have a form with `not` inside. */
+    static let negatedByWord: ClosedRange<UInt8> = 67 ... 69
+    static let not: UInt8 = 72
+    static let me: UInt8 = 102
+    static let it: UInt8 = 103
+    /** A part with its container: `a of b`. Its type says how the container was named: see `ContainerForm`. */
+    static let container: UInt8 = 110
+    static let set: UInt8 = 114
+    static let copy: UInt8 = 115
     static let scriptObject: UInt8 = 104
     static let handler: UInt8 = 105
     static let property: UInt8 = 106
@@ -93,6 +120,58 @@ enum SourceForm {
     case oneLineIf
     case oneLineTell
     case get
+    /**
+     `set the x to 1`, `copy 1 to the x`: the word `the` before a
+     target that has no code of its own. The record of such a target
+     has no offsets, so the word is found with its statement.
+     */
+    case targetArticle
+}
+
+/**
+ A way to write an expression that compiles to the same code as
+ another one. The stored source says which one the author wrote, in
+ the type of a record:
+
+ ```
+ index (52)          first item of x, 1st item of x, front item of x     see `IndexSpelling`
+ every (50)          items of x, for `every item of x`                    type 1
+ container (110)     name in x (256), x's name (3)                        see `ContainerForm`
+                     my name (1), its name (2)                            noted on `me`, on `it`
+ comparison (61-69)  a is b, a is not b, a comes before b                 see `ComparisonWording`
+ not (72)            a does not contain b                                 around `contains`, with no parentheses
+ line (108)          the x                                                type 256, no text
+ ```
+
+ The record has the offset where the code of the expression ends, and
+ the decompiler notes where each expression of the code ends: the
+ form goes to the expression that ends there (see
+ `Decompiler.addForms`). A form is only another spelling. The stored
+ source is data of the file, so the printer uses a form only where it
+ is known to change nothing of the code, and it prints the form of
+ the code alone everywhere else.
+ */
+package enum ExpressionForm: Equatable, Sendable {
+    case index(IndexSpelling)
+    case every(isPlural: Bool)
+    case container(ContainerForm)
+    case possessive
+    case comparison(ComparisonWording)
+    case joinedNot
+    case article
+
+    /** A number for the kind of the form: an expression takes one form of each kind. */
+    var kind: Int {
+        switch self {
+        case .index: 0
+        case .every: 1
+        case .container: 2
+        case .possessive: 3
+        case .comparison: 4
+        case .joinedNot: 5
+        case .article: 6
+        }
+    }
 }
 
 extension Statement {
@@ -110,6 +189,11 @@ extension Statement {
         guard self.isLine else {
             return nil
         }
+        let text = self.commentText
+        // The word `the` before what the record holds.
+        if self.typeInfo > 0xff, text.isEmpty {
+            return nil
+        }
         let kind: CommentKind
         var isHeader = false
         switch self.typeInfo & 0xff {
@@ -121,7 +205,105 @@ extension Statement {
         case 7: (kind, isHeader) = (.hash, true)
         default: return nil
         }
-        return (SourceComment(kind: kind, text: self.commentText), isHeader)
+        return (SourceComment(kind: kind, text: text), isHeader)
+    }
+
+    /**
+     How the record of an object given by its place writes the place,
+     or `nil` for the number after the class. The type is read as a
+     whole number:
+
+     ```
+     0     item 1 of x              256   front item of x
+     1     first item of x          257   back item of x
+                                    258   1st item of x
+     ```
+     */
+    var indexSpelling: IndexSpelling? {
+        switch self.typeInfo {
+        case 1: .word
+        case 256: .front
+        case 257: .back
+        case 258: .number
+        default: nil
+        }
+    }
+
+    /** True for the record of the word `the` before what it holds: a line record of type 256 with no text. */
+    var isArticle: Bool {
+        self.isLine && self.typeInfo == 256 && self.commentText.isEmpty
+    }
+
+    /**
+     The offset where the code of the record ends, or 0 when it has
+     none. The target of `set` has no offsets, and its parts have them:
+
+     ```
+     set the name of the x to y      line (256) 0-0
+                                       container 0-0
+                                         property 78-80      the code of the target ends at 80
+                                         line (256) 77-78
+     ```
+     */
+    var codeEnd: Int {
+        var record = self
+        for _ in 0 ..< 8 {
+            if record.end > 0 {
+                return Int(record.end)
+            }
+            guard
+                record.isLine || record.tag == SourceTag.container, record.children.count > 3,
+                case let .statement(held) = record.children[3]
+            else {
+                return 0
+            }
+            record = held
+        }
+        return 0
+    }
+
+    /**
+     The forms that the record gives to the expressions of its code,
+     each one with the offset where the code of its expression ends:
+     see `ExpressionForm`. A line record is not asked here (see
+     `isArticle`).
+     */
+    var expressionForms: [(form: ExpressionForm, end: Int)] {
+        let end = self.codeEnd
+        switch self.tag {
+        case SourceTag.index:
+            return self.indexSpelling.map { [(.index($0), end)] } ?? []
+        case SourceTag.every where self.typeInfo <= 1:
+            return [(.every(isPlural: self.typeInfo == 1), end)]
+        case SourceTag.container:
+            switch self.typeInfo {
+            case 256:
+                return [(.container(.inside), end)]
+            case 3:
+                return [(.container(.possessive), end)]
+            case 1, 2:
+                // `my x`, `its x`: the word is noted on `me`, or on `it`, which has its own code.
+                guard
+                    self.children.count > 4, case let .statement(owner) = self.children[4],
+                    owner.tag == (self.typeInfo == 1 ? SourceTag.me : SourceTag.it)
+                else {
+                    return []
+                }
+                return [(.possessive, Int(owner.end))]
+            default:
+                return []
+            }
+        case SourceTag.comparisons:
+            return ComparisonWording(rawValue: self.typeInfo).map { [(.comparison($0), end)] } ?? []
+        case SourceTag.not:
+            // `a does not contain b`: with parentheses, a line record of type 5 is between the two.
+            guard self.children.count > 3, case let .statement(inner) = self.children[3], SourceTag.negatedByWord.contains(inner.tag) else {
+                return []
+            }
+            return [(.joinedNot, end)]
+        default:
+            return []
+        }
     }
 
     /** True for a line record that holds nothing and adds nothing: an empty line of the source. */
@@ -226,6 +408,12 @@ struct HandlerSource {
     var usingTerms: [(start: Int, end: Int)] = []
     /** The statements that are written in a form of their own, each with the two offsets of its code: see `SourceForm`. */
     var forms: [(form: SourceForm, start: Int, end: Int)] = []
+    /**
+     The expressions that are written in a form of their own, each
+     with the offset where its code ends: see `ExpressionForm` and
+     `Decompiler.addForms`.
+     */
+    var expressionForms: [(form: ExpressionForm, end: Int)] = []
 
     /** How many comments there are, without the empty lines. */
     var commentCount: Int {
@@ -282,9 +470,15 @@ extension Value {
                         result.forms.append((.oneLineTell, start, end))
                     case SourceTag.get:
                         result.forms.append((.get, start, end))
+                    case SourceTag.set, SourceTag.copy:
+                        // The word `the` before a target with no code of its own: see `SourceForm.targetArticle`.
+                        if record.children.count > 4, case let .statement(target) = record.children[4], target.isArticle, target.codeEnd == 0 {
+                            result.forms.append((.targetArticle, start, end))
+                        }
                     default:
                         break
                     }
+                    result.expressionForms.append(contentsOf: record.expressionForms.filter { $0.end > 0 })
                     for child in record.children.reversed() where child.hasChildren {
                         waiting.append(.visit(child))
                     }
@@ -298,6 +492,10 @@ extension Value {
                     if record.isEmptyLine {
                         result.placed.append(placed)
                     } else {
+                        // The word `the` before a value.
+                        if record.isArticle, record.codeEnd > 0 {
+                            result.expressionForms.append((.article, record.codeEnd))
+                        }
                         waiting.append(.visit(held))
                     }
                     continue
@@ -809,6 +1007,9 @@ extension Decompiler {
             case .oneLineIf: (statement as? If)?.isOnOneLine = true
             case .oneLineTell: (statement as? Tell)?.isOnOneLine = true
             case .get: (statement as? Expression)?.hasGet = true
+            case .targetArticle:
+                (statement as? SetStmt)?.target?.hasArticle = true
+                (statement as? Copy)?.target?.hasArticle = true
             }
         }
         for (order, placed) in comments.enumerated() {

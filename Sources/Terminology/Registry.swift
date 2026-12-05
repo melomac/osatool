@@ -586,6 +586,38 @@ package struct Registry: Sendable {
     }
 
     /**
+     True when `word`, the plural name of the class with `code`, is no
+     other word here: not the name of another class or of a property,
+     not the plural name of another class, not an enumerator and not a
+     command. The compiler keeps one reading for a word, and it is not
+     always the plural:
+
+     ```
+     properties of x      inside a `tell` block, the property of every application
+     folders of x         every folder of x
+     ```
+     */
+    package func isOnlyPlural(_ word: String, of code: Code4) -> Bool {
+        let key = word.lowercased()
+        if self.keywords.contains(key) {
+            return false
+        }
+        if self.terms.contains(where: { $0.key != code && $0.value.lowercased() == key }) {
+            return false
+        }
+        if self.plurals.contains(where: { $0.key != code && $0.value.lowercased() == key }) {
+            return false
+        }
+        if self.classNames.contains(where: { $0.key != code && $0.value.lowercased() == key }) {
+            return false
+        }
+        if self.constants.values.contains(where: { $0.lowercased() == key }) || self.enums.values.contains(where: { $0.lowercased() == key }) {
+            return false
+        }
+        return !self.commands.values.contains { $0.name.lowercased() == key }
+    }
+
+    /**
      What the dictionaries here declare a code as: a class (`true`) or
      a property (`false`). `nil` when they do not tell.
 

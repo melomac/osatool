@@ -16,7 +16,8 @@ import TestSupport
  probe ── osacompile -x ──▶ a.scpt ── osatool ──▶ text
  text ─── osacompile -x ──▶ b.scpt          the same data as a.scpt?
  text ─── osacompile ─────▶ c.scpt ── osadecompile ──▶ the same text?
- probe ── osacompile ─────▶ e.scpt ── osatool ──▶ the same text?
+ probe ── osacompile ─────▶ e.scpt ── osatool --code-only ──▶ the same text?
+                            e.scpt ── osatool ──▶ kept ── osacompile -x ──▶ the same data as a.scpt?
  ```
 
  "The same data" is the whole content of the two files (see
@@ -265,6 +266,24 @@ private func difference(_ probe: Probe) throws -> String? {
     let alone = DecompileOptions(strict: true, comments: false)
     if try decompile(bytes(file("e.scpt")), options: alone).source != decompile(original, options: alone).source {
         return "EDITABLE the script saved editable is printed another way"
+    }
+    // With its stored source, the editable script is printed with the words of the probe: `the`,
+    // `x's y`, `is not`, `first item`. They are other ways to write the same code.
+    let kept: String
+    do {
+        kept = try decompile(bytes(file("e.scpt")), options: DecompileOptions(strict: true)).source
+    } catch {
+        return "KEPT \(error)"
+    }
+    if kept != text {
+        try Data(kept.utf8).write(to: file("kept.applescript"))
+        if let error = try compile(file("kept.applescript"), to: file("f.scpt"), runOnly: true) {
+            return "KEPT the text with the forms of the source does not compile: \(error)\n\(kept)"
+        }
+        if try FAS.parse(bytes(file("f.scpt")), options: ParseOptions()).outline(comparable: true).split(separator: "\n") != want {
+            let changed = zip(lines(text), lines(kept)).filter { $0 != $1 }.map { "\($0.trimmingCharacters(in: .whitespaces))  =>  \($1.trimmingCharacters(in: .whitespaces))" }
+            return "KEPT the text with the forms of the source compiles to other code: " + changed.joined(separator: " | ")
+        }
     }
     return nil
 }

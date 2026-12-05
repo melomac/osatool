@@ -2,7 +2,8 @@
 #
 # Writes the compiled form and the expected source of the scripts with
 # comments and empty lines again: Tests/testdata/comments/<name>.scpt
-# and <name>.expected.applescript, from <name>.applescript.
+# and <name>.expected.applescript, from <name>.applescript. It does
+# the same for Tests/testdata/the, the script with the word `the`.
 #
 # An editable script keeps its comments, its empty lines and where its
 # `using terms from` blocks end, so each one is compiled as an editable
@@ -31,16 +32,17 @@ fi
 swift build
 TOOL=".build/debug/osatool"
 
-for file in Tests/testdata/comments/*.applescript; do
+for file in Tests/testdata/comments/*.applescript Tests/testdata/the/*.applescript; do
     case "$file" in
         *.expected.applescript) continue ;;
     esac
+    folder=$(dirname "$file")
     name=$(basename "$file" .applescript)
     case "$name" in
         run_only_*) flag="-x" ;;
         *) flag="" ;;
     esac
     # shellcheck disable=SC2086
-    osacompile $flag -o "Tests/testdata/comments/$name.scpt" "$file"
-    "$TOOL" decompile --strict "Tests/testdata/comments/$name.scpt" > "Tests/testdata/comments/$name.expected.applescript" 2> /dev/null
+    osacompile $flag -o "$folder/$name.scpt" "$file"
+    "$TOOL" decompile --strict "$folder/$name.scpt" > "$folder/$name.expected.applescript" 2> /dev/null
 done

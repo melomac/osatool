@@ -66,11 +66,254 @@ private func described(_ lines: [PlacedLine]) -> [String] {
     #expect(comment(9) == nil)
     // The low byte is the type: the other one says how a word was written.
     #expect(comment(0x101) == "-- x")
+    // The word `the` before a value has the type 256 and no text: it is no `(**)`, which has the type 0.
+    #expect(comment(0x100, nil) == nil)
+    #expect(comment(0, nil) == "(**)")
+    // No compiler puts a text there: it is still printed.
+    #expect(comment(0x100) == "(* x*)")
     // Another record is no line, whatever its type is.
     guard case let .statement(other) = record(73, type: 1, .null, .null, .null) else {
         return
     }
     #expect(other.comment == nil)
+}
+
+/**
+ The record of an object given by its place says how the source wrote
+ the place, and where its code ends. The specifier that an instruction
+ made there gets the form.
+ */
+@Test func `the form of an object given by its place`() {
+    func spelling(_ type: UInt16) -> IndexSpelling? {
+        guard case let .statement(found) = record(SourceTag.index, type: type) else {
+            return nil
+        }
+        return found.indexSpelling
+    }
+    #expect(spelling(0) == nil)
+    #expect(spelling(1) == .word)
+    #expect(spelling(256) == .front)
+    #expect(spelling(257) == .back)
+    #expect(spelling(258) == .number)
+    // The type is the whole number: no other one is a form.
+    #expect(spelling(2) == nil)
+    #expect(spelling(0x201) == nil)
+
+    // `first item of last item of x`, then `2nd item`, read with `GetData`.
+    let source = block(
+        statement(at: (0, 8), record(SourceTag.index, type: 1, at: (4, 7), .null), record(SourceTag.index, type: 1, at: (1, 4), .null)),
+        statement(at: (8, 14), record(SourceTag.index, type: 258, at: (8, 13), .null)),
+        // No compiler writes two records that end at one offset.
+        statement(at: (14, 20), record(SourceTag.index, type: 1, at: (15, 19), .null), record(SourceTag.index, type: 256, at: (16, 19), .null)),
+    )
+    let found = source.handlerSource.expressionForms
+    #expect(found.map(\.end) == [7, 4, 13, 19, 19])
+    #expect(found.map(\.form) == [.index(.word), .index(.word), .index(.number), .index(.word), .index(.front)])
+    func made(_ end: Int, isRead: Bool = false, kind: SpecifierKind = .index) -> (node: any Expr, end: Int, isRead: Bool) {
+        (Specifier(kind: kind, object: Keyword(fallback: "item"), container: Variable(name: "x"), from: NumberLiteral(integer: 1)), end, isRead)
+    }
+    func spellings(_ nodes: [(node: any Expr, end: Int, isRead: Bool)]) -> [IndexSpelling?] {
+        Decompiler(script: CompiledScript(), options: RebuildOptions()).addForms(found, to: nodes)
+        return nodes.map { ($0.node as? Specifier)?.indexSpelling }
+    }
+    // The record of the value of `return` ends after the `GetData` that reads the value.
+    #expect(spellings([made(4), made(7), made(12, isRead: true), made(12), made(19), made(30), made(7, kind: .every)]) == [.word, .word, .number, nil, nil, nil, nil])
+    // An expression that ends there has the record.
+    #expect(spellings([made(12, isRead: true), made(13)]) == [nil, .number])
+}
+
+/**
+ The records that say how the source wrote an expression: the type of
+ each one is the form, and its second offset is where the code of the
+ expression ends.
+ */
+@Test func `the form of an expression in its record`() {
+    func forms(_ value: Value) -> [ExpressionForm] {
+        guard case let .statement(found) = value else {
+            return []
+        }
+        return found.expressionForms.map(\.form)
+    }
+    func ends(_ value: Value) -> [Int] {
+        guard case let .statement(found) = value else {
+            return []
+        }
+        return found.expressionForms.map(\.end)
+    }
+    // `every item of x`, `items of x`.
+    #expect(forms(record(SourceTag.every, type: 0, at: (1, 4), .null)) == [.every(isPlural: false)])
+    #expect(forms(record(SourceTag.every, type: 1, at: (1, 4), .null)) == [.every(isPlural: true)])
+    #expect(ends(record(SourceTag.every, type: 1, at: (1, 4), .null)) == [4])
+    #expect(forms(record(SourceTag.every, type: 2, at: (1, 4), .null)).isEmpty)
+    // `name of x` (0), `name in x` (256), `x's name` (3).
+    let property = record(49, at: (2, 4), .null)
+    let owner = record(111, at: (1, 2))
+    #expect(forms(record(SourceTag.container, type: 0, at: (1, 4), property, owner)).isEmpty)
+    #expect(forms(record(SourceTag.container, type: 256, at: (1, 4), property, owner)) == [.container(.inside)])
+    #expect(forms(record(SourceTag.container, type: 3, at: (1, 4), property, owner)) == [.container(.possessive)])
+    #expect(forms(record(SourceTag.container, type: 4, at: (1, 4), property, owner)).isEmpty)
+    // `my name` (1) and `its name` (2): the form is the one of `me`, of `it`, at the offset after its own instruction.
+    let me = record(SourceTag.me, at: (1, 2))
+    let it = record(SourceTag.it, at: (1, 2))
+    #expect(forms(record(SourceTag.container, type: 1, at: (1, 4), property, me)) == [.possessive])
+    #expect(ends(record(SourceTag.container, type: 1, at: (1, 4), property, me)) == [2])
+    #expect(forms(record(SourceTag.container, type: 2, at: (1, 4), property, it)) == [.possessive])
+    // The type and the owner must agree.
+    #expect(forms(record(SourceTag.container, type: 1, at: (1, 4), property, it)).isEmpty)
+    #expect(forms(record(SourceTag.container, type: 2, at: (1, 4), property, owner)).isEmpty)
+    #expect(forms(record(SourceTag.container, type: 1, at: (1, 4), property)).isEmpty)
+    // A comparison written with words.
+    #expect(forms(record(61, type: 0, at: (1, 5), .null, .null)).isEmpty)
+    #expect(forms(record(61, type: 1, at: (1, 5), .null, .null)) == [.comparison(.words)])
+    #expect(forms(record(61, type: 3, at: (1, 5), .null, .null)) == [.comparison(.short)])
+    #expect(forms(record(62, type: 256, at: (1, 5), .null, .null)) == [.comparison(.other)])
+    #expect(forms(record(65, type: 257, at: (1, 5), .null, .null)) == [.comparison(.order)])
+    #expect(forms(record(69, type: 1, at: (1, 5), .null, .null)) == [.comparison(.words)])
+    #expect(forms(record(61, type: 2, at: (1, 5), .null, .null)).isEmpty)
+    // `and` (70) and `&` (98) are no comparison.
+    #expect(forms(record(70, type: 1, at: (1, 5), .null, .null)).isEmpty)
+    #expect(forms(record(98, type: 1, at: (1, 5), .null, .null)).isEmpty)
+    // `a does not contain b`: `not` directly around the test. With parentheses in the source, a line record is between.
+    let contains = record(69, at: (1, 5), .null, .null)
+    #expect(forms(record(SourceTag.not, at: (1, 6), contains)) == [.joinedNot])
+    #expect(ends(record(SourceTag.not, at: (1, 6), contains)) == [6])
+    #expect(forms(record(SourceTag.not, at: (1, 6), record(67, at: (1, 5), .null, .null))) == [.joinedNot])
+    #expect(forms(record(SourceTag.not, at: (1, 6), line(type: 5, at: (1, 5), holds: contains))).isEmpty)
+    #expect(forms(record(SourceTag.not, at: (1, 6), record(61, at: (1, 5), .null, .null))).isEmpty)
+    #expect(forms(record(SourceTag.not, at: (1, 6))).isEmpty)
+
+    // The word `the` is a line record of type 256 with no text around what it holds.
+    func isArticle(_ value: Value) -> Bool {
+        guard case let .statement(found) = value else {
+            return false
+        }
+        return found.isArticle
+    }
+    #expect(isArticle(line(type: 256, holds: owner)))
+    #expect(!isArticle(line(type: 256, holds: owner, " x")))
+    #expect(!isArticle(line(type: 0, holds: owner)))
+    #expect(!isArticle(line(type: 257, holds: owner)))
+    #expect(!isArticle(record(73, type: 256, .null, .null, .null)))
+
+    // The offset where the code ends: the one of the record, or the one of what it holds when it has none.
+    func codeEnd(_ value: Value) -> Int {
+        guard case let .statement(found) = value else {
+            return -1
+        }
+        return found.codeEnd
+    }
+    #expect(codeEnd(owner) == 2)
+    #expect(codeEnd(line(type: 256, at: (1, 2), holds: owner)) == 2)
+    // `set the name of the x to y`: the target and its container record have no offsets, and the property has them.
+    let target = line(type: 256, holds: record(SourceTag.container, record(49, at: (78, 80), .null), line(type: 256, at: (77, 78), holds: record(111, at: (77, 78)))))
+    #expect(codeEnd(target) == 80)
+    // `set the x to y`: a variable has no code of its own.
+    #expect(codeEnd(line(type: 256, holds: record(111))) == 0)
+    #expect(codeEnd(record(73)) == 0)
+}
+
+/** The forms of a handler, read from its stored source, and given to the expressions that the code makes. */
+@Test func `the forms of the expressions of a handler`() {
+    let source = block(
+        // set the z to the x's name
+        record(
+            SourceTag.set, at: (0, 6),
+            line(type: 256, at: (1, 4), holds: record(SourceTag.container, type: 3, at: (1, 4), record(49, at: (2, 4), .null), record(111, at: (1, 2)))),
+            line(type: 256, holds: record(111)),
+        ),
+        // copy my q to the name of x: the target has code of its own, so its word is found like the one of a value.
+        record(
+            SourceTag.copy, at: (6, 20),
+            record(SourceTag.container, type: 1, at: (6, 9), record(49, at: (7, 9), .null), record(SourceTag.me, at: (6, 7))),
+            line(type: 256, holds: record(SourceTag.container, record(49, at: (11, 13), .null), record(111, at: (10, 11)))),
+        ),
+        // if a is not b then …, with `x does not contain every item of y`.
+        statement(
+            at: (20, 40),
+            record(62, type: 256, at: (20, 24), record(111, at: (20, 21)), record(111, at: (21, 22))),
+            record(SourceTag.not, at: (24, 32), record(69, at: (24, 31), record(111, at: (24, 25)), record(SourceTag.every, type: 1, at: (25, 30), .null))),
+        ),
+    )
+    let found = source.handlerSource
+    #expect(found.forms.map(\.form) == [.targetArticle])
+    #expect(found.forms.map(\.start) == [0])
+    #expect(found.forms.map(\.end) == [6])
+    let forms = found.expressionForms
+    func ends(_ form: ExpressionForm) -> [Int] {
+        forms.filter { $0.form == form }.map(\.end)
+    }
+    #expect(ends(.article) == [4, 13])
+    #expect(ends(.container(.possessive)) == [4])
+    #expect(ends(.possessive) == [7])
+    #expect(ends(.comparison(.other)) == [24])
+    #expect(ends(.joinedNot) == [32])
+    #expect(ends(.every(isPlural: true)) == [30])
+    #expect(forms.count == 7)
+
+    // Each expression takes the forms at its offset, when it is of the kind that the form is for.
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    let name = Specifier(kind: .property, object: Keyword(fallback: "name"), container: Variable(name: "x"))
+    let owner = Me()
+    let test = Binary(op: .notEqual, left: Variable(name: "a"), right: Variable(name: "b"))
+    let items = Specifier(kind: .every, object: Keyword(fallback: "item"), container: Variable(name: "y"))
+    let not = Unary(op: .not, value: Binary(op: .contains, left: Variable(name: "x"), right: items))
+    let other = Variable(name: "z")
+    decompiler.addForms(forms, to: [(name, 4, true), (owner, 7, false), (other, 13, false), (test, 24, false), (items, 30, false), (not, 32, false)])
+    #expect(name.hasArticle)
+    #expect(name.containerForm == .possessive)
+    #expect(owner.isPossessive)
+    #expect(!owner.hasArticle)
+    #expect(other.hasArticle)
+    #expect(test.wording == .other)
+    #expect(items.isPlural == true)
+    #expect(items.containerForm == nil)
+    #expect(not.isJoined)
+
+    // A form for another kind of expression does nothing.
+    let minus = Unary(op: .negate, value: Variable(name: "a"))
+    let sum = Binary(op: .add, left: Variable(name: "a"), right: Variable(name: "b"))
+    let some = Specifier(kind: .some, object: Keyword(fallback: "item"), container: Variable(name: "y"))
+    let plain = Variable(name: "v")
+    decompiler.addForms(
+        [(.joinedNot, 1), (.comparison(.short), 2), (.every(isPlural: true), 3), (.index(.word), 3), (.possessive, 4), (.container(.inside), 4)],
+        to: [(minus, 1, false), (sum, 2, false), (some, 3, false), (plain, 4, false)],
+    )
+    #expect(!minus.isJoined)
+    // The wording is kept on any operation, and only a comparison is printed with it.
+    #expect(sum.wording == .short)
+    #expect(some.isPlural == nil)
+    #expect(some.indexSpelling == nil)
+    #expect(!plain.hasArticle)
+
+    // Two records of one kind at one offset that say two forms give no form of that kind: no compiler
+    // writes them. The other kinds stay.
+    let twice = Binary(op: .equal, left: Variable(name: "a"), right: Variable(name: "b"))
+    decompiler.addForms([(.comparison(.short), 9), (.comparison(.words), 9), (.article, 9)], to: [(twice, 9, false)])
+    #expect(twice.wording == nil)
+    #expect(twice.hasArticle)
+    let thrice = Binary(op: .equal, left: Variable(name: "a"), right: Variable(name: "b"))
+    decompiler.addForms([(.comparison(.short), 9), (.comparison(.words), 9), (.comparison(.short), 9)], to: [(thrice, 9, false)])
+    #expect(thrice.wording == nil)
+    // Two that say the same form are one: `the x's the name` has two records for `the` at the end of the name.
+    let same = Specifier(kind: .property, object: Keyword(fallback: "name"), container: Variable(name: "x"))
+    decompiler.addForms([(.article, 5), (.container(.possessive), 5), (.article, 5)], to: [(same, 5, false)])
+    #expect(same.hasArticle)
+    #expect(same.containerForm == .possessive)
+
+    // The record of the value of `return` ends after the `GetData` that reads the value.
+    let result = Keyword(fallback: "result")
+    let after = Variable(name: "w")
+    decompiler.addForms([(.article, 13)], to: [(result, 12, true)])
+    #expect(result.hasArticle)
+    // An expression that ends there has the record.
+    let read = Keyword(fallback: "result")
+    decompiler.addForms([(.article, 13)], to: [(read, 12, true), (after, 13, false)])
+    #expect(!read.hasArticle)
+    #expect(after.hasArticle)
+    // With no `GetData` after it, an expression takes nothing from the next offset.
+    let unread = Variable(name: "u")
+    decompiler.addForms([(.article, 13)], to: [(unread, 12, false)])
+    #expect(!unread.hasArticle)
 }
 
 /** When the text in UTF-16 is not there, the other form of the text is read. */

@@ -502,7 +502,7 @@ on t(x)
         property class : 5
 
         on f()
-            return {name, size, q, class of me}
+            return {name, size, q, my class}
         end f
     end script
     tell application "Finder"

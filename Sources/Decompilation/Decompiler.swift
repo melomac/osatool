@@ -19,6 +19,13 @@ package struct RebuildOptions {
      `SourceTag`, `SourceForm`.
      */
     package var comments: Bool
+    /**
+     For the tests: these forms are given to every expression of the
+     code that can take them, as a stored source made by hand could
+     say. The printed text must still compile to the same code: see
+     `ExpressionForm`.
+     */
+    package var forcedForms: [ExpressionForm]?
 
     package init(strict: Bool = false, terms: Registry? = nil, comments: Bool = true) {
         self.strict = strict
@@ -1528,6 +1535,7 @@ final class Decompiler {
         let kept = self.options.comments && !isInitializer ? self.storedSource(of: function) : HandlerSource()
         if plan == nil, !usesOtherValues {
             state.usingTermsEnds = kept.usingTerms.count <= maximumUsingTermsBlocks ? kept.usingTerms : []
+            state.notesMade = !kept.expressionForms.isEmpty || self.options.forcedForms != nil
         }
         if try self.read(decoded.instructions, state, usesOtherValues ? [] : stack.depths) {
             usesOtherValues = true
@@ -1547,6 +1555,10 @@ final class Decompiler {
         // no compiler wrote, the lines that the tool adds must not be taken for those of the file.
         if plan == nil, !usesOtherValues, !state.usesOtherValues {
             self.addComments(kept, to: handler, of: function, &state.places)
+            self.addForms(kept.expressionForms + (self.options.forcedForms ?? []).flatMap { form in state.made.map { (form, $0.end) } }, to: state.made)
+            if self.options.forcedForms?.contains(.article) == true {
+                Self.addTargetArticles(handler.body)
+            }
         } else if kept.commentCount > 0 {
             self.report(function.offset, "the file keeps comments for this handler (\(kept.commentCount)): they are not printed, because its code is not what a compiler writes")
         }
@@ -1632,6 +1644,112 @@ final class Decompiler {
     }
 
     /**
+     Gives to the expressions of a handler the form that the stored
+     source has for each one (see `ExpressionForm`).
+
+     A record of the stored source has the offsets of its code, and
+     its second offset is the one after the instruction that makes the
+     expression:
+
+     ```
+     0001  PushLiteral 'cobj'        first item of x
+     0002  Push1                     record 52, type 1, offsets 1 to 4
+     0003  MakeObjectAlias index
+     0004  …
+     ```
+
+     The value of a `return` statement is different: the record of
+     the whole value ends after the `GetData` that reads it, and the
+     records inside it end where their code ends.
+
+     ```
+     0000  PushVariable x            return x's first item
+     0001  PushLiteral 'cobj'        record 110 (`x's …`), type 3, offsets 0 to 5
+     0002  Push1                     record 52 (`first item`), type 1, offsets 1 to 4
+     0003  MakeObjectAlias index
+     0004  GetData
+     0005  Return
+     ```
+
+     `GetData` makes no expression. So an expression that it reads
+     also takes the forms that end after it, when no expression ends
+     there.
+
+     One instruction makes one expression, so the offset names the
+     expression. Two records of one kind with one offset that say two
+     forms are not what a compiler writes: neither is used. Two that
+     say the same form are one: `the x's the name` has two records for
+     `the` that end at one offset. A form goes only to an expression of
+     the kind that it needs, and the printer then uses it only where
+     it changes nothing of the code.
+     */
+    func addForms(_ forms: [(form: ExpressionForm, end: Int)], to made: [(node: any Expr, end: Int, isRead: Bool)]) {
+        guard !forms.isEmpty, !made.isEmpty else {
+            return
+        }
+        // The form of each kind at each offset, without the kinds that have two forms there.
+        var found: [Int: [Int: ExpressionForm]] = [:]
+        var refused: [(end: Int, kind: Int)] = []
+        for (form, end) in forms {
+            if let other = found[end]?[form.kind], other != form {
+                refused.append((end, form.kind))
+            }
+            found[end, default: [:]][form.kind] = form
+        }
+        for (end, kind) in refused {
+            found[end]?[kind] = nil
+        }
+        let ends = Set(made.map(\.end))
+        for (node, end, isRead) in made {
+            var here = found[end] ?? [:]
+            if isRead, !ends.contains(end + 1), let after = found[end + 1] {
+                here.merge(after) { first, _ in first }
+            }
+            for form in here.values {
+                Self.apply(form, to: node)
+            }
+        }
+    }
+
+    /** Notes a form on an expression, when the expression is of the kind that the form needs. */
+    /** For the tests: gives the word `the` to the target of every `set` and `copy`, as `SourceForm.targetArticle` does for one. */
+    static func addTargetArticles(_ statements: [any Stmt]) {
+        for statement in statements {
+            (statement as? SetStmt)?.target?.hasArticle = true
+            (statement as? Copy)?.target?.hasArticle = true
+            for body in statement.bodies {
+                self.addTargetArticles(body)
+            }
+        }
+    }
+
+    static func apply(_ form: ExpressionForm, to node: any Expr) {
+        switch form {
+        case let .index(spelling):
+            if let part = node as? Specifier, part.kind == .index {
+                part.indexSpelling = spelling
+            }
+        case let .every(isPlural):
+            if let part = node as? Specifier, part.kind == .every {
+                part.isPlural = isPlural
+            }
+        case let .container(form):
+            (node as? Specifier)?.containerForm = form
+        case .possessive:
+            (node as? Me)?.isPossessive = true
+            (node as? It)?.isPossessive = true
+        case let .comparison(wording):
+            (node as? Binary)?.wording = wording
+        case .joinedNot:
+            if let test = node as? Unary, test.op == .not {
+                test.isJoined = true
+            }
+        case .article:
+            node.hasArticle = true
+        }
+    }
+
+    /**
      Reads instructions into a state, one after the other, then closes
      the blocks that are still open and makes the last statement.
 
@@ -1657,6 +1775,7 @@ final class Decompiler {
                 state.startsStatement = false
             }
             state.offset = inst.offset
+            state.instructionEnd = inst.end
             state.following = index + 1 < instructions.count ? instructions[index + 1].opcode : nil
             do {
                 try state.instruction(inst)
@@ -1666,6 +1785,7 @@ final class Decompiler {
                     throw error
                 }
             }
+            state.noteMade()
             // The values held here are compared with those the system holds: see `stackCheck`.
             if !differs, depths.indices.contains(index), let depth = depths[index], !depth.fits(state.stack.count) {
                 differs = true

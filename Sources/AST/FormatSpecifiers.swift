@@ -31,7 +31,11 @@ extension SourceFormatter {
         case .range:
             self.inContainer(self.rangeClass(node) + " " + self.rangeBounds(node), node)
         case .index:
-            self.inContainer(self.referenceClass(node, .reference) + " " + self.selector(node.from), node)
+            if let ordinal = self.ordinal(node) {
+                self.inContainer(ordinal + " " + self.referenceClass(node, .reference), node)
+            } else {
+                self.inContainer(self.referenceClass(node, .reference) + " " + self.selector(node.from), node)
+            }
         case .key:
             self.keySpecifier(node)
         case .property:
@@ -49,11 +53,11 @@ extension SourceFormatter {
                 self.inContainer(self.propertyTerm(node.object), node)
             }
         case .every:
-            self.inContainer(self.isBarePlural(node) ? self.classTerm(node.object) : "every " + self.referenceClass(node), node)
+            self.inContainer(self.everyClass(node), node)
         case .before:
-            self.relativeClass(node) + "before " + self.expr(node.container, .reference)
+            self.relativeClass(node) + "before " + self.relativeBase(node.container)
         case .after:
-            self.relativeClass(node) + "after " + self.expr(node.container, .reference)
+            self.relativeClass(node) + "after " + self.relativeBase(node.container)
         case .beginning:
             "beginning of " + self.expr(node.container, .reference)
         case .end:
@@ -365,14 +369,79 @@ extension SourceFormatter {
     func inContainer(_ text: SourceText, _ node: Specifier) -> SourceText {
         guard
             let container = node.container,
-            !(container is It),
             container !== self.unnamed
         else {
             return text
         }
+        if let target = container as? It {
+            return target.isPossessive && !self.plainContainers ? "its " + text : text
+        }
+        if let owner = container as? Me, owner.isPossessive, !self.plainContainers {
+            return "my " + text
+        }
+        if node.containerForm == .possessive, !self.plainContainers {
+            return self.owner(container, ofPart: true) + "'s " + text
+        }
         // `out of x` is the property `out`: `|out| of x` (see `before`).
-        let head = self.before(text, "of", barred: self.barring.specifier(node.withoutContainer))
-        return head + " of " + self.expr(container, .reference)
+        let word: SourceText = node.containerForm == .inside ? "in" : "of"
+        let head = self.before(text, word, barred: self.barring.specifier(node.withoutContainer))
+        return head + " " + word + " " + self.expr(container, .reference)
+    }
+
+    /**
+     Prints the object that a relative form starts from: `window 1` in
+     `window after window 1`.
+
+     There the compiler reads `x's` with all that is before it:
+
+     ```
+     item after item 1 of x       the item after one item of x
+     item after x's item 1        item 1 of (item after x)
+     ```
+
+     So no container is written `x's` in that object, whatever the
+     stored source says: see `plainContainers`.
+     */
+    func relativeBase(_ base: any Expr?) -> SourceText {
+        var inside = self
+        inside.plainContainers = true
+        return inside.expr(base, .reference)
+    }
+
+    /**
+     Prints the class of every object of a class: `every item`, or the
+     plural name, `items`.
+
+     The two are the same code, and the stored source of an editable
+     script says which one the author wrote (`Specifier.isPlural`).
+     The plural name is printed only when the dictionaries have one
+     for the word of the class, and when that name is nothing else
+     there (see `Registry.isOnlyPlural`). From the code alone, `every`
+     is printed, but for a class that is its own plural (see
+     `isBarePlural`).
+     */
+    func everyClass(_ node: Specifier) -> SourceText {
+        if node.isPlural == true, let plural = self.pluralClass(node) {
+            return plural
+        }
+        // A class that is its own plural has one word for the two: `text of x`.
+        if node.isPlural != false, self.isBarePlural(node) {
+            return self.classTerm(node.object)
+        }
+        return "every " + self.referenceClass(node)
+    }
+
+    /** The plural name of the class of a reference, or `nil` when it has none that can be printed: see `everyClass`. */
+    func pluralClass(_ node: Specifier) -> SourceText? {
+        let name = self.referenceClass(node)
+        guard
+            let keyword = node.object as? Keyword, keyword.fallback.isEmpty, case let .four(code)? = keyword.code,
+            let terms = self.terms, terms.term(code) == name.text, let plural = terms.plural(code),
+            plural.lowercased() != name.text.lowercased(), terms.isOnlyPlural(plural, of: code)
+        else {
+            return nil
+        }
+        return SourceText(plural, .type)
     }
 
     /**
@@ -408,8 +477,11 @@ extension SourceFormatter {
      */
     func rangeBounds(_ node: Specifier) -> SourceText {
         let container = node.container ?? self.unnamed
-        let from = self.rangeEnd(node.from, in: container)
-        let to = self.rangeEnd(node.to, in: container)
+        // An end is a part of the container, which it does not name: its words are the ones of the code.
+        var plain = self
+        plain.plainContainers = true
+        let from = plain.rangeEnd(node.from, in: container)
+        let to = plain.rangeEnd(node.to, in: container)
         if let container, self.part(node.from, of: container) != nil {
             return "from " + from + " to " + to
         }
@@ -456,7 +528,7 @@ extension SourceFormatter {
             }
         }
         if let global = end as? Keyword, global.isPart {
-            return self.expr(global)
+            return self.bare(global)
         }
         return self.term(self.gettingTarget(end) { $0 === container } ?? end)
     }
@@ -478,7 +550,9 @@ extension SourceFormatter {
         guard let above = self.part(inner, of: container) else {
             return nil
         }
-        return Specifier(kind: value.kind, object: value.object, container: above, from: value.from, to: value.to, keyName: value.keyName)
+        let copy = Specifier(kind: value.kind, object: value.object, container: above, from: value.from, to: value.to, keyName: value.keyName)
+        copy.takeForms(of: value)
+        return copy
     }
 
     /**
@@ -510,7 +584,93 @@ extension SourceFormatter {
         guard let part = value as? Specifier, let above = self.gettingTarget(part.container, unless: isPlace) else {
             return nil
         }
-        return Specifier(kind: part.kind, object: part.object, container: above, from: part.from, to: part.to, keyName: part.keyName)
+        let copy = Specifier(kind: part.kind, object: part.object, container: above, from: part.from, to: part.to, keyName: part.keyName)
+        copy.takeForms(of: part)
+        return copy
+    }
+
+    /**
+     The word that says the place of an object before its class, when
+     the source wrote the object that way (see `IndexSpelling`), or
+     `nil` for the form with the number after the class.
+
+     ```
+     first word of x      word 1 of x          1st word of x       front word of x
+     last word of x       word -1 of x         -1th word of x      back word of x
+     ```
+
+     The compiler was asked: each form compiles to the same code as
+     the number after the class. The stored source is data of the
+     file, so a form is used only where the code has what it needs:
+
+     - the class is a word, or a code between `«` and `»`. After
+       `first` the compiler wants the name of a class: `first |a| of x`
+       does not compile;
+     - the place is a whole number that is written in the code, and
+       the form can say it: `first` … `tenth` for 1 … 10, `last` and
+       `back` for -1, `front` for 1.
+
+     - the class is not its own plural (see `Registry.isOwnPlural`).
+       For such a class the compiler takes `first text of x` and
+       refuses `last text of x`, `front text of x` and
+       `back styled text of x`: "Expected class name but found plural
+       class name." So such a class keeps the number after it.
+
+     The number form ends as Apple's tools end it: `1st`, `2nd`,
+     `3rd`, `11th`, `21st`, and `th` for a number that is not above 0.
+     */
+    func ordinal(_ node: Specifier) -> SourceText? {
+        guard
+            let spelling = node.indexSpelling, node.kind == .index, let keyword = node.object as? Keyword,
+            let place = node.from?.wholeNumber
+        else {
+            return nil
+        }
+        // With no dictionary, the class is printed with its code, which every form takes.
+        if case let .four(code)? = keyword.code, let terms = self.terms {
+            if terms.isOwnPlural(code) {
+                return nil
+            }
+            // A class of an application with one word for one and for many.
+            if let name = terms.term(code), terms.plural(code)?.lowercased() == name.lowercased() {
+                return nil
+            }
+        }
+        let word: String
+        switch spelling {
+        case .word:
+            let words = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"]
+            if place == -1 {
+                word = "last"
+            } else if place >= 1, place <= 10 {
+                word = words[Int(place) - 1]
+            } else {
+                return nil
+            }
+        case .number:
+            let ending = if place <= 0 || (11 ... 13).contains(place % 100) {
+                "th"
+            } else {
+                switch place % 10 {
+                case 1: "st"
+                case 2: "nd"
+                case 3: "rd"
+                default: "th"
+                }
+            }
+            word = "\(place)" + ending
+        case .front:
+            guard place == 1 else {
+                return nil
+            }
+            word = "front"
+        case .back:
+            guard place == -1 else {
+                return nil
+            }
+            word = "back"
+        }
+        return SourceText(syntax: word)
     }
 
     /**
@@ -547,17 +707,20 @@ extension SourceFormatter {
      */
     func selector(_ expression: any Expr?) -> SourceText {
         if let minus = expression as? Unary, minus.op == .negate, minus.value is NumberLiteral || minus.value is Variable {
-            return self.expr(expression)
+            return self.bare(expression)
         }
         // A word given by its code is one term. So is a property of the
         // target, written as its word alone: `character id of x`.
         if expression is Keyword {
-            return self.expr(expression)
+            return self.bare(expression)
         }
         if let property = expression as? Specifier, property.kind == .property, property.container == nil || property.container is It,
            !self.needsIts(property), self.rawPluralProperty(property) == nil
         {
-            return self.expr(expression)
+            // The word alone: `character its id of x` does not compile.
+            var plain = self
+            plain.plainContainers = true
+            return plain.bare(expression)
         }
         return self.term(expression)
     }
@@ -693,6 +856,21 @@ private extension Specifier {
 
     /** A copy that names no container: `word 2 of x` gives `word 2`. */
     var withoutContainer: Specifier {
-        Specifier(kind: self.kind, object: self.object, container: nil, from: self.from, to: self.to, keyName: self.keyName)
+        let copy = Specifier(kind: self.kind, object: self.object, container: nil, from: self.from, to: self.to, keyName: self.keyName)
+        copy.takeForms(of: self)
+        return copy
+    }
+}
+
+extension Expr {
+    /** The whole number that the expression writes, `3` or `-1`, or `nil` for a real number and for any other expression. */
+    var wholeNumber: Int64? {
+        if let number = self as? NumberLiteral {
+            return number.isReal ? nil : number.integer
+        }
+        if let minus = self as? Unary, minus.op == .negate, let number = minus.value as? NumberLiteral, !number.isReal, number.integer != .min {
+            return -number.integer
+        }
+        return nil
     }
 }

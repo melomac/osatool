@@ -389,6 +389,41 @@ let fixture = """
 }
 
 /**
+ `items of x` is printed for `every item of x` where the source has it
+ (see `SourceFormatter.everyClass`). The compiler keeps one reading
+ for a word, so the plural name is used only when the word is nothing
+ else where the script is.
+ */
+@Test func `a plural name that is another word is not used`() throws {
+    var registry = try Registry.default()
+    #expect(registry.isOnlyPlural("items", of: "cobj"))
+    #expect(registry.isOnlyPlural("Items", of: "cobj"))
+    #expect(registry.isOnlyPlural("words", of: "cwor"))
+    // `text` is the class too, and a keyword.
+    #expect(!registry.isOnlyPlural("text", of: "ctxt"))
+    let rests = try Command(code: EventCode(parsing: "FARMrest"), name: "rests")
+    registry.add(ScriptingDictionary(
+        name: "Farm", commands: [rests.code: rests],
+        terms: ["goat": "goat", "cow ": "cow", "milk": "cows", "hors": "horse", "pony": "pony", "hen ": "hen", "rest": "rest", "en  ": "en"],
+        enums: ["hens": "hens"],
+        plurals: ["goat": "goats", "cow ": "cows", "hors": "horses", "pony": "horses", "hen ": "hens", "rest": "rests", "en  ": "end"],
+    ))
+    let farm = registry.scoped(to: "Farm")
+    #expect(farm.isOnlyPlural("goats", of: "goat"))
+    // The words of the language are still plural names there.
+    #expect(farm.isOnlyPlural("items", of: "cobj"))
+    // The name of another class or property.
+    #expect(!farm.isOnlyPlural("cows", of: "cow "))
+    // The plural name of two classes.
+    #expect(!farm.isOnlyPlural("horses", of: "hors"))
+    #expect(!farm.isOnlyPlural("horses", of: "pony"))
+    // An enumerator, a command, a keyword of the language.
+    #expect(!farm.isOnlyPlural("hens", of: "hen "))
+    #expect(!farm.isOnlyPlural("rests", of: "rest"))
+    #expect(!farm.isOnlyPlural("end", of: "en  "))
+}
+
+/**
  Before a constant, the compiler reads the class with the code `ctxt`
  as the class and stores a reference: `text of "abc"`
  (`UASComponent_ConstantFold`). Measured with `osacompile` for the

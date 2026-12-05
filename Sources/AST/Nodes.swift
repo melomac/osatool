@@ -31,10 +31,24 @@ package protocol Expr: Node {
      `rewrite(child)`, in order. A node without children does nothing.
      */
     func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?)
+
+    /**
+     True when the source has the word `the` before the expression:
+     `the x`, `the name of x`. The word changes nothing of the code,
+     and the stored source of an editable script keeps it (see
+     `SourceFormatter.article`). A node of a kind that has no such
+     word is always false.
+     */
+    var hasArticle: Bool { get set }
 }
 
 package extension Expr {
     func rewriteChildren(_: (any Expr?) -> (any Expr)?) {}
+
+    var hasArticle: Bool {
+        get { false }
+        set {}
+    }
 }
 
 /** A node that is one statement line or one block. */

@@ -15,6 +15,7 @@ import Foundation
  ├─ backrefs/                  scripts whose script objects point back to their parent
  ├─ probes/                    small scripts, one for each form of the language
  ├─ comments/                  scripts that keep comments and empty lines: source, compiled form, expected source
+ ├─ the/                       a script that keeps the word `the` before its values
  ├─ uses/                      scripts with `use` lines for a script library, compiled once with the library
  ├─ remote/                    a script with an application of another machine, compiled once
  ├─ jxa/                       <name>.scpt + <name>.js, JavaScript for Automation
