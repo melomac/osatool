@@ -5,8 +5,9 @@ import Foundation
  The entry point of the tool.
 
  ```
- osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] [--color <when>] <file>
- osatool disassemble [--strict] [--json] [--color <when>] <file>
+ osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] [--script <name>] [--color <when>] <file>
+ osatool disassemble [--strict] [--json] [--script <name>] [--color <when>] <file>
+ osatool list        <file>
  osatool learn       [--output <file>] <path> ...
  ```
 
@@ -15,7 +16,10 @@ import Foundation
  64 when the command line is wrong.
 
  `<file>` is a compiled script, the folder of a script bundle (`.scptd`)
- or of an applet (`.app`), or `-` for standard input.
+ or of an applet (`.app`), or `-` for standard input. It can also be
+ what holds a script in another way: a file with a resource fork, a
+ resource file, any folder, a file with a script inside its data.
+ `list` names the scripts that it holds, and `--script` chooses one.
 
  ArgumentParser also gives two options of its own: `--version` prints
  the version, and `--generate-completion-script <shell>` prints the
@@ -32,6 +36,7 @@ struct OSATool: ParsableCommand {
         subcommands: [
             Decompile.self,
             Disassemble.self,
+            ListScripts.self,
             Learn.self,
         ],
     )

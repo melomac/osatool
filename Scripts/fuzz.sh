@@ -8,7 +8,7 @@
 #                                        use 8 processes and go on after a finding
 #   Scripts/fuzz.sh Fuzz/artifacts/crash-…   run one saved input again
 #
-# There are three targets. The first word chooses one:
+# There are four targets. The first word chooses one:
 #
 #   Scripts/fuzz.sh scripts …       compiled scripts: disassemble and decompile
 #                                   (the default, when the first word is no target)
@@ -17,6 +17,9 @@
 #                                   its statements
 #   Scripts/fuzz.sh terminology …   the files `osatool learn` reads: a saved
 #                                   terminology file, a .sdef, a script suite
+#   Scripts/fuzz.sh containers …    the files that hold a script: a resource
+#                                   fork, an AppleDouble file, a script inside
+#                                   other data
 #
 # Every other argument is given to libFuzzer as is (see `-help=1`).
 #
@@ -24,15 +27,18 @@
 #   Fuzz/corpus               inputs libFuzzer keeps between runs, for scripts
 #   Fuzz/corpus-bytecode      the same, for bytecode
 #   Fuzz/corpus-terminology   the same, for terminology
+#   Fuzz/corpus-containers    the same, for containers
 #   Fuzz/artifacts            inputs that crash, hang or use too much memory;
 #                             the name of a terminology finding starts with
-#                             `terminology-`, and the one of a bytecode
-#                             finding with `bytecode-`
+#                             `terminology-`, the one of a bytecode finding
+#                             with `bytecode-`, and the one of a containers
+#                             finding with `containers-`
 #
 # Seeds are copied into the corpus at every start, so a new test file is
 # fuzzed too: the sample scripts, the compiled probes and the scripts with
 # comments of Tests/testdata, for bytecode the code of each function of
-# the first two, and for terminology some small files made here.
+# the first two, for terminology some small files made here, and for
+# containers the forks of Tests/testdata with some files made here.
 #
 # libFuzzer is not part of Xcode's Swift. A swift.org toolchain is needed
 # (for example one installed with swiftly).
@@ -44,7 +50,7 @@ cd "$(dirname "$0")/.."
 
 TARGET=scripts
 case "${1:-}" in
-    scripts | bytecode | terminology)
+    scripts | bytecode | terminology | containers)
         TARGET=$1
         shift
         ;;
@@ -64,16 +70,22 @@ elif [ "$TARGET" = bytecode ]; then
     DICTIONARY=Fuzz/bytecode.dict
     PREFIX=Fuzz/artifacts/bytecode-
     MAX_LEN=4096
-else
+elif [ "$TARGET" = terminology ]; then
     PRODUCT=osatool-fuzz-terminology
     CORPUS=Fuzz/corpus-terminology
     DICTIONARY=Fuzz/terminology.dict
     PREFIX=Fuzz/artifacts/terminology-
     MAX_LEN=16384
+else
+    PRODUCT=osatool-fuzz-containers
+    CORPUS=Fuzz/corpus-containers
+    DICTIONARY=Fuzz/containers.dict
+    PREFIX=Fuzz/artifacts/containers-
+    MAX_LEN=16384
 fi
 
 # The package names these folders, so they are made before it is built.
-mkdir -p Fuzz/corpus Fuzz/corpus-bytecode Fuzz/corpus-terminology Fuzz/artifacts
+mkdir -p Fuzz/corpus Fuzz/corpus-bytecode Fuzz/corpus-terminology Fuzz/corpus-containers Fuzz/artifacts
 
 OSATOOL_FUZZ=1 swift build -c release --product "$PRODUCT" --scratch-path "$BUILD" \
     -Xswiftc "-sanitize=$SANITIZE" -Xswiftc -g
@@ -149,6 +161,38 @@ elif [ "$TARGET" = bytecode ]; then
     for file in "$WORK"/code/*.hex; do
         name=$(basename "$file" .hex)
         [ -e "$CORPUS/$name" ] || xxd -r -p "$file" "$CORPUS/$name"
+    done
+    rm -r "$WORK"
+elif [ "$TARGET" = containers ]; then
+    # The forks of the tests, two small scripts, and files made from
+    # them here: scripts inside other data, and an AppleSingle file.
+    WORK=$(mktemp -d)
+    SCRIPT=Tests/testdata/renamed-handler.scpt
+    JXA=Tests/testdata/jxa/hello.scpt
+    FORK=Tests/testdata/forks/hello.rsrc
+    cp Tests/testdata/forks/hello.rsrc Tests/testdata/forks/hello-javascript.rsrc Tests/testdata/forks/hello.appledouble "$WORK/"
+    cp "$SCRIPT" "$WORK/script.scpt"
+    cp "$JXA" "$WORK/jxa.scpt"
+    # A script after other bytes, two scripts with bytes between them, and a script after a `#!` line.
+    { printf 'other data before a script \000\001'; cat "$SCRIPT"; printf 'and after it'; } > "$WORK/inside.bin"
+    { printf '\312\376\272\276'; cat "$SCRIPT"; printf '\000\000'; cat "$JXA"; printf '\000'; } > "$WORK/two-inside.bin"
+    { printf '#!/usr/bin/osascript\n'; cat "$SCRIPT"; } > "$WORK/hashbang.scpt"
+    # A number of four bytes, the high byte first.
+    number() {
+        printf "\\$(printf '%03o' $(($1 >> 24 & 255)))\\$(printf '%03o' $(($1 >> 16 & 255)))\\$(printf '%03o' $(($1 >> 8 & 255)))\\$(printf '%03o' $(($1 & 255)))"
+    }
+    # An AppleSingle file: the magic, the version, 16 bytes, the number of
+    # parts, then for each part its kind, its place and its size.
+    DATA_SIZE=$(wc -c < "$SCRIPT")
+    FORK_SIZE=$(wc -c < "$FORK")
+    {
+        printf '\000\005\026\000\000\002\000\000Mac OS X        \000\002'
+        number 1; number 50; number "$DATA_SIZE"
+        number 2; number $((50 + DATA_SIZE)); number "$FORK_SIZE"
+        cat "$SCRIPT" "$FORK"
+    } > "$WORK/hello.applesingle"
+    for file in "$WORK"/*; do
+        seed "$file" "$(basename "$file")"
     done
     rm -r "$WORK"
 else

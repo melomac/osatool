@@ -205,6 +205,11 @@ Each step of this loop changed the disassembler or the decompiler:
 | `.scpt`, run-only         | the same, saved with `osacompile -x`: Apple's tools refuse to open it |
 | `.scptd`, `.app` (applet) | a bundle with the script in `Contents/Resources/Scripts/main.scpt`    |
 | `.scpt`, JavaScript (JXA) | no bytecode: the source text itself, in a property list               |
+| a file with a resource fork | the script in a resource, as `osacompile -r scpt:128` writes it     |
+
+A bundle can hold more scripts than its main one, and a script can be
+inside a file of another kind: see
+[1.8](#18-what-holds-a-script).
 
 A run-only script holds the same code and the same values as an editable
 script. For every test script of this project, the tool prints the same
@@ -218,7 +223,9 @@ holds its source text.
 `decompile` and `disassemble` read each of these files:
 
 * When the path is a folder, the tool treats it as a bundle, and reads
-  the file `Contents/Resources/Scripts/main.scpt` inside it.
+  the file `Contents/Resources/Scripts/main.scpt` inside it. When the
+  folder has no such file, or has other scripts, see
+  [1.8](#18-what-holds-a-script).
 * When the file name is `-`, the tool reads standard input.
 * For a JXA script, `decompile` prints the source text, and the options
   have no effect on this text. `disassemble` stops with an error
@@ -790,6 +797,202 @@ empty, and a slot that the class does not have is never read
 
 [Section 5](#5-what-a-file-changed-by-hand-can-do) lists what a file can
 do because these checks are missing.
+
+### 1.8 What holds a script
+
+A reader is often given something that is not one compiled script. The
+tool finds every compiled script in what it is given, and it gives a
+name to each one:
+
+| What is given                           | Where a script is                       | Its name                              |
+|-----------------------------------------|-----------------------------------------|---------------------------------------|
+| a compiled script                       | the data of the file                    | `.`                                   |
+| a bundle (`.scptd`, `.app`), any folder | each file under the folder              | the path of the file, from the folder |
+| a file with a resource fork             | each resource of the fork               | `..namedfork/rsrc/scpt:128`           |
+| a resource file (`applet.rsrc`)         | each resource                           | `scpt:128`                            |
+| an AppleDouble file (`._Demo.scpt`)     | each resource of the fork that it holds | `scpt:128`                            |
+| other data: a program, a property list  | where the bytes of a script are         | `0x1f40`: where the script starts     |
+
+`..namedfork/rsrc` is the path that the system has for the resource fork
+of a file. A name can have several of these parts:
+`Contents/MacOS/applet/..namedfork/rsrc/scpt:128` is a resource of the
+fork of a file of a folder.
+
+```sh
+osatool list Demo.app
+```
+
+```
+* AppleScript  12722  Contents/Resources/Scripts/main.scpt
+  AppleScript    402  Contents/Resources/Script Libraries/Tools.scpt
+  JavaScript     128  Contents/Resources/Scripts/helper.scpt
+```
+
+A line of `list` has the language of the script, its size in bytes and
+its name. The star marks the script that `decompile` and `disassemble`
+read when no name is given.
+
+**A script is known by its bytes:** The name of a file and the type of a
+resource say nothing. Data is a script when it starts with the magic of
+a compiled AppleScript or of a JXA script, after an optional `#!` line,
+or when its trailer names the JavaScript component
+([1.2](#12-start-and-end)). This is what `decompile` reads. So a text
+file named `main.scpt` is not listed, and a compiled script with no
+extension is.
+
+**Which script is read:**
+
+* `--script <name>` reads the script with this name.
+* With no name, the tool reads the main script: the data of a file, or
+  the file `Contents/Resources/Scripts/main.scpt` of a folder. This is
+  also what the system reads.
+* When there is no main script and only one script, the tool reads that
+  script. A note says so. An AppleScriptObjC application made with Xcode
+  keeps its scripts in `Contents/Resources/Scripts`, with no `main.scpt`.
+* When there is no main script and several scripts, the tool reads
+  nothing. The error names the scripts, and `--script` chooses one.
+* A note names each script beside the one that is read:
+
+```
+note: the file also holds 1 compiled script that is not read: ..namedfork/rsrc/scpt:128 (--script <name> reads it)
+```
+
+A note or an error gives five names at most. `list` prints every name.
+
+A name is text of the file system or of a resource map, which anyone
+can write. In a note, and in the output of `list` in a terminal, a
+character that changes how the text around it is shown is printed as a
+mark ([5.7](#57-characters-that-hide-text)).
+
+#### A resource fork
+
+A file of the classic Mac OS has two forks. The data fork is what every
+other system calls the file. The resource fork holds resources: blocks
+of data, each with a type of four characters and a number. A compiled
+script was first kept there, as the resource `scpt` 128. `osacompile`
+still writes this form:
+
+```sh
+osacompile -r scpt:128 -o forked.scpt source.applescript
+```
+
+The file `forked.scpt` then has no data, and its fork holds the script.
+The fork is a resource file:
+
+```
+header     where the data and the map are, and their sizes
+data       for each resource: its size, then its bytes
+map        the list of the types; for each type, a list of references
+           (the number of a resource, its name, where its data is);
+           the names
+```
+
+Every number has its high byte first. The comment of `ResourceFile` in
+`Sources/Forks` has the layout byte by byte.
+
+This is what `osadecompile` answers for such a file. It was tried on
+macOS 27:
+
+| The file                                                             | `osadecompile`                                     |
+|----------------------------------------------------------------------|----------------------------------------------------|
+| no data, and the resource `scpt` 128 (AppleScript or JXA)            | `errOSADataFormatObsolete (-1758)`                 |
+| a compiled script as its data, and the resource `scpt` 128           | the same error: the script of the data is not printed |
+| a script in a resource with another number, or with another type     | the data is printed: the resource is not seen      |
+
+So one resource is enough to make `osadecompile` refuse a file whose
+data is a compiled script. This document does not say whether the system
+still runs such a file: it was not tried.
+
+The tool reads the resources of the fork of the file that it is given,
+and it also reads the fork when the data is a script. A resource that is
+a script is found whatever its type and its number are.
+
+* A resource can be stored compressed (bit 0 of its attributes). The
+  tool does not expand it, and does not search it.
+* A map can give the same list of references to every type. A small
+  file would then have thousands of millions of resources. The tool
+  reads 65,536 references, and a note says that the search stopped.
+* A map can name one resource twice. The tool gives its script once.
+* A map can give one type and one number to two resources. The first
+  one keeps the name, as the system reads the first one. The next ones
+  get their rank, so that `--script` can read each of them: `scpt:128:2`.
+
+#### A resource file and an AppleDouble file
+
+The bytes of a resource fork are also found as the data of a file:
+
+* **A resource file:** An applet has one, `Contents/Resources/applet.rsrc`.
+  Today it holds only the size of the window of the applet. The tool
+  reads any file that is laid out as a resource file.
+* **An AppleDouble file:** A volume or an archive that has no resource
+  forks keeps the fork of a file in a second file. macOS names it `._`
+  and the name of the file. An archive made by the Finder or by `ditto`
+  has it in the folder `__MACOSX`. This second file starts with the
+  magic `00 05 16 07`, then it has a list of parts: the Finder
+  information, and the resource fork. An AppleSingle file (magic
+  `00 05 16 00`) holds the data fork too.
+
+For a script that was kept in a resource fork, and then put in an
+archive, give the AppleDouble file to the tool:
+
+```sh
+osatool decompile __MACOSX/._forked.scpt
+```
+
+#### A script inside other data
+
+A file that is not a script can hold one as it is: a program, a property
+list in the binary form, an archive that does not compress, a memory
+image. The tool searches the data of a file only when nothing else gave
+a script.
+
+A script starts with its magic, and it ends with a trailer that names
+its component. Between the two, nothing says how long the script is. So
+the tool tries each trailer after a magic, the nearest first. The data
+from the magic to that trailer must be read as a script with no error:
+
+```
+… FasdUAS 1.101.10 … FasdUAS 1.101.10 … ascr 0001 000d fadedead … ascr 0001 000d fadedead …
+  └ a script that carries another one as data: the first trailer ends the inner script,
+    and the outer script is cut there; the second trailer gives the whole script
+```
+
+* A script inside a script that was found is not given again:
+  `decompile` opens it from the script that carries it
+  ([5.6](#56-a-script-inside-a-script)).
+* The size of a script is even, as a compiler writes it.
+* The work stays in proportion to the size of the data. A file can be
+  made of magics and trailers alone, and each pair of them would be one
+  more reading. So the search gives 64 scripts at most, it reads data as
+  a script 1,024 times at most, and all these readings take eight times
+  the size of the data at most. It keeps the place of 1,048,576 trailers
+  and it looks at 4,194,304 pairs of a magic and a trailer. A note says
+  when one of these limits stopped it.
+* A file that starts as a compiled AppleScript is that script. What
+  follows its root object is not searched.
+* The trailer of a JXA script makes any text a script for the system
+  ([1.2](#12-start-and-end)). A program that has such a script as its
+  last bytes is not text: the tool searches it like other data.
+
+The search does not find a script that is stored in another form: as
+base64 text in an XML property list, or in an archive that compresses.
+
+#### A folder
+
+The tool looks at every file under a folder. It reads the first 4,096
+bytes and the last 12 bytes of a file, which are enough to know a
+script. It reads a file in full when the file is a resource file or an
+AppleDouble file, and it reads the resource fork of each file that has
+one.
+
+* A link is not followed: a script is found once, at its own place.
+* A file of a folder is not searched for a script inside its data.
+* The walk has no limit on the number of files. A folder cannot ask for
+  more work than it has files: the tool looks once at each file, and it
+  follows no link. So the time is in proportion to the folder: 0.2
+  seconds for an application of 3,800 files, and 13 seconds for one of
+  167,000 files.
+* A note says how many files could not be opened.
 
 ## 2. Script structure
 
@@ -5360,10 +5563,14 @@ A short list of steps. The steps that cost the least come first.
 6. **Look for carried scripts:** A note says when the tool opened a
    loader, and when it did not open data. Read both the outer script and
    the inner script: use `--no-unwrap`, then `--unwrap`.
-7. **Check the targets:** A `tell application` block is only as reliable
+7. **Look for the other scripts:** A bundle, a resource fork and a
+   program can hold more scripts than the one that is printed
+   ([1.8](#18-what-holds-a-script)). A note names them, and
+   `osatool list` prints every name. Read each one with `--script`.
+8. **Check the targets:** A `tell application` block is only as reliable
    as its alias and its creator code. The diagnostics of
    [5.5](#55-targets) name the other application.
-8. **Do not trust names:** A name is only text that is stored beside a
+9. **Do not trust names:** A name is only text that is stored beside a
    number ([2.4](#24-names-four-ways-to-reach-a-value)). What matters is
    which code is called, and with which values.
 
@@ -5413,7 +5620,8 @@ the function with that name.
 Sources/
   osatool/         the tool: the commands
   Toolbox/         the library OSAToolbox: its public interface
-  FAS/             parser of the file format; reader of a JXA script
+  Forks/           reader of a resource file, and of an AppleDouble file
+  FAS/             parser of the file format; reader of a JXA script; the search for a script inside other data
   Model.swift      function tables of a script
   Bytecode/        opcode table and instruction decoder
   ControlFlow/     where the code leads, what is on its stack, and whether a compiler wrote it
@@ -5452,6 +5660,11 @@ program that uses the library sees one module.
 * `osatool` holds the ArgumentParser commands, one file for each
   command. No part of ArgumentParser is linked into a program that uses
   the library.
+* The two functions take the bytes of one script. `ScriptContainer`, in
+  `Sources/Toolbox`, finds the scripts of a file or of a folder
+  ([1.8](#18-what-holds-a-script)), and the commands choose one with
+  it. It has the access level `package`: it is not part of the library
+  yet.
 
 #### The library
 
@@ -6198,6 +6411,10 @@ after such a limit, and it says so.
 | nested blocks in one handler                    | 1,024 deep            | the deeper blocks are not opened              |
 | script objects created in handlers              | 4,096 in all, 16 deep | the other objects are printed empty           |
 | nested functions held as literals, in a listing | 64 deep               | the deeper functions are not listed           |
+| references of a resource map                    | 65,536                | the other resources are not read              |
+| scripts found inside other data                 | 64, in 1,024 readings | the rest of the data is not searched          |
+| the bytes of these readings                     | 8 times the data      | the rest of the data is not searched          |
+| trailers of the data, and pairs with a magic    | 1,048,576, 4,194,304  | the rest of the data is not searched          |
 
 **Limits that shorten the output:** The tool still reads and prints what
 comes after such a limit.
@@ -6269,6 +6486,20 @@ OSATOOL_APPLE_TOOLS=1 swift test
   file made by hand could.
   `OSATOOL_APPLE_TOOLS=1 Scripts/update-comments.sh` compiles these
   scripts again. None of them has a `tell` block for an application.
+* **Forks:** `Tests/testdata/forks` holds a resource fork that
+  `osacompile -r scpt:128` wrote, kept as a file, for AppleScript and
+  for JavaScript, and the AppleDouble file that `ditto` made for it in
+  an archive. A file of the repository cannot have a resource fork: git
+  keeps the data of a file only. `Tests/ForksTests` reads these files,
+  and it reads them again with each byte of the header and of the map
+  changed. `Tests/ToolboxTests/ContainerFuzzTests.swift` gives 3,255
+  damaged copies of these files to every reader, the same copies on
+  every run, and it checks the promises of the readers
+  ([10.7](#107-fuzzing)). The tests of the commands write a real fork
+  in a temporary folder. With `OSATOOL_APPLE_TOOLS`, one test asks
+  `osacompile` for the fork, and `osadecompile` for its answer.
+  `OSATOOL_APPLE_TOOLS=1 Scripts/update-forks.sh` writes the files
+  again.
 * **Fuzz inputs:** `Tests/testdata/fuzz` holds inputs that once made the
   tool crash, or print without end.
 * **Styled text:** `Tests/testdata/styled-text.scpt` holds a text in the
@@ -6321,7 +6552,7 @@ that libFuzzer makes from seed files. The script needs a swift.org
 toolchain, for example one that swiftly installed, because the Swift of
 Xcode has no libFuzzer.
 
-There are three targets:
+There are four targets:
 
 * **`scripts`** (the default) runs the whole library on a compiled
   script: `disassemble`, then `decompile`. The seeds are the sample
@@ -6346,17 +6577,38 @@ There are three targets:
 * **`terminology`** runs the readers of the files that `osatool learn`
   accepts: a saved terminology file in its three forms, a `.sdef` file,
   and a script suite.
+* **`containers`** runs the readers of what holds a script
+  ([1.8](#18-what-holds-a-script)): a resource file, an AppleDouble
+  file, and the search for scripts inside other data. The seeds are the
+  forks of the tests, and files that the script makes from them: a
+  script inside other bytes, a script after a `#!` line, an AppleSingle
+  file. This target fails on a crash. It also fails when a promise of
+  the readers is broken:
+  * a resource, a part or a script that is not inside the input;
+  * a reader that gives another answer when the input is a part of a
+    larger array;
+  * a file that the reader accepts, and that the first bytes refuse
+    (the walk of a folder reads a file in full only after this test);
+  * a script that the search found, and that is not read again as a
+    script;
+  * two scripts of one container with the same name, or a script that
+    does not give its bytes.
+
+  The walk of a folder is not fuzzed: it reads no format, and these
+  functions decide what it does with a file.
 
 ```sh
 Scripts/fuzz.sh -max_total_time=300      # fuzz scripts for five minutes
 Scripts/fuzz.sh bytecode -max_total_time=300
 Scripts/fuzz.sh terminology -max_total_time=300
+Scripts/fuzz.sh containers -max_total_time=300
 Scripts/fuzz.sh -fork=8 -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1
 Scripts/fuzz.sh Fuzz/artifacts/crash-…   # run one saved input again
 ```
 
-`make fuzz`, `make fuzz-bytecode` and `make fuzz-terminology` run the
-three targets, for 15 minutes each or for `FUZZ_SECONDS=…`.
+`make fuzz`, `make fuzz-bytecode`, `make fuzz-terminology` and
+`make fuzz-containers` run the four targets, for 15 minutes each or for
+`FUZZ_SECONDS=…`.
 
 The fuzzer saves each input that fails in `Fuzz/artifacts`. After the
 problem is fixed, copy the file to `Tests/testdata/fuzz`, so that
@@ -6503,6 +6755,10 @@ This is acceptable for a tool that is built from its own package.
 | facts about the compiler, as small scripts | `Tests/testdata/probes`                               | `Tests/ToolboxTests/ProbeTests.swift`               |
 | code made at random                        | `Fuzz/BytecodeFuzzTarget.swift`                       | `Scripts/fuzz.sh bytecode`                          |
 | a JXA file                                 | `Sources/FAS/JXA.swift`                               | `Tests/FASTests`                                    |
+| a resource fork, an AppleDouble file       | `Sources/Forks`                                       | `Tests/ForksTests`                                  |
+| a script inside other data                 | `Sources/FAS/Find.swift`                              | `Tests/FASTests/FindTests.swift`                    |
+| the scripts of a file or of a folder       | `Sources/Toolbox/ScriptContainer.swift`               | `Tests/ToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift` |
+| files made at random that hold a script    | `Fuzz/ContainerFuzzTarget.swift`                      | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift` |
 | the source printer                         | `Sources/AST/Format.swift` and the files beside it    | `Tests/ASTTests`                                    |
 | the `strings` pass                         | `Sources/Passes/Strings.swift`                        | `Tests/PassesTests`                                 |
 | codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |

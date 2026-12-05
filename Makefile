@@ -104,6 +104,11 @@ fuzz-bytecode:
 fuzz-terminology:
 	Scripts/fuzz.sh terminology -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
 
+# The files that hold a script: a resource fork, an AppleDouble file, a script inside other data.
+.PHONY: fuzz-containers
+fuzz-containers:
+	Scripts/fuzz.sh containers -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
+
 .PHONY: fuzz-clean
 fuzz-clean:
 	rm -rf .build-fuzz

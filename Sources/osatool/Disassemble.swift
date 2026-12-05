@@ -18,6 +18,9 @@ package struct Disassemble: StreamCommand {
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
 
+    @Option(name: .customLong("script"), help: ArgumentHelp("Read this script of a file or a folder that holds several: 'osatool list' prints the names.", valueName: "name"))
+    var script: String?
+
     @Option(help: ArgumentHelp("Print the listing in colours: only in a terminal (auto), always or never.", valueName: "when"))
     var color = ColorChoice.auto
 
@@ -50,7 +53,7 @@ package struct Disassemble: StreamCommand {
 
     package func run(_ streams: Streams) -> Int32 {
         do {
-            let input = try streams.input(at: self.file)
+            let input = try streams.input(at: self.file, script: self.script)
             var options = DisassembleOptions(strict: strict)
             options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
             let result = try disassemble(input, options: options)

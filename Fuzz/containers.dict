@@ -1,0 +1,46 @@
+# Byte strings of the files that hold a script. libFuzzer inserts them
+# while it changes an input, which helps it get past fixed markers.
+
+# A compiled script: its magic, its versions, its trailer.
+"FasdUAS 1.101.10"
+"JsOsaDAS1.001.00"
+"FasdUAS "
+"JsOsaDAS"
+"ascr\x00\x01\x00\x0d\xfa\xde\xde\xad"
+"jscr\x00\x01\x00\x0d\xfa\xde\xde\xad"
+"\xfa\xde\xde\xad"
+"ascr"
+"jscr"
+"bplist00"
+"#!\x0a"
+"#!/usr/bin/osascript\x0a"
+
+# An AppleDouble file and an AppleSingle file: the magic, the version,
+# the filler, and the kinds of the parts.
+"\x00\x05\x16\x07"
+"\x00\x05\x16\x00"
+"\x00\x02\x00\x00"
+"Mac OS X        "
+"\x00\x00\x00\x01"
+"\x00\x00\x00\x02"
+"\x00\x00\x00\x09"
+
+# A resource file: the usual header, the offsets of the lists in a map,
+# types, and numbers at their ends.
+"\x00\x00\x01\x00"
+"\x00\x00\x00\x10"
+"\x00\x00\x00\x1e"
+"\x00\x1c"
+"\x00\x1e"
+"\x00\x32"
+"scpt"
+"scsz"
+"spsh"
+"aete"
+"\x00\x80"
+"\xff\xff"
+"\x00\x00"
+"\x80\x00"
+"\x7f\xff"
+"\xff\xff\xff\xff"
+"\x00\xff\xff\xff"

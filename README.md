@@ -8,6 +8,8 @@ AppleScript source, or as a bytecode listing.
   cannot open.
 * It reads the script of a script bundle (`.scptd`) and of an applet
   (`.app`).
+* It finds every script of a bundle, a script in a resource fork, and a
+  script inside a file of another kind.
 * It prints the source text that a JavaScript for Automation (JXA)
   script holds.
 * It prints a source that compiles back to the same script: the tests
@@ -67,7 +69,7 @@ from the compiler.
   command.
 * **The tests:** Apple's own tools check the result. The source that
   `osatool` prints must compile back to the same data, and
-  `osadecompile` must print this source unchanged. Three fuzz targets
+  `osadecompile` must print this source unchanged. Four fuzz targets
   then look for an input that makes the tool crash.
 
 This work was done with Claude Mythos, an AI model of Anthropic, used to
@@ -131,11 +133,13 @@ swift build -c release
 
 The build writes the tool to `.build/release/osatool`.
 
-The tool has three commands:
+The tool has four commands:
 
 * `decompile` prints a compiled script as AppleScript source;
 * `disassemble` prints the bytecode listing of a compiled script, as
   text or as JSON;
+* `list` prints the name of each compiled script that a file or a
+  folder holds;
 * `learn` reads the dictionaries of your applications: see
   [Terminology][].
 
@@ -147,6 +151,9 @@ osatool decompile --code-only example.scpt     # from the code alone
 osatool decompile --no-unwrap loader.scpt      # the loader, not its script
 osatool decompile Example.scptd                # a script bundle, or an applet
 osatool decompile - < example.scpt             # standard input
+
+osatool list Example.app                       # every script that it holds
+osatool decompile --script 'Contents/Resources/Script Libraries/Tools.scpt' Example.app
 
 osatool disassemble example.scpt               # the bytecode listing
 osatool disassemble --json example.scpt        # the same listing, as JSON

@@ -9,6 +9,7 @@ import PackageDescription
 // Targets, from the file format up to the command line tool:
 //
 //   Extensions      helpers on Swift types, the error and diagnostic types
+//   Forks           reader of a resource file, and of an AppleDouble file that holds a resource fork
 //   FAS             parser of the compiled script format, reader of a JXA script
 //   Bytecode        opcode table and instruction decoder
 //   ControlFlow     where the code of a function leads, what is on its stack, and whether a compiler wrote it
@@ -27,10 +28,10 @@ import PackageDescription
 // A target of one file sits in the folder of all the others, and must
 // say that their folders are not its own.
 let sourceFolders = [
-    "Extensions", "FAS", "Bytecode", "ControlFlow", "Terminology", "AST", "Passes", "Decompilation", "Toolbox", "osatool",
+    "Extensions", "Forks", "FAS", "Bytecode", "ControlFlow", "Terminology", "AST", "Passes", "Decompilation", "Toolbox", "osatool",
 ]
 let testFolders = [
-    "ExtensionsTests", "FASTests", "BytecodeTests", "ControlFlowTests", "ModelTests", "TerminologyTests", "ASTTests",
+    "ExtensionsTests", "ForksTests", "FASTests", "BytecodeTests", "ControlFlowTests", "ModelTests", "TerminologyTests", "ASTTests",
     "PassesTests", "DecompilationTests", "ToolboxTests", "testdata",
 ]
 
@@ -46,6 +47,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "Extensions"),
+        .target(name: "Forks", dependencies: ["Extensions"]),
         .target(name: "FAS", dependencies: ["Extensions"]),
         .target(name: "Bytecode", dependencies: ["Extensions"]),
         .target(name: "ControlFlow", dependencies: ["Bytecode", "Extensions"]),
@@ -71,7 +73,7 @@ let package = Package(
         ),
         .target(
             name: "OSAToolbox",
-            dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Model", "Passes", "Terminology", "Extensions"],
+            dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Passes", "Terminology", "Extensions"],
             path: "Sources/Toolbox",
         ),
         .executableTarget(
@@ -85,6 +87,7 @@ let package = Package(
         // Tests. `TestSupport` gives every test target access to Tests/testdata.
         .target(name: "TestSupport", path: "Tests", exclude: testFolders, sources: ["TestData.swift"]),
         .testTarget(name: "ExtensionsTests", dependencies: ["Extensions"]),
+        .testTarget(name: "ForksTests", dependencies: ["Forks", "Extensions", "TestSupport"]),
         .testTarget(name: "FASTests", dependencies: ["FAS", "Extensions", "TestSupport"]),
         .testTarget(name: "BytecodeTests", dependencies: ["Bytecode", "Extensions", "TestSupport"]),
         .testTarget(name: "ControlFlowTests", dependencies: ["ControlFlow", "Bytecode", "Extensions"]),
@@ -100,29 +103,32 @@ let package = Package(
         .testTarget(
             name: "ToolboxTests",
             dependencies: [
-                "OSAToolbox", "osatool", "Bytecode", "ControlFlow", "FAS", "Model", "Terminology", "Extensions", "TestSupport",
+                "OSAToolbox", "osatool", "Bytecode", "ControlFlow", "FAS", "Forks", "Model", "Terminology", "Extensions", "TestSupport",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
         ),
     ],
 )
 
-// The three libFuzzer targets: one for compiled scripts, one for the code
-// of one function, one for the terminology files that `learn` reads. A
-// target has no `main` of its own
+// The four libFuzzer targets: one for compiled scripts, one for the code
+// of one function, one for the terminology files that `learn` reads, one
+// for the files that hold a script. A target has no `main` of its own
 // (libFuzzer brings it), so it links only with `-sanitize=fuzzer`. They are
 // added only when the environment variable OSATOOL_FUZZ is set; a normal
 // build never sees them. Use Scripts/fuzz.sh, which sets the variable and
 // the compiler flags.
 if Context.environment["OSATOOL_FUZZ"] != nil {
     // Each target is one file of the folder Fuzz. The rest is data.
-    let fuzzData = ["osatool.dict", "bytecode.dict", "terminology.dict", "corpus", "corpus-bytecode", "corpus-terminology", "artifacts"]
+    let fuzzData = [
+        "osatool.dict", "bytecode.dict", "terminology.dict", "containers.dict",
+        "corpus", "corpus-bytecode", "corpus-terminology", "corpus-containers", "artifacts",
+    ]
     package.products.append(.executable(name: "osatool-fuzz", targets: ["osatool-fuzz"]))
     package.targets.append(.executableTarget(
         name: "osatool-fuzz",
         dependencies: ["OSAToolbox"],
         path: "Fuzz",
-        exclude: fuzzData + ["BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift"],
+        exclude: fuzzData + ["BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift", "ContainerFuzzTarget.swift"],
         sources: ["FuzzTarget.swift"],
         swiftSettings: [.unsafeFlags(["-parse-as-library"])],
     ))
@@ -131,7 +137,7 @@ if Context.environment["OSATOOL_FUZZ"] != nil {
         name: "osatool-fuzz-bytecode",
         dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "Extensions", "FAS", "Model", "OSAToolbox", "Passes", "Terminology"],
         path: "Fuzz",
-        exclude: fuzzData + ["FuzzTarget.swift", "TerminologyFuzzTarget.swift"],
+        exclude: fuzzData + ["FuzzTarget.swift", "TerminologyFuzzTarget.swift", "ContainerFuzzTarget.swift"],
         sources: ["BytecodeFuzzTarget.swift"],
         swiftSettings: [.unsafeFlags(["-parse-as-library"])],
     ))
@@ -140,8 +146,17 @@ if Context.environment["OSATOOL_FUZZ"] != nil {
         name: "osatool-fuzz-terminology",
         dependencies: ["Terminology", "Extensions"],
         path: "Fuzz",
-        exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift"],
+        exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift", "ContainerFuzzTarget.swift"],
         sources: ["TerminologyFuzzTarget.swift"],
+        swiftSettings: [.unsafeFlags(["-parse-as-library"])],
+    ))
+    package.products.append(.executable(name: "osatool-fuzz-containers", targets: ["osatool-fuzz-containers"]))
+    package.targets.append(.executableTarget(
+        name: "osatool-fuzz-containers",
+        dependencies: ["OSAToolbox", "FAS", "Forks", "Extensions"],
+        path: "Fuzz",
+        exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift"],
+        sources: ["ContainerFuzzTarget.swift"],
         swiftSettings: [.unsafeFlags(["-parse-as-library"])],
     ))
 }

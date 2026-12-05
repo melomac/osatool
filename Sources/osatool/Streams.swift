@@ -106,66 +106,105 @@ package extension StreamCommand {
     }
 }
 
-/**
- Where a script bundle (`.scptd`) and an applet (`.app`) keep their
- compiled script, from the folder of the bundle.
- */
-let bundleScriptPath = "Contents/Resources/Scripts/main.scpt"
-
 extension Streams {
     /**
-     Reads the input: standard input for `-`, a file for any other path.
+     Reads the input: standard input for `-`, a file or a folder for
+     any other path.
 
-     A path that names a folder is taken as a bundle, and the script of
-     the bundle is read:
+     What is given can hold several compiled scripts: a bundle, a file
+     with a resource fork, a resource file, a program with a script
+     inside (see `ScriptContainer`). One of them is read:
 
      ```
-     Demo.scptd  →  Demo.scptd/Contents/Resources/Scripts/main.scpt
-     Demo.app    →  Demo.app/Contents/Resources/Scripts/main.scpt
+     the script named by `name`             when a name is given
+     the main script                        the data of a file, or the main script of a bundle:
+                                            Demo.scptd  →  Demo.scptd/Contents/Resources/Scripts/main.scpt
+                                            Demo.app    →  Demo.app/Contents/Resources/Scripts/main.scpt
+     the only script                        when there is no main script
      ```
+
+     With no main script and several scripts, nothing is read: the
+     error names them. A note tells each script that is not read, so
+     that a script beside the one that is printed is not missed.
+
+     A file that holds no script at all is given back as it is: the
+     command then says what is wrong with its bytes.
 
      - Throws: `ScriptError`, for example
        `open missing.scpt: no such file or directory`.
      */
-    func input(at path: String) throws -> [UInt8] {
-        if path == "-" {
-            return self.readInput()
+    func input(at path: String, script name: String? = nil) throws -> [UInt8] {
+        let container = try path == "-" ? ScriptContainer(data: self.readInput()) : ScriptContainer(at: path)
+        let label = path == "-" ? "standard input" : path
+        let what = container.kind == .folder ? "the folder" : container.kind == .file ? "the file" : "the input"
+        func note(_ text: String) {
+            self.writeError("note: \(text)".marked() + "\n")
         }
-        var status = stat()
-        if stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR {
-            return try self.contents(ofFile: (path as NSString).appendingPathComponent(bundleScriptPath))
+        if container.isCut {
+            note("the search for compiled scripts stopped at a limit: \(what) can hold more of them")
         }
-        return try self.contents(ofFile: path)
+        if container.unreadFiles > 0 {
+            let files = container.unreadFiles == 1 ? "1 file" : "\(container.unreadFiles) files"
+            note("\(files) of the folder could not be opened: they are not searched for a compiled script")
+        }
+        if let name {
+            guard let script = container.scripts.first(where: { $0.name == name }) else {
+                throw ScriptError("\(label) holds no compiled script named \(name.quoted) ('osatool list' prints the names)")
+            }
+            return try script.bytes()
+        }
+        let reason = switch (container.kind, container.form) {
+        case (.folder, _): "the folder has no main script (\(bundleScriptPath))"
+        case (_, .resourceFile): "the file is a resource file"
+        case (_, .appleDouble): "the file is an AppleDouble file"
+        case (_, .appleSingle): "the file is an AppleSingle file"
+        case (.file, _): "the data of the file is not a compiled script"
+        default: "the input is not a compiled script"
+        }
+        if let script = container.defaultScript {
+            let others = container.scripts.dropFirst()
+            if !script.isMain {
+                note("\(reason): the only compiled script that \(what) holds is read: \(script.name)")
+            } else if !others.isEmpty {
+                let scripts = others.count == 1 ? "1 compiled script that is not read" : "\(others.count) compiled scripts that are not read"
+                let how = others.count == 1 ? "--script <name> reads it" : "--script <name> reads one of them"
+                note("\(what) also holds \(scripts): \(Self.names(of: others)) (\(how))")
+            }
+            return try script.bytes()
+        }
+        if let file = container.mainFile {
+            // The main script is a file that is not a script: the command says what is wrong with it.
+            if !container.scripts.isEmpty {
+                let scripts = container.scripts.count == 1 ? "1 compiled script that is not read" : "\(container.scripts.count) compiled scripts that are not read"
+                note("the folder also holds \(scripts): \(Self.names(of: container.scripts[...])) (--script <name> reads one)")
+            }
+            return try readFile(file)
+        }
+        if !container.scripts.isEmpty {
+            throw ScriptError(
+                "\(label): \(reason), and it holds \(container.scripts.count) compiled scripts: choose one with --script <name>: "
+                    + Self.names(of: container.scripts[...]),
+            )
+        }
+        if container.kind == .folder {
+            throw ScriptError("open \((path as NSString).appendingPathComponent(bundleScriptPath)): no such file or directory")
+        }
+        if container.form != .other {
+            throw ScriptError("\(label): \(reason) that holds no compiled script")
+        }
+        // The bytes are not a script: the command says what is wrong with them.
+        return container.data ?? []
     }
 
-    /** Returns all the bytes of a file. */
-    private func contents(ofFile path: String) throws -> [UInt8] {
-        guard let file = fopen(path, "rb") else {
-            throw ScriptError("open \(path): \(errno.systemErrorText)")
-        }
-        defer { fclose(file) }
-        var data: [UInt8] = []
-        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
-        while true {
-            let count = fread(&buffer, 1, buffer.count, file)
-            if count > 0 {
-                data.append(contentsOf: buffer[..<count])
-            }
-            if count < buffer.count {
-                if ferror(file) != 0 {
-                    throw ScriptError("read \(path): \(errno.systemErrorText)")
-                }
-                break
-            }
-        }
-        return data
-    }
-}
+    /** How many names a note or an error gives. `osatool list` prints every name. */
+    static let namedScripts = 5
 
-extension Int32 {
-    /** The system text for an error number, starting with a lowercase letter. */
-    var systemErrorText: String {
-        let text = String(cString: strerror(self))
-        return text.prefix(1).lowercased() + text.dropFirst()
+    /** The names of scripts for a note: the first ones, then how many are left. */
+    static func names(of scripts: ArraySlice<ContainedScript>) -> String {
+        let names = scripts.prefix(self.namedScripts).map(\.name).joined(separator: ", ")
+        if scripts.count > self.namedScripts {
+            return names + " and \(scripts.count - self.namedScripts) more ('osatool list' prints every name)"
+        }
+        return names
     }
 }
