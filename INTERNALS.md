@@ -1323,24 +1323,43 @@ never names of properties.
 
 All the `use` lines are stored in one entry, whose name is the code
 `pimr`. This entry holds a list (class 4). Each item of the list is a
-record with one binding:
+record, and the items are in the order of the lines:
 
-| `use` line                              | Key    | Value                                                                    |
-|-----------------------------------------|--------|--------------------------------------------------------------------------|
-| `use AppleScript version "2.4"`         | `vers` | the text of the version                                                  |
-| `use scripting additions`               | `cobj` | class 20 around class 22: the script, `osax`                             |
-| `use framework "Foundation"`            | `cobj` | class 20 around class 24: the script, `frmk`, the name                   |
-| `use tools : script "Tools"`            | `cobj` | class 20 around class 24: the script, `scpt`, the name                   |
-| `use application "Finder"`              | `cobj` | a descriptor: the alias of the application                               |
-| `use application id "com.apple.finder"` | `cobj` | class 20 around class 25: the script, `capp`, the identifier, `kfrmID  ` |
+| `use` line                                         | Key    | Value                                                                    |
+|----------------------------------------------------|--------|--------------------------------------------------------------------------|
+| `use AppleScript`                                  |        | no item                                                                  |
+| `use AppleScript version "2.4"`                    | `vers` | the text of the version                                                  |
+| `use scripting additions`                          | `cobj` | class 20 around class 22: the script, `osax`                             |
+| `use framework "Foundation"`                       | `cobj` | class 20 around class 24: the script, `frmk`, the name                   |
+| `use script "Tools"`, `use tools : script "Tools"` | `cobj` | class 20 around class 24: the script, `scpt`, the name                   |
+| `use application "Finder"`                         | `cobj` | a descriptor: the alias of the application                               |
+| `use application id "com.apple.finder"`            | `cobj` | class 20 around class 25: the script, `capp`, the identifier, `kfrmID  ` |
 
 In these values, "the script" is slot 1: the wrapper of the script
 itself. The other values are the next slots, in this order.
 
+* **A version:** A line for a script library or for an application can
+  ask for a version: `use script "Tools" version "1.2"`. The record of
+  the line then has a second binding, with the key `vers` and the text
+  of the version.
+* **`use AppleScript` alone:** This line adds no item. When it is the
+  only `use` line, the entry is there with an empty list, and the tool
+  prints the line. Beside another `use` line it leaves nothing: the
+  file is the same without it.
+
 A `use` line that gives a name to what it uses is also an entry of the
 table, under that name. For `use tools : script "Tools"`, the value of
-this entry is a second block of class 20, of the same form. The tool
-prints this line from the entry, and the other lines from the list.
+this entry is a second block of class 20, of the same form, and the
+two blocks hold the same text block for the name of the library. So
+the tool prints each line at its place in the list, and it takes the
+name from the entry.
+
+`property parent : tools`, after such a line, puts the block of the
+entry in slot 3, and the tool prints the name. `property parent :
+script "Tools"` does not: the compiler loads the library when it
+compiles the script, and it stores a copy of the library in slot 3, as
+it does for `load script`. The tool prints this copy as a script
+object ([7.3](#73-what-is-known-to-differ-from-apples-tools)).
 
 ### 2.2 A function
 
@@ -1490,6 +1509,14 @@ Three more rules decide what a plain name is:
   also a property of the script, or a variable of an enclosing handler,
   is that outer name. With a `local x` line, it is a variable of the
   handler. The tool prints a `local` line for such a variable.
+* **The place of a variable:** The function keeps its variables in a
+  table ([2.2](#22-a-function)): the parameters, then each other name
+  at the place that the compiler gave it. Without a `local` line, a
+  name gets the next place at its first use, in the order of the code.
+  A `local` line gives places to its names where it stands, in its
+  order. `set b to a & c` gives `a`, `c`, `b`, and `error a number b`
+  gives `b`, `a`. The names of an `on error` line get their places
+  where the line is.
 * **Names that need no line:** A parameter, the variable of
   `repeat with` and the variables of `on error` are variables in every
   handler, also in the run handler of the script. So is the name of a
@@ -2672,9 +2699,17 @@ file holds.
 
 ### 4.7 `tell` blocks that the compiler adds
 
-In a script with the line `use scripting additions`, the compiler puts a
-block around each command of a scripting addition. This block is not in
-the source:
+A `use` line gives the words of what it names to the whole script.
+Where the source uses such a word for a command, the compiler sends the
+command to what the line names. It does that with a `tell` block that
+is not in the source:
+
+| `use` line                              | In the source        | The target of the added block       |
+|-----------------------------------------|----------------------|-------------------------------------|
+| `use scripting additions`               | `display dialog "x"` | `current application`               |
+| `use application "Finder"`              | `reveal x`           | `application "Finder"`              |
+| `use application id "com.apple.finder"` | `reveal x`           | `application id "com.apple.finder"` |
+| `use script "Tools"`                    | `frobnicate 3`       | `script "Tools"`                    |
 
 ```
  display dialog "x"       PushLiteral «current application»
@@ -2683,23 +2718,77 @@ the source:
                           EndTell
 ```
 
-Such a block can be in the middle of an expression. Its value is then
-one value of the statement: `total + (ASCII number c)`. In a script
-without that `use` line, the compiler adds no such block.
+The block holds one command and nothing else. It can be in the middle
+of an expression. Its value is then one value of the statement:
+`total + (ASCII number c)`. In a script without a `use` line, the
+compiler adds no such block.
 
-The line `use application "Finder"` makes the compiler add a target
-too. Outside a `tell` block for that application, the compiler names
-the application where the script uses one of its words:
+For an application and for a script library, the compiler was asked
+with 66 sources for the Finder, and with the sources of a library. It
+adds the block in two cases:
 
-| In the source                                      | Compiled as                                           |
-|----------------------------------------------------|-------------------------------------------------------|
-| `name of Finder window 1`                          | `name of Finder window 1 of application "Finder"`     |
-| `update b`                                         | `tell application "Finder"` … `update b` … `end tell` |
-| `startup disk`, inside `tell application "Safari"` | `startup disk of application "Finder"`                |
+* **The word of the command:** Only the application, or the library,
+  gives the word of the command: `reveal x`, `eject x`, `update x`,
+  `frobnicate 3`.
+* **A class as what the command gets:** The direct parameter, or the
+  parameter `new` of `make`, is a class alone, and only the application
+  gives its word: `open folder`, `count folder`, `make new folder`.
+
+It adds none in these cases:
+
+* a command of the language with another value: `open x`,
+  `count folders of x`;
+* a class inside another value: `make new item at folder 1 of x`,
+  `open {folder}`;
+* a class in another parameter: `move x to folder`;
+* a raw form: `«event fndrmvis» x`, `make new «class cfol»`;
+* a command inside a `tell` block for the same application.
+
+A word that two `use` lines give does not compile: "“sleep” is
+ambiguous because it is imported from application "Finder" and
+application "System Events". (-2780)".
+
+**What the tool prints:** When the tool knows the word, it prints the
+command alone, as the source has it. The compiler then adds the same
+block again. A word of a script library is known when the tool learned
+the library ([6.4](#64-what-learn-reads-and-writes)). When the word is
+not known, the command cannot be printed alone: its raw form gets no
+block. The tool then prints the block:
+
+| Where the command is                          | What the tool prints                                      |
+|-----------------------------------------------|-----------------------------------------------------------|
+| alone in a statement                          | `tell script "Tools"` … `«event LibXFrob» 3` … `end tell` |
+| the first value of a statement that runs once | the same block before the statement, which takes `result` |
+| any other place                               | `(tell script "Tools" to «event LibXFrob» 3)`, in place   |
+
+The first form compiles to the same file. The second form is other
+code that gives the same value. The third form does not compile: the
+compiler accepts no `tell` in an expression. The tool reports the
+second and the third form, and in strict mode it stops there.
+
+**A command with no block:** The rule also works the other way. A
+command whose word would make the compiler add a block, found with no
+block around it, was written another way:
+
+* with its code: `«event fndrmvis» x`, `make new «class cfol»`. The
+  tool keeps the code.
+* after the name of its library: `tools's (frobnicate 3)`, with
+  `use tools : script "Tools"`. The compiler pushes `tools` and removes
+  it at once (`PushParentVariable`, `Pop`), then it sends the command
+  to `it`. The tool prints this form again.
+
+**Containers:** The line `use application "Finder"` also makes the
+compiler name the application where the script uses a class or a
+property of it, outside a `tell` block for that application:
+
+| In the source                                      | Compiled as                                       |
+|----------------------------------------------------|---------------------------------------------------|
+| `name of Finder window 1`                          | `name of Finder window 1 of application "Finder"` |
+| `startup disk`, inside `tell application "Safari"` | `startup disk of application "Finder"`            |
 
 With `use application id "com.apple.finder"`, the container is
-`application id "com.apple.finder"`. These containers and these blocks
-are in the code like any other target, so the tool prints them
+`application id "com.apple.finder"`. These containers are in the code
+like any other target, so the tool prints them
 ([7.3](#73-what-is-known-to-differ-from-apples-tools)). The compiler
 does not name the application in every place: in the same test script,
 `set b to home` gets no application.
@@ -3071,7 +3160,7 @@ in each place, and the two compiled files were compared.
 | the test of `if`, `repeat … times`, `repeat while` | the list of `repeat with i in (…)`                                   |
 | the value of `return`                              | the target of `tell (…)`, the message of `error (…)`                 |
 | a statement that is only an expression             |                                                                      |
-| the value of `set x to …` and of `copy … to x`     |                                                                      |
+| the value of `set x to …` and of `copy … to x`     | the value of `set name of x to …`                                    |
 
 ```
  item 1 of x                 PushVariable x, PushLiteral 'cobj', Push1, MakeObjectAlias, GetData, StoreResult
@@ -3088,6 +3177,11 @@ in each place, and the two compiled files were compared.
   shows it.
 * A `get` of the source reads the value a second time: the third line
   of the listing has two `GetData`.
+* This is true for a target that is a variable. For a target that is a
+  part of an object, `set` stores the value with `SetData`, and the
+  compiler writes no `GetData` by itself: `set value of x to name of s`
+  stores a reference. A `GetData` there is a `get` of the source, and
+  the tool prints it: `set value of x to get name of s`.
 
 The tool prints `get` only for a `GetData` that the compiler does not
 write by itself.
@@ -3124,6 +3218,22 @@ form. The tool prints the form of the source.
   container of a plain name, also `it`, and it prints none for a path
   and for an identifier. A `tell` block for
   `application "Finder" of me` has the words of the Finder.
+* **An application of another machine:** For
+  `application "Finder" of machine "eppc://example.com"`, with the two
+  texts in the source, the compiler stores one value of the type
+  `aprl`. Its data is the address of the machine, a `/`, and the name
+  of the application: `eppc://example.com/Finder`. The name is in
+  UTF-8, with `%` and two digits for a byte that an address cannot
+  have: `My%20App`. The compiler takes a last `/` away from the
+  address, and it makes `eppc://name.local` of an address that does not
+  start with `eppc://`. The tool cuts the data at its last `/` and
+  prints the two texts: the compiler was asked with 27 sources, and
+  each one compiles to the same file again. Data that the two texts
+  would not give again is printed as data: `«data aprl…»`. With a
+  variable for one of the texts, the code is an object specifier, as
+  for any object. No `tell` block for such an application was
+  compiled: the compiler then asks the machine for the words of the
+  application.
 * **`a reference to`:** The compiler stores a variable `x` there as
   `x of me`. The source has only the name.
 * **`character id`:** The compiler writes `me` for one number that is
@@ -3675,9 +3785,12 @@ end tell
 ```
 
 The tool hides only the block that the compiler adds: a block with one
-command of a scripting addition and nothing else, in a script with the
-line `use scripting additions`. In any other script, the tool reports
-such a block when it is in the middle of an expression.
+command and nothing else, whose target is the one of a `use` line of
+the script. That is `current application` for a command of a scripting
+addition with the line `use scripting additions`, and the application
+or the script library of the line for a command whose word comes from
+it. In any other script, the tool reports such a block when it is in
+the middle of an expression.
 
 #### An alias with two names
 
@@ -4127,6 +4240,10 @@ The rules:
   the scripting additions only with the line `use scripting additions`.
   Without that line, the compiler refuses their words, so the tool
   prints the codes: `«event sysoexec» "ls"`, not `do shell script "ls"`.
+  Such a script can still have the words inside
+  `using terms from scripting additions`, and inside
+  `tell current application` in that block. A `tell` block for an
+  application takes them away again.
 * **Naming the application:** A script can name an application by
   its name, by its path, or by its identifier:
   `tell application id "com.apple.finder"`. When a script names the
@@ -4172,6 +4289,13 @@ The rules:
   the same word, and this word is not a word of the language, the word
   is ambiguous for the compiler. The tool prints its raw code outside a
   `tell` block.
+* **`use script`:** The line `use script "Tools"` makes the words of
+  the library known in the whole script, and
+  `using terms from script "Tools"` makes them known in its block. The
+  tool knows these words when it learned the library:
+  `osatool learn Tools.scptd` reads the `.sdef` file of the bundle
+  ([6.4](#64-what-learn-reads-and-writes)). If not, it prints the
+  codes.
 * **Raw codes:** When no word is known for a code at some place, the
   tool prints the raw code: `«class brow»`, `«constant ****icnv»`,
   `«event fndrfupd»`, and `«property sdsk»` for a property of the
@@ -4732,7 +4856,10 @@ What `learn` reads:
 dictionary. The dictionary has the name of the innermost bundle around
 the file: `Instruments` for a file of `Instruments.app` inside
 `Xcode.app`. A file in an `.osax` bundle belongs to a scripting
-addition. The tool also keeps the identifier of an application, from
+addition. A script library that has words of its own is a bundle with
+an `.sdef` file: `osatool learn Tools.scptd` makes the dictionary
+`Tools`, the name that `use script "Tools"` has
+([4.7](#47-tell-blocks-that-the-compiler-adds)). The tool also keeps the identifier of an application, from
 the key `CFBundleIdentifier` of its `Info.plist`. Inside one dictionary,
 a code keeps its first word: the tool reads the `.sdef` files first,
 then the script suites.
@@ -5029,6 +5156,8 @@ form.
 | `running of application x = true`                        | `application x is running`                             |
 | the value of a property: `property b : 4`                | an expression: `property b : a * 2`                    |
 | `use application "X"` and `property f : application "X"` | `use f : application "X"`                              |
+| `using terms from scripting additions` around a handler  | one block around several handlers, or around more      |
+| `local a, b` as the first line of a handler              | the line in another place, or with fewer names         |
 | the parentheses Apple prints                             | more parentheses                                       |
 | no empty line between statements                         | empty lines                                            |
 
@@ -5250,6 +5379,37 @@ code, and the stored source can be the source of another code
     as in `on «event emalcpma» …`. For a code, the tool prints the raw
     form with no block. It does the same when no dictionary has the
     command, or when a label has no word.
+  * A second case is printed with the block: a command of a scripting
+    addition, in a script that has a `use` line and no
+    `use scripting additions`. There the word of the command compiles
+    only inside `using terms from scripting additions`: the compiler
+    refuses it in a `tell` block, and it refuses
+    `tell scripting additions`. The event of a command says how the
+    source named it ([1.6](#16-identifiers)):
+
+    ```
+     display dialog "x"        event("syso","dlog","askr",0,"TEXT",0)
+     «event sysodlog» "x"      event("syso","dlog","****",0,"****",0x9000)
+    ```
+
+    So a command stored the first way, where no block of the code
+    gives its word, proves a block around what holds it. The tool
+    prints the block around the handler, or around the statements of
+    the script. For a script object that a handler defines, the block
+    is around that handler. The source can have one block around more
+    than that: the file is the same.
+  * The compiler keeps one form of an event for the whole script: the
+    form of the first command in the source. So in such a script a
+    command stored the second way keeps its code. Its word would make
+    the other form, where the command is the first one.
+  * A class or a property of a scripting addition leaves no such
+    proof: `button returned of x` and `«class bhit» of x` are the same
+    code. Outside a block the tool prints the code, which compiles
+    everywhere.
+  * A block that is a statement of `on run` leaves its mark in the
+    code, and the same block among the statements of a script leaves
+    none. So a run handler with such a mark is printed with its
+    `on run` line.
   * Inside a handler, the block leaves its application at the place
     where it starts, and nothing at the place where it ends. The tool
     prints the block from its start to the end of the enclosing block.
@@ -5279,6 +5439,29 @@ code, and the stored source can be the source of another code
   line again as the lexer reads it, and it prints `set y to |nearest|`,
   `return «class kMsg» of x`, `on |styles|()` and `script |code|`
   ([6.2](#62-a-word-that-names-a-property)).
+* **A name that is a label of its command:** In the arguments of a
+  command, the compiler reads a label of that command wherever it finds
+  the word. So Apple's tools print a variable that has the name of a
+  label between bars there, and only there:
+  `display dialog "a" buttons |buttons| of s`, and
+  `set z to buttons of s`. The tool does the same. In a call inside
+  the arguments, the labels are those of that call:
+  `display dialog "a" buttons f(buttons)`,
+  `display dialog (display alert |buttons|)`.
+* **`local` lines:** The tool prints a `local` line where the name
+  needs one ([2.4](#24-names-four-ways-to-reach-a-value)), and where
+  the table of the variables needs one. A name that no instruction
+  uses, or one that is not at the place of its first use, was in a
+  `local` line. The tool then prints one line at the start of the
+  handler, with the names of the table in their order. It stops before
+  the last names that are at the place of their first use. The compiler
+  was asked: this line makes the same table, also with a parameter, the
+  variable of a `repeat` or a name of `on error` in it. The line of the
+  source can be in another place, and it can have fewer names. Apple's
+  tools print the line of the author, which a run-only file does not
+  keep. The name of a script object that a statement defines accepts no
+  line: when it is in the way, the tool prints the line that the names
+  need, and the table can be in another order.
 * **`global` lines:** The tool prints a `global` line outside the
   handlers only where the line changes the compiled script: the table
   of a script object then has the link to the table of the enclosing
@@ -5295,7 +5478,19 @@ code, and the stored source can be the source of another code
   ([4.9](#49-where-the-compiler-reads-a-reference)).
   `f(get item 1 of x)` keeps its `get`. `{get item 1 of x}` and a
   statement `get x` do not. The statement keeps its `get` when the
-  file keeps its source.
+  file keeps its source. `set value of x to get name of s` keeps its
+  `get`, and `set y to get name of s` does not.
+* **A value after a label:** After a label of a command, the compiler
+  does not read `get x` or `a reference to x` as a value: "Expected
+  expression but found “get”". So the tool prints
+  `display dialog "a" buttons (get name of s)`. A value that has a
+  label of its command is in parentheses too:
+  `offset of "a" in (name of x)`, `error "a" number (number of s)`,
+  `set volume output volume (output volume of s)`. Without them the
+  compiler reads the word as the label: "The of parameter is specified
+  more than once." What is in parentheses, in braces, in a text or
+  between bars is not read as a label. Apple's tools print the
+  parentheses of the author, which the file does not keep.
 * **Labeled arguments:** The tool prints the labeled arguments of a call
   to a handler in the order of the language, as Apple's tools do, and
   not in the order of the source. So the order of the source is not
@@ -5318,14 +5513,35 @@ code, and the stored source can be the source of another code
     it. The statements after the block are then printed inside it, with
     the words that are known there. The source compiles to the same
     code.
-* **`use application`:** The tool prints the containers and the `tell`
-  blocks that the compiler adds for a `use application` line
-  ([4.7](#47-tell-blocks-that-the-compiler-adds)). With
-  `use application "X"`, the printed source compiles to the same data.
-  With `use application id "…"`, the compiler takes the text of each
-  added container from the `use` line, so the file stores this text
-  once. The printed source has the text in each place, and it compiles
-  to a file that stores the text once more.
+* **`use` lines:** The compiler adds a `tell` block around a command
+  whose word comes from a `use` line
+  ([4.7](#47-tell-blocks-that-the-compiler-adds)). The tool prints the
+  command alone, and the compiler adds the block again. When the word
+  is not known, as for a script library that the tool did not learn,
+  the tool prints the block, and it reports each form that is not the
+  source. The tool also prints the containers that the compiler adds
+  for a `use application` line. With `use application "X"`, the
+  printed source compiles to the same data. With
+  `use application id "…"`, the compiler takes the text of each added
+  container from the `use` line, so the file stores this text once.
+  The printed source has the text in each place, and it compiles to a
+  file that stores the text once more.
+* **What a `use` line still loses:**
+  * `property parent : script "Tools"` and
+    `property p : script "Tools"` store a copy of the library
+    ([2.1](#21-tables)). The tool prints the copy as a script object,
+    and this source compiles to another file: no library is loaded.
+  * A command of a scripting addition that was written with its code,
+    in a script with `use scripting additions`, is printed with its
+    word. The compiler then adds a block that the file does not have.
+  * A command of the language after the name of a library,
+    `tools's (count {1, 2})`, is printed alone. The value is the same,
+    and the code is not.
+  * A script object that a handler defines keeps its own source in a
+    run-only file. There the tool prints `on run` … `end run` for its
+    statements, and a `using terms from` block around a handler of the
+    script, not inside the object. The code is the same, and this
+    stored source is not.
 
 #### Parentheses
 

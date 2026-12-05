@@ -173,6 +173,12 @@ package final class Keyword: Expr {
      that no source has, and `fallback` says so.
      */
     package var event: EventCode?
+    /**
+     True for a class that is a value of a command, where its word
+     would make the compiler send the command to the application of a
+     `use` line, and the code does not (see `State.keepCodes`).
+     */
+    package var keepsCode = false
 
     package init(code: KeywordCode? = nil, fallback: String = "", isInPattern: Bool = false) {
         self.code = code
@@ -225,11 +231,25 @@ package final class Variable: Expr {
     }
 }
 
+/**
+ An application that the source names with a text: `application
+ "Finder"`. With a machine, it is an application on another computer:
+
+ ```
+ application "Finder" of machine "eppc://example.com"
+ ```
+
+ The compiler stores this last form as one value when the two texts
+ are in the source: the address of the machine, a `/`, and the name.
+ */
 package final class Application: Expr {
     package var name: String
+    /** The address of the computer that has the application, or `nil` for one of this computer. */
+    package var machine: String?
 
-    package init(name: String = "") {
+    package init(name: String = "", machine: String? = nil) {
         self.name = name
+        self.machine = machine
     }
 }
 
@@ -270,6 +290,35 @@ package extension Expr {
         default:
             return nil
         }
+    }
+}
+
+package extension Expr {
+    /**
+     The name of the script library that the expression names with a
+     text of the source, or `nil` for another expression:
+
+     ```
+     script "Tools"
+     ```
+
+     The compiler stores it as `script "Tools" of me`, and the value of
+     a `use` line with a name as one value.
+     */
+    var libraryName: String? {
+        if let library = self as? ScriptLibrary {
+            return library.name
+        }
+        guard
+            let node = self as? Specifier,
+            node.kind == .index,
+            node.container is Me,
+            let keyword = node.object as? Keyword,
+            keyword.code == .four("scpt")
+        else {
+            return nil
+        }
+        return (node.from as? StringLiteral)?.value
     }
 }
 
@@ -501,6 +550,20 @@ package final class CommandCall: Expr {
     package var name: String
     package var target: any Expr?
     package var arguments: [any Argument]
+    /**
+     True where the word of the command would make the compiler send
+     it to what a `use` line names, and the code does not: the command
+     is printed with its code, and so are its labels (see
+     `State.keepCodes`).
+     */
+    package var keepsCode = false
+    /**
+     True when `target` is the target of a `tell` block that the
+     compiler added around the command, in a place where no statement
+     can stand. No source has that form, and the printer writes one
+     that does not compile (see `SourceFormatter.toldCommand`).
+     */
+    package var isTold = false
 
     package init(code: EventCode = EventCode(), name: String = "", target: any Expr? = nil, arguments: [any Argument] = []) {
         self.code = code

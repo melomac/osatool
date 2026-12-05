@@ -937,3 +937,45 @@ private func renaming(_ name: String, identifier: String = "") throws -> Scripti
     #expect(languageProperties.allSatisfy { language.terms[$0] != nil })
     #expect(languageProperties.count == 64)
 }
+
+/**
+ The words that make the compiler send a command to the application of
+ a `use` line. The compiler was asked with `use application "Finder"`
+ (see `Registry.wordsThatTell`, and the probes of `scopes`).
+ */
+@Test func `the words of a command that make the compiler tell an application`() throws {
+    let registry = try Registry.default()
+    let finder = ApplicationName.name("Finder")
+    func found(_ event: String, _ values: [Code4] = [], others: [ApplicationName] = []) throws -> (command: Bool, values: [Code4]) {
+        try registry.wordsThatTell(finder, around: EventCode(parsing: event), values: values, others: others)
+    }
+    // `reveal x`: only the Finder has the word.
+    #expect(try found("miscmvis").command)
+    // `open x`, `count x`: commands of the language.
+    #expect(try !found("aevtodoc").command)
+    #expect(try !found("corecnte").command)
+    // `open folder`, `make new folder`: a class of the Finder alone, as the direct parameter or after `new`.
+    #expect(try found("aevtodoc", ["cfol"]).values == ["cfol"])
+    #expect(try found("corecrel", ["cfol"]).values == ["cfol"])
+    // `make new item`: a class of the language.
+    #expect(try found("corecrel", ["cobj"]).values.isEmpty)
+    // An application that no dictionary describes gives no word.
+    let unknown = try registry.wordsThatTell(.name("No Such Application"), around: EventCode(parsing: "miscmvis"), values: ["cfol"], others: [])
+    #expect(!unknown.command && unknown.values.isEmpty)
+    #expect(registry.isSame(finder, .identifier("com.apple.finder")))
+    #expect(!registry.isSame(finder, .name("System Events")))
+}
+
+/** A word that two `use` lines give is read from one of them, and nothing says which: the compiler refuses such a script. */
+@Test func `a word of two use lines tells no application`() throws {
+    var registry = try Registry.default()
+    let event = try EventCode(parsing: "TestFrob")
+    let other = try EventCode(parsing: "TestFrib")
+    registry.add(ScriptingDictionary(name: "One", commands: [event: Command(code: event, name: "frobnicate")]))
+    registry.add(ScriptingDictionary(name: "Two", commands: [other: Command(code: other, name: "frobnicate")]))
+    registry.add(ScriptingDictionary(name: "Three", commands: [other: Command(code: other, name: "frib")]))
+    #expect(registry.wordsThatTell(.name("One"), around: event, values: [], others: []).command)
+    #expect(!registry.wordsThatTell(.name("One"), around: event, values: [], others: [.name("Two")]).command)
+    #expect(registry.wordsThatTell(.name("One"), around: event, values: [], others: [.name("Three")]).command)
+    #expect(!registry.wordsThatTell(.name("Two"), around: other, values: [], others: [.name("Three")]).command)
+}

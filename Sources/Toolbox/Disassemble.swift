@@ -97,8 +97,8 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
     var listedFunctions: Set<ObjectIdentifier> = []
     // True once a diagnostic says that functions are held too deep to be listed.
     var reportedDepth = false
-    // The `tell current application` that the compiler adds is in such a script only, as for `decompile`.
-    let addsTell = usesScriptingAdditions(script)
+    // The `tell` blocks that the compiler adds follow the `use` lines, as for `decompile`.
+    let tells = compilerTells(of: script)
 
     func appendFunction(_ function: Function, _ owner: String, _ path: String, _ scopes: [[Value]], depth: Int = 0) throws {
         guard listedFunctions.insert(ObjectIdentifier(function.raw)).inserted else {
@@ -130,7 +130,7 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
             // The order of the listing is the order of a run. The stack is followed in that order.
             let stack = stackFindings(
                 decoded.instructions,
-                implicitTell: { addsTell && function.isCurrentApplication(literal: $0) },
+                implicitTell: { tells.adds(tellAt: $0, of: decoded.instructions, in: function) },
                 command: function.isCommand(literal:),
                 word: function.isCode(literal:),
                 number: function.wholeNumber(ofLiteral:),

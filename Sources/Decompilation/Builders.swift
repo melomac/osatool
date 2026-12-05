@@ -363,10 +363,29 @@ extension State {
             }
         }
         let code = found ?? EventCode()
-        let command = self.terms?.command(code)
+        var command = self.terms?.command(code)
+        var keepsCode = false
+        // A command of a scripting addition, in a script that does not load them: see `Decompiler.additionsTerms`.
+        if
+            let additions = self.decompiler.additionsTerms, let event = stored?.eventIdentifier,
+            additions.scriptCommand(code) != nil, self.decompiler.scriptTerms?.scriptCommand(code) == nil
+        {
+            if event.isRawForm {
+                keepsCode = true
+            } else if command == nil {
+                // Its word proves a block that the code does not show.
+                self.wordsOfAdditions = true
+                command = self.terms?.command(code)
+                // Not in a `tell` block for an application: there the source has the code.
+                keepsCode = command == nil
+            }
+        }
         let isPathTo = rawName == "path"
         let name = isPathTo && values.hasKeyword("to  ") ? "path to" : command?.name ?? rawName
-        return CommandCall(code: code, name: name, arguments: (command ?? Command()).arguments(values, toIsDirect: isPathTo))
+        let call = CommandCall(code: code, name: name, arguments: (command ?? Command()).arguments(values, toIsDirect: isPathTo))
+        call.keepsCode = keepsCode
+        self.keepCodes(of: call)
+        return call
     }
 
     /**

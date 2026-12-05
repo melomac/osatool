@@ -28,11 +28,11 @@ extension State {
         // A marker that is not put on the stack: the instruction after it (`Pop`, `Error`) sees it in `previous`.
         case .pushUndefined: break
         case let .pushVariable(index): self.push(self.local(index))
-        case let .popVariable(index): self.pending = self.local(index)
+        case let .popVariable(index): self.setPending(self.local(index))
         case let .pushGlobal(literal): self.pushGlobal(literal)
-        case let .popGlobal(literal): self.pending = self.global(literal)
+        case let .popGlobal(literal): self.setPending(self.global(literal))
         case let .pushParentVariable(depth, index): self.push(self.parentVariable(depth, index))
-        case let .popParentVariable(depth, index): self.pending = self.parentVariable(depth, index)
+        case let .popParentVariable(depth, index): self.setPending(self.parentVariable(depth, index))
         case .dup: self.duplicate()
         case .gcSwap: self.swap()
         case .pop: self.discard()
@@ -51,7 +51,7 @@ extension State {
         case let .and(end): self.logic.append(LogicState(op: .and, left: self.read(self.pop()), end: end))
         case let .or(end): self.logic.append(LogicState(op: .or, left: self.read(self.pop()), end: end))
         // Statements
-        case .setData: self.pending = self.pop()
+        case .setData: self.setPending(self.pop(), isData: true)
         case .copyData: self.copyData()
         case .storeResult: self.storeResult()
         case .return: self.returnValue(isLast: inst.offset + inst.length >= self.function.code.count)
@@ -75,7 +75,7 @@ extension State {
         case .repeatUntil: self.repeatCondition(.until)
         case let .repeatInCollection(variable): try self.repeatInCollection(variable)
         case let .repeatInRange(variable): self.repeatInRange(variable)
-        case .tell: self.open(Block(.tell(Tell(target: self.pop()))))
+        case .tell: self.beginTell()
         case .endTell: self.endTell()
         case let .consider(end): self.beginConsider(end: end)
         case .endConsider: self.end(\.considerNode)
@@ -190,6 +190,8 @@ extension State {
      ```
      using terms from application "Finder"       PushLiteral, Pop
      using terms from scripting additions        PushIt, PushLiteral 'osax', MakeObjectAlias every, Pop
+     using terms from script "Tools"             PushMe, PushLiteral 'scpt', PushLiteral "Tools",
+                                                 MakeObjectAlias index, Pop
      ```
      */
     func discard() {
@@ -202,7 +204,9 @@ extension State {
         if self.pending == nil, let top = self.stack.last, let block = self.usingTerms(top) {
             _ = self.pop()
             let end = self.usingTermsEnd(at: self.offset)
-            self.openUsingTerms.append(OpenUsingTerms(node: block, block: self.blocks[self.blocks.count - 1], application: top.applicationName, end: end))
+            self.openUsingTerms.append(OpenUsingTerms(
+                node: block, block: self.blocks[self.blocks.count - 1], application: top.applicationName, end: end, library: top.libraryName,
+            ))
             self.places.ends[ObjectIdentifier(block)] = end
             self.emit(block)
             return
@@ -214,13 +218,24 @@ extension State {
             // The target was set from this value when its instruction ran
             // (`BCPopVariable`). The statement is made now: a value pushed
             // after this `Pop` is not the one the target has.
-            self.assignPending(self.read(self.pop()))
+            self.assignPending(self.assigned(self.pop()))
         } else if !self.stack.isEmpty {
             let top = self.pop()
             // `{name} of x`: `x` is removed once its parts are made (see `sharedContainer`).
             if self.isMade(self.stack.last, from: top) {
                 self.sharedContainerSeen = top
+            } else if let variable = top as? Variable, let library = self.decompiler.libraryNames[variable.name], self.isVariablePush(self.previous) {
+                // `tools's (frobnicate 3)`: the name that a `use` line gives to a script library.
+                self.owner = (variable, library, self.stack.count)
             }
+        }
+    }
+
+    /** True for an instruction that pushes a variable and does nothing else. */
+    func isVariablePush(_ opcode: Opcode?) -> Bool {
+        switch opcode {
+        case .pushVariable?, .pushGlobal?, .pushParentVariable?: true
+        default: false
         }
     }
 
@@ -238,6 +253,9 @@ extension State {
            (node.object as? Keyword)?.code == .four("osax")
         {
             return UsingTerms()
+        }
+        if self.previous == .makeObjectAlias(form: .index), top is Specifier, top.libraryName != nil {
+            return UsingTerms(application: top)
         }
         return nil
     }
@@ -400,6 +418,27 @@ extension State {
      */
     func read(_ value: any Expr) -> any Expr {
         (value as? GetExpr)?.value ?? value
+    }
+
+    /**
+     Returns a value as the pending target takes it. `set` reads the
+     value by itself when the target is a variable, and not when it is
+     a part of an object: there a `get` is from the source.
+
+     ```
+     set y to name of s                   PushVariable s, …, GetData, PopVariable y
+     set value of x to name of s          no GetData
+     set value of x to (get name of s)    GetData
+     ```
+     */
+    func assigned(_ value: any Expr) -> any Expr {
+        self.pendingIsData ? value : self.read(value)
+    }
+
+    /** Notes the target that the next value is for. `isData`: the target is a part of an object (`SetData`). */
+    func setPending(_ target: any Expr, isData: Bool = false) {
+        self.pending = target
+        self.pendingIsData = isData
     }
 
     /** Builds a record from labels and values pushed in turn. */
@@ -647,7 +686,7 @@ extension State {
         if self.stack.isEmpty {
             return
         }
-        var value = self.pop()
+        let value = self.pop()
         // The compiler sometimes pushes the value twice.
         if let top = stack.last, top === value {
             _ = self.pop()
@@ -656,11 +695,10 @@ extension State {
             self.emit(assignment)
             return
         }
-        value = self.read(value)
-        if self.pending != nil || value is ScriptObject {
-            self.assignPending(value)
+        if self.pending != nil || self.read(value) is ScriptObject {
+            self.assignPending(self.assigned(value))
         } else {
-            self.emit(Expression(value: value))
+            self.emit(Expression(value: self.read(value)))
         }
     }
 
@@ -676,7 +714,7 @@ extension State {
             return
         }
         if self.pending != nil, !self.stack.isEmpty {
-            self.assignPending(self.read(self.pop()))
+            self.assignPending(self.assigned(self.pop()))
         } else if !self.stack.isEmpty {
             let value = self.read(self.pop())
             if !isLast {
@@ -817,12 +855,45 @@ extension State {
         }
     }
 
+    /**
+     Opens a `tell` block. What the statement worked out before it is
+     looked at now: see `Block.isFirstValue`.
+     */
+    func beginTell() {
+        let block = Block(.tell(Tell(target: self.pop())))
+        let base = min(self.blocks[self.blocks.count - 1].stackBase, self.stack.count)
+        block.isFirstValue = self.pending == nil && self.patternParts.isEmpty && self.logic.isEmpty && self.stack[base...].allSatisfy { value in
+            switch value {
+            case is StringLiteral, is NumberLiteral, is BooleanLiteral, is MissingLiteral, is Me: true
+            case let node as Keyword: !node.isGlobal
+            default: false
+            }
+        }
+        self.open(block)
+    }
+
+    /**
+     Closes a `tell` block. One that the compiler added by itself is
+     not a statement: its command stays on the stack, and the
+     expression around it uses it.
+
+     The command is printed alone where the compiler then adds the
+     same block again (see `isPrintedAlone`). Where it does not, the
+     command gets the block back when its statement is made, which is
+     where the tool knows what the statement does with the value (see
+     `withTellBlocks`).
+     */
     func endTell() {
         if let (block, node) = self.current(\.tellNode) {
-            // The value of a `tell` that the compiler added stays on the
-            // stack: the expression around it uses it.
-            block.isHidden = self.blocks.last === block && self.hidesTell(block, node)
-            if !block.isHidden {
+            if self.blocks.last === block, let command = self.commandOfCompilerTell(block, node) {
+                block.isHidden = true
+                if !self.isPrintedAlone(command, toldTo: node.target) {
+                    self.told[ObjectIdentifier(command)] = ToldCommand(
+                        command: command, node: node, isFirstValue: block.isFirstValue, parts: block.parts(last: self.offset),
+                        made: self.offset, start: self.statementStart,
+                    )
+                }
+            } else {
                 self.flushPendingExpression()
             }
             self.closeThrough(block)

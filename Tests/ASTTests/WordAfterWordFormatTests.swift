@@ -149,7 +149,7 @@ private func formatter(for application: String) throws -> SourceFormatter {
     // Another command after `return` stays as it is.
     let keystroke = try CommandCall(code: EventCode(parsing: "prcskprs"), arguments: [DirectArgument(value: StringLiteral(value: "a"))])
     #expect(events.stmt(Return(value: keystroke, explicit: true), 0) == "return keystroke \"a\"")
-    // After `'s`, the word follows a sign.
+    // After `'s`, the call has its own parentheses, and the word follows a sign.
     let asked = try CommandCall(code: EventCode(parsing: "prcskcod"), target: x, arguments: [DirectArgument(value: NumberLiteral(integer: 36))])
-    #expect(events.stmt(Return(value: asked, explicit: true), 0) == "return x's key code 36")
+    #expect(events.stmt(Return(value: asked, explicit: true), 0) == "return x's (key code 36)")
 }

@@ -105,7 +105,8 @@ extension SourceFormatter {
         let all = self.allTerms ?? self.terms
         inner.allTerms = all
         if let application = node.target?.applicationName {
-            inner.terms = all?.scoped(to: application)
+            // Not the words of the scripting additions, in a script that does not load them.
+            inner.terms = (self.scriptTerms ?? all)?.scoped(to: application)
         } else if node.target is CurrentApplication {
             inner.terms = all
         } else {
@@ -116,24 +117,37 @@ extension SourceFormatter {
 
     /**
      The printer for the statements of a `using terms from` block: the
-     words of its application are known there. Inside `using terms from
-     scripting additions`, those of no application are, whatever block
-     is around it.
+     words of its application, or of its script library, are known
+     there. Inside `using terms from scripting additions`, those of no
+     application are, whatever block is around it.
+
+     A script with a `use` line and no `use scripting additions` knows
+     the words of the scripting additions only inside this last block.
+     The compiler was asked: inside the block, `tell current
+     application` keeps them, and a `tell` block for an application
+     takes them away again.
      */
     func inside(_ node: UsingTerms) -> SourceFormatter {
         var inner = self
         let all = self.allTerms ?? self.terms
         inner.allTerms = all
+        if let library = node.application?.libraryName {
+            inner.terms = (self.scriptTerms ?? all)?.scoped(toLibrary: library)
+            inner.usingTerms = true
+            return inner
+        }
         guard let application = node.application?.applicationName else {
             // Without an application, the block is the one of the scripting additions; a block for
             // an application that is not known, like one given by a variable, changes nothing.
             if node.application == nil {
-                inner.terms = all
+                // In a script that does not load them, their words are known from here.
+                inner.allTerms = self.additionsTerms ?? all
+                inner.terms = inner.allTerms
                 inner.usingTerms = false
             }
             return inner
         }
-        inner.terms = all?.scoped(to: application)
+        inner.terms = (self.scriptTerms ?? all)?.scoped(to: application)
         inner.usingTerms = true
         return inner
     }

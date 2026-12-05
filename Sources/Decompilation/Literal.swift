@@ -331,6 +331,9 @@ struct LiteralPath {
                 }
                 return Application(name: name)
             }
+            if descriptor.type == "aprl", let remote = descriptor.content.remoteApplication {
+                return Application(name: remote.name, machine: remote.machine)
+            }
             return self.data(descriptor.content, RawDataLiteral(type: descriptor.type, data: descriptor.content))
         case let .pair(first):
             var elements: [any Expr?] = []
@@ -1019,6 +1022,62 @@ extension [UInt8] {
         return names
     }
 
+    /**
+     Reads the data of an application on another computer (`aprl`):
+     the address of the machine, a `/`, and the name of the application.
+
+     ```
+     application "My App" of machine "eppc://example.com"      eppc://example.com/My%20App
+     ```
+
+     The compiler writes the name in UTF-8 with `%` and two digits for
+     a byte that an address cannot have. It takes a last `/` away from
+     the address of the machine, and it makes `eppc://name.local` of an
+     address that does not start with `eppc://`. So the data is cut at
+     its last `/`: the compiler was asked, and the two texts give the
+     same data again.
+
+     - Returns: `nil` for data that these two texts would not give
+       again. It is then printed as data.
+     */
+    var remoteApplication: (name: String, machine: String)? {
+        let scheme = Array("eppc://".utf8)
+        guard
+            self.starts(with: scheme),
+            let cut = self.lastIndex(of: UInt8(ascii: "/")),
+            cut > scheme.count,
+            self[cut - 1] != UInt8(ascii: "/"),
+            // An address is plain text: no control character.
+            self.allSatisfy({ $0 >= 0x20 && $0 != 0x7f }),
+            let machine = String(validUTF8: Array(self[..<cut]))
+        else {
+            return nil
+        }
+        var name: [UInt8] = []
+        var index = cut + 1
+        while index < self.count {
+            let byte = self[index]
+            if byte == UInt8(ascii: "%") {
+                guard
+                    index + 2 < self.count,
+                    let high = Character(UnicodeScalar(self[index + 1])).hexDigitValue,
+                    let low = Character(UnicodeScalar(self[index + 2])).hexDigitValue
+                else {
+                    return nil
+                }
+                name.append(UInt8(high << 4 | low))
+                index += 3
+            } else {
+                name.append(byte)
+                index += 1
+            }
+        }
+        guard let text = String(validUTF8: name), !text.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) else {
+            return nil
+        }
+        return (text, machine)
+    }
+
     var aliasTargetName: String? {
         if self.count < 51 || self[6] != 0 || self[7] != 2 {
             return nil
@@ -1086,6 +1145,15 @@ extension [UInt8] {
 }
 
 private extension String {
+    /** The text of bytes that are UTF-8 with no fault, or `nil`. */
+    init?(validUTF8 bytes: [UInt8]) {
+        let text = String(decoding: bytes, as: UTF8.self)
+        guard Array(text.utf8) == bytes else {
+            return nil
+        }
+        self = text
+    }
+
     /** The name of an application without the `.app` of its file. */
     var withoutApplicationSuffix: String {
         self.hasSuffix(".app") ? String(self.dropLast(4)) : self

@@ -13,7 +13,7 @@ import Testing
  */
 private func source(_ literals: [Value], _ opcodes: [UInt8]) throws -> String {
     let vector = Vector(type: 16, hasType: true, children: [
-        .null, bytes("f"), .null, .null, .null,
+        .null, bytes("f"), .null, .vector(Vector(children: [.null, .null, .vector(Vector(children: [bytes("x"), bytes("y")]))])), .null,
         .vector(Vector(children: [bytes("x"), bytes("y")])),
         .vector(Vector(children: literals)), .bytes(opcodes),
     ])
@@ -160,7 +160,7 @@ private var tested: Value {
 /** What the tool reports for a handler `f(x, y)` with these literals and this code, when it is not strict. */
 private func reports(_ literals: [Value], _ opcodes: [UInt8]) throws -> [String] {
     let vector = Vector(type: 16, hasType: true, children: [
-        .null, bytes("f"), .null, .null, .null,
+        .null, bytes("f"), .null, .vector(Vector(children: [.null, .null, .vector(Vector(children: [bytes("x"), bytes("y")]))])), .null,
         .vector(Vector(children: [bytes("x"), bytes("y")])),
         .vector(Vector(children: literals)), .bytes(opcodes),
     ])

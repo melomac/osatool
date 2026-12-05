@@ -128,8 +128,15 @@ final class Block {
     var inElse = false
     /** The size of the stack when the block was opened: what is above belongs to its statements. */
     var stackBase = 0
-    /** For a `tell`: true when it is one that the compiler added by itself, which is not printed. See `State.hidesTell`. */
+    /** For a `tell`: true when it is one that the compiler added by itself, which is not printed where it closes. See `State.endTell`. */
     var isHidden = false
+    /**
+     For a `tell`: true when the statement worked out nothing before
+     the block, but values that no command changes (a number, a text,
+     `me`). The block can then run before the statement, with the same
+     result: see `State.withTellBlocks`.
+     */
+    var isFirstValue = false
     /** The offset of the instruction that opened the block. */
     var openedAt = 0
     /** The offset of the last instruction of the first part, once statements go to the second part. */
@@ -258,6 +265,31 @@ struct OpenUsingTerms {
     let block: Block
     let application: ApplicationName?
     var end: Int?
+    /** The name of the script library, for `using terms from script "Tools"`. */
+    var library: String?
+}
+
+/**
+ A `tell` block that the compiler added by itself around a command, and
+ that the command needs when it is printed: see `State.withTellBlocks`.
+ */
+struct ToldCommand {
+    /**
+     The command. It is found by its address in memory, so it is kept
+     here: a command that no statement takes would be freed, and the
+     next one made could get its address, and this block with it.
+     */
+    var command: CommandCall
+    /** The block, with its target and no statement yet. */
+    var node: Tell
+    /** See `Block.isFirstValue`. */
+    var isFirstValue: Bool
+    /** Where the block is in the code: see `CodePlaces`. */
+    var parts: [CodePlaces.Part]
+    /** The offset of the `EndTell`. */
+    var made: Int
+    /** The offset of the first instruction of the statement that the block is in. */
+    var start: Int
 }
 
 /** The left side of an `and` / `or` waiting for its right side. */
@@ -288,6 +320,13 @@ final class State {
     /** The `using terms from` blocks that are open: see `endUsingTerms`. */
     var openUsingTerms: [OpenUsingTerms] = []
     /**
+     True once the handler has a command of a scripting addition that
+     the source named by its word, where no block of the code gives
+     the word: the source has `using terms from scripting additions`
+     around the handler. See `Decompiler.additionsTerms`.
+     */
+    var wordsOfAdditions = false
+    /**
      Where the empty line of the last `GetResult` is: the block that
      was open, and the `using terms from` block that was the innermost
      one there. See `endUsingTermsAfterEmptyLine`.
@@ -296,6 +335,21 @@ final class State {
     /** Where the stored source of the handler has its `using terms from` blocks: see `HandlerSource.usingTerms`. */
     var usingTermsEnds: [(start: Int, end: Int)] = []
     var pending: any Expr?
+    /** True when `pending` is a part of an object, the target of `SetData`: see `assigned`. */
+    var pendingIsData = false
+    /**
+     The commands that the compiler told by itself, and whose `tell`
+     block is still to print, by command: see `withTellBlocks`.
+     */
+    var told: [ObjectIdentifier: ToldCommand] = [:]
+    /** What was found while a statement was made, for a diagnostic: `Decompiler.read` reports it. */
+    var notes: [String] = []
+    /**
+     The name of a script library that the code pushed and removed at
+     once, with the size of the stack then: the command that follows
+     is written `name's (command)`. See `keepCodes`.
+     */
+    var owner: (variable: Variable, library: String, depth: Int)?
     /** The parts of an assignment to a pattern, found so far: see `PatternPart`. */
     var patternParts: [PatternPart] = []
     /** The value the parts come from. */
@@ -423,6 +477,10 @@ final class State {
         if let expression = statement as? Expression, let node = expression.value as? ContinueExpr {
             statement = Continue(call: node.call)
         }
+        if !self.told.isEmpty {
+            statement = self.withTellBlocks(statement)
+        }
+        self.owner = nil
         // A block is noted when it is opened, and its statements one by one.
         if self.plan != nil, !statement.isOpenedBlock {
             if !self.isReached {
@@ -634,7 +692,7 @@ final class State {
             return
         }
         if self.pending != nil {
-            self.assignPending(self.read(self.pop()))
+            self.assignPending(self.assigned(self.pop()))
             return
         }
         let base = self.blocks[self.blocks.count - 1].stackBase
@@ -775,41 +833,65 @@ final class State {
 
      `using terms from application "X"` gives the words of X, and
      `using terms from scripting additions` those of no application,
-     whatever is around it. The compiler was asked: inside the second
+     whatever is around it. In a script that does not load the
+     scripting additions, their words are known only there, and in
+     `tell current application` inside it (see
+     `Decompiler.additionsTerms`). `using terms from script "X"` gives the
+     words of the script library X, when its dictionary is known. The compiler was asked: inside the second
      one it refuses a word of the Finder, also in a `tell` block for
      the Finder.
 
      The printer follows the same rules: see `SourceFormatter.inside(_:)`.
      */
     var terms: Registry? {
-        guard let all = self.decompiler.scriptTerms else {
+        guard let script = self.decompiler.scriptTerms else {
             return nil
         }
+        // In a script that does not load the scripting additions, their words are known only in
+        // a block for them. A `tell` block for an application takes them away again.
+        let additions = self.decompiler.additionsTerms ?? script
+        let all = self.wordsOfAdditions ? additions : script
         func scoped(_ application: ApplicationName) -> Registry {
             if let known = self.decompiler.scopedTerms[application] {
                 return known
             }
-            let scoped = all.scoped(to: application)
+            let scoped = script.scoped(to: application)
             self.decompiler.scopedTerms[application] = scoped
             return scoped
         }
+        var isCurrentApplication = false
         for block in self.blocks.reversed() {
             // `using terms from` lasts to the end of the block it is in, or to where the stored source ends it.
             if let inner = self.openUsingTerms.last(where: { $0.block === block }) {
-                return inner.application.map(scoped) ?? all
+                if let library = inner.library, !isCurrentApplication {
+                    if let known = self.decompiler.scopedLibraryTerms[library] {
+                        return known
+                    }
+                    let scoped = script.scoped(toLibrary: library)
+                    self.decompiler.scopedLibraryTerms[library] = scoped
+                    return scoped
+                }
+                // Inside `tell current application`, only the block of the scripting additions counts.
+                if !isCurrentApplication {
+                    return inner.application.map(scoped) ?? additions
+                }
+                if inner.application == nil {
+                    return additions
+                }
+                continue
             }
+            // The `tell current application` that the compiler adds changes nothing: the command is one of a scripting addition.
             guard
+                !isCurrentApplication,
                 let node = block.scope.tellNode,
-                !self.isImplicitTell(node)
+                !(self.decompiler.usesScriptingAdditions && node.target is CurrentApplication)
             else {
                 continue
             }
             if let application = node.target?.applicationName {
                 return scoped(application)
             }
-            if node.target is CurrentApplication {
-                return all
-            }
+            isCurrentApplication = node.target is CurrentApplication
         }
         return all
     }
@@ -885,55 +967,249 @@ final class State {
     }
 
     /**
-     True for a `tell current application` in a script that uses
-     scripting additions. The compiler adds such a block by itself
-     around a command of a scripting addition, and that one is not
-     printed: see `hidesTell`.
+     True for a `tell` block that the compiler can have added by
+     itself: its target is one that a `use` line names (see
+     `CompilerTells`).
      */
     func isImplicitTell(_ node: Tell) -> Bool {
-        self.decompiler.usesScriptingAdditions && node.target is CurrentApplication
+        self.decompiler.compilerTells.has(target: node.target)
     }
 
     /**
-     True when the `tell` block that `EndTell` closes is one that the
-     compiler added by itself: it is then left out of the source.
+     The command of a `tell` block that the compiler added by itself,
+     when `EndTell` closes the block. `nil` for a block of the source.
 
-     The compiler adds it around one command of a scripting addition,
-     and nothing else:
+     The compiler adds the block around one command, and nothing else:
 
      ```
      display dialog "x"       PushLiteral «current application», Tell,
                               PushLiteral "x", Push0, MessageSend «display dialog», EndTell
      ```
 
-     A block with anything else in it is printed. Left out, its
-     statements would read as sent to the application of the `tell`
-     around it, when the system sends them to the script itself:
+     A block with anything else in it is one of the source, and it is
+     printed as it is.
+
+     - `block`: the block of the `tell`, when `EndTell` is read.
+     */
+    func commandOfCompilerTell(_ block: Block, _ node: Tell) -> CommandCall? {
+        guard
+            self.isImplicitTell(node),
+            node.body.isEmpty,
+            self.pending == nil,
+            self.patternParts.isEmpty,
+            self.stack.count == block.stackBase + 1
+        else {
+            return nil
+        }
+        return self.read(self.stack[self.stack.count - 1]) as? CommandCall
+    }
+
+    /**
+     True when the command of a `tell` block that the compiler added is
+     printed alone, with no block: the compiler then adds the same
+     block again.
+
+     It does so for the words of the command, so the tool must know
+     these words. The raw form of an event names no dictionary, and
+     the compiler adds no block around it. A file does not always say
+     which of the two the source had: an event with no type for its
+     values is stored like the raw form.
+
+     ```
+     use scripting additions          display dialog "x"
+     use application "Finder"         reveal x            see `Registry.compilerTells`
+     use script "Tools"               frobnicate 3        with the dictionary of the library
+     ```
+
+     A block that is printed keeps the meaning. Left out for a command
+     that gets no block again, the command would read as sent to the
+     script itself, or to the application of the `tell` around it:
 
      ```
      tell application "Finder"
          tell current application        without this line, `delete x` reads as a command to Finder
              delete x
      ```
-
-     - `block`: the block of the `tell`, when `EndTell` is read.
      */
-    func hidesTell(_ block: Block, _ node: Tell) -> Bool {
+    func isPrintedAlone(_ command: CommandCall, toldTo target: any Expr?) -> Bool {
+        let terms = self.decompiler.options.terms
+        if target is CurrentApplication {
+            guard let terms else {
+                return true
+            }
+            // A command that no dictionary has can be one of a scripting addition that was not learned.
+            return terms.isScriptingAdditionCommand(command.code) || terms.command(command.code) == nil
+        }
         guard
-            self.isImplicitTell(node),
-            node.body.isEmpty,
-            self.pending == nil,
-            self.patternParts.isEmpty,
-            self.stack.count == block.stackBase + 1,
-            let command = self.read(self.stack[self.stack.count - 1]) as? CommandCall
+            let terms,
+            let name = target?.applicationName ?? target?.libraryName.map(ApplicationName.name)
         else {
             return false
         }
-        guard let terms = self.decompiler.options.terms else {
-            return true
+        let others = self.decompiler.compilerTells.names.filter { $0 != name }
+        let found = terms.wordsThatTell(name, around: command.code, values: self.classValues(of: command).map(\.code), others: others)
+        return found.command || !found.values.isEmpty
+    }
+
+    /** The direct parameter and the `new` parameter of a command, for each one that is a class alone: see `Registry.wordsThatTell`. */
+    func classValues(of command: CommandCall) -> [(code: Code4, node: Keyword)] {
+        var values: [(Code4, Keyword)] = []
+        for argument in command.arguments {
+            let value: any Expr? = switch argument {
+            case let direct as DirectArgument: direct.value
+            case let named as NamedArgument where named.code == "kocl": named.value
+            default: nil
+            }
+            if let keyword = value as? Keyword, !keyword.isGlobal, case let .four(code)? = keyword.code {
+                values.append((code, keyword))
+            }
         }
-        // A command that no dictionary has can be one of a scripting addition that was not learned.
-        return terms.isScriptingAdditionCommand(command.code) || terms.command(command.code) == nil
+        return values
+    }
+
+    /**
+     Keeps the code of a command, and of a class that is one of its
+     values, where the word would make the compiler add a `tell` block
+     that the code does not have (see `Registry.wordsThatTell`).
+
+     The source then had the code, or a form that gives the words
+     with no block:
+
+     ```
+     use application "Finder"
+     «event fndrmvis» x              the word `reveal` would send the command to the Finder
+     make new «class cfol»           and so would the word `folder`
+
+     use tools : script "Tools"
+     tools's (frobnicate 3)          the name of the library, pushed and removed: see `discard`
+     ```
+
+     Inside a `tell` block for what the line names, and inside its
+     `using terms from` block, the words get no other block.
+
+     - `command`: a command that was just made. The stack is as it was
+       before its parameters.
+     */
+    func keepCodes(of command: CommandCall) {
+        let names = self.decompiler.compilerTells.names
+        guard !names.isEmpty, let terms = self.decompiler.options.terms else {
+            return
+        }
+        var inner: ApplicationName?
+        for block in self.blocks.reversed() {
+            if let open = self.openUsingTerms.last(where: { $0.block === block }) {
+                inner = open.library.map(ApplicationName.name) ?? open.application
+                break
+            }
+            if let node = block.scope.tellNode {
+                inner = node.target?.applicationName ?? node.target?.libraryName.map(ApplicationName.name)
+                break
+            }
+        }
+        let values = self.classValues(of: command)
+        let owner = self.owner.flatMap { $0.depth == self.stack.count ? $0 : nil }
+        for name in names where inner.map({ terms.isSame($0, name) }) != true {
+            let found = terms.wordsThatTell(name, around: command.code, values: values.map(\.code), others: names.filter { $0 != name })
+            guard found.command || !found.values.isEmpty else {
+                continue
+            }
+            if let owner, name == .name(owner.library) {
+                command.target = owner.variable
+                self.owner = nil
+                return
+            }
+            command.keepsCode = command.keepsCode || found.command
+            for value in values where found.values.contains(value.code) {
+                value.node.keepsCode = true
+            }
+        }
+        // A command with no word at all is the same code with the name of the library before it, or without.
+        if let owner, command.target == nil, !command.keepsCode, self.terms?.command(command.code) == nil, command.name.isEmpty {
+            command.target = owner.variable
+            self.owner = nil
+        }
+    }
+
+    /**
+     Gives its `tell` block back to each command of the statement that
+     the compiler told by itself and that is not printed alone (see
+     `endTell`).
+
+     A statement that is the command alone becomes the block:
+
+     ```
+     «event LibXFrob» 3                tell script "Tools"
+                                           «event LibXFrob» 3
+                                       end tell
+     ```
+
+     A command inside a statement gets its block before the statement,
+     which then takes the value from `result`:
+
+     ```
+     return frobnicate 3               tell script "Tools"
+                                           «event LibXFrob» 3
+                                       end tell
+                                       return result
+     ```
+
+     That keeps the meaning only when the command is the first thing
+     that the statement works out, and works it out once (see
+     `Block.isFirstValue`). Where it is not, the block cannot be
+     written in AppleScript, and the command is printed with `tell`
+     before it. That form does not compile, so nobody takes it for the
+     source:
+
+     ```
+     set r to f() & (frobnicate 3)     set r to f() & (tell script "Tools" to «event LibXFrob» 3)
+     repeat while (frobnicate 3) > 0   repeat while (tell script "Tools" to «event LibXFrob» 3) > 0
+     ```
+
+     Each of the two forms is told in a diagnostic.
+     */
+    func withTellBlocks(_ statement: any Stmt) -> any Stmt {
+        if let command = (statement as? Expression)?.value as? CommandCall, let told = self.told.removeValue(forKey: ObjectIdentifier(command)) {
+            let inner = Expression(value: command)
+            self.places.note(inner, at: told.made, from: told.start)
+            told.node.body.append(inner)
+            self.places.parts[ObjectIdentifier(told.node)] = told.parts
+            return told.node
+        }
+        // The test of `repeat while` runs on each pass, and a jump of code that no compiler wrote has no statement before it.
+        let runsOnce = !(statement is JumpTo) && (statement as? Repeat)?.condition == nil
+        var hasBlock = false
+        var seen: Set<ObjectIdentifier> = []
+        func visit(_ expression: any Expr?) -> (any Expr)? {
+            guard let expression, !self.told.isEmpty, seen.insert(ObjectIdentifier(expression)).inserted else {
+                return expression
+            }
+            if let command = expression as? CommandCall, let told = self.told.removeValue(forKey: ObjectIdentifier(command)) {
+                let target = self.decompiler.compilerTells.text(of: told.node.target)
+                if runsOnce, told.isFirstValue, !hasBlock {
+                    hasBlock = true
+                    told.node.body.append(Expression(value: command))
+                    self.places.parts[ObjectIdentifier(told.node)] = told.parts
+                    self.emit(told.node)
+                    self.notes.append(
+                        "the compiler sends a command to \(target) with a `tell` block of its own, and the word of the command is not known: "
+                            + "the block is printed before the statement, which takes its value from `result`",
+                    )
+                    let result = Keyword(code: .four("rslt"), fallback: "result")
+                    result.isGlobal = true
+                    return result
+                }
+                command.target = told.node.target
+                command.isTold = true
+                self.notes.append(
+                    "the compiler sends a command to \(target) with a `tell` block of its own, in the middle of a statement, "
+                        + "and the word of the command is not known: the command is printed with `tell` before it, in a form that does not compile",
+                )
+            }
+            expression.rewriteChildren(visit)
+            return expression
+        }
+        statement.rewriteExpressions(visit)
+        return statement
     }
 
     /**
@@ -1090,12 +1366,11 @@ final class State {
         if self.stack.isEmpty || self.emitPatternAssignment() {
             return
         }
-        let value = self.read(self.pop())
         if self.pending != nil {
-            self.assignPending(value)
+            self.assignPending(self.assigned(self.pop()))
             return
         }
-        self.emit(Expression(value: value))
+        self.emit(Expression(value: self.read(self.pop())))
     }
 
     /**

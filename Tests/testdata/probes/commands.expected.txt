@@ -560,3 +560,61 @@ on v(x, y)
     set {a, name of y} to x
     copy x to {a, name of y}
 end v
+--- get and a reference to as the value of a label
+on t(s, x)
+    display dialog "a" buttons (get name of s)
+    display dialog (get name of s) default answer (get name of x)
+    set volume (a reference to x)
+    do shell script "true" user name (a reference to x)
+    choose from list (get name of s) with prompt (get name of x)
+    error "a" number x
+end t
+--- a value that has a label of its command
+on t(s, x)
+    set a to offset of "a" in (name of s)
+    set b to offset of "a" in (name of x)
+    set c to offset of "a" in (item 1 of x)
+    set volume output volume (output volume of s)
+    set volume output volume (output volume of s) + 1
+    info for x size (size of s)
+    info for (size of s)
+    do shell script (user name of s) password (password of x)
+    read x before (item before item 1 of s)
+    error "a" number (number of s) from x
+    return {a, b, c}
+end t
+--- a name that is a label of its command
+on t(s, buttons, subtitle)
+    display dialog |buttons|
+    display dialog "a" buttons |buttons| of s
+    display dialog "a" buttons {|buttons| of s, {a:|buttons|, |buttons|:1}}
+    display dialog "a" & |buttons| buttons name of item |buttons| of s
+    display dialog "a" buttons f(buttons) default button (count buttons)
+    display dialog "a" buttons (f of s given a:buttons)
+    display dialog "a" buttons (do shell script buttons)
+    display dialog (display alert |buttons|) buttons subtitle & "x"
+    display notification |subtitle| subtitle |subtitle|
+    choose from list buttons
+    set z to buttons of s
+    return f(buttons, z)
+end t
+
+on u(|Buttons|, s)
+    display dialog "a" buttons |Buttons| of s
+    return |Buttons|
+end u
+--- set a part of an object to a value that get reads
+on t(s, x)
+    set value of x to get name of s
+    set item 1 of x to get name of s
+    set value of x to get name of s
+    set y to name of s
+    copy (get name of s) to value of x
+    tell application "System Events"
+        set name of x to get name of s
+    end tell
+    tell x
+        set name of s to get name
+    end tell
+    return y
+end t

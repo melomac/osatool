@@ -23,10 +23,11 @@ enum Slot: Equatable {
     /** The value that a finished statement, or a finished block, leaves. */
     case result
     /**
-     The value of a `tell current application` block that is one
-     expression. The compiler puts such a block by itself around a
-     command of a scripting addition, in the middle of an expression,
-     so the value is one of the statement:
+     The value of a `tell` block that the compiler added, and that is
+     one expression. The compiler puts such a block by itself around a
+     command whose word comes from a `use` line (scripting additions,
+     an application, a script library), also in the middle of an
+     expression. So the value is one of the statement:
 
      ```
      total + (ASCII number c)      PushVariable, PushLiteral «current application», Tell,
@@ -193,9 +194,10 @@ package struct StackCheck: Sendable {
  Call it for code that `shapeFindings` accepts: the blocks are taken
  from the same operands.
 
- - `implicitTell`: true for a literal that is the target of a `tell`
-   the compiler adds by itself: `current application`, in a script
-   that uses scripting additions (see `Slot.blockValue`).
+ - `implicitTell`: true for the place in `instructions` of a `Tell`
+   that the compiler can have added by itself: its target is
+   `current application` in a script that uses scripting additions,
+   or what another `use` line names (see `Slot.blockValue`).
  - `command`: true for a literal that is an event identifier, the word
    of a command (see `StackScan.commandIsAlone`).
  - `word`: true for a literal that is a code and not a name:
@@ -828,12 +830,8 @@ struct StackScan {
                 self.find("\(name) is not where an error leads")
             }
         case .tell:
-            // The target of a `tell` that the compiler adds is a literal, pushed just before.
-            var isImplicit = false
-            if case let .pushLiteral(index) = self.previous {
-                isImplicit = implicitTell(index)
-            }
-            self.openKeeping(.tell, 1, isImplicit: isImplicit)
+            // The caller knows the targets of the `tell` blocks that the compiler adds.
+            self.openKeeping(.tell, 1, isImplicit: implicitTell(self.index))
         case .endTell:
             self.close(.tell)
         case .beginTimeout:

@@ -154,3 +154,78 @@ import Testing
     ])
     #expect(SourceFormatter().line(error) == #"error "boom" number 42 from x"#)
 }
+
+/**
+ The compiler reads a label of a command wherever it finds one in the
+ line of the command, also inside a value. `offset of "a" in name of x`
+ is refused: "The of parameter is specified more than once." So a
+ value that has a label outside parentheses gets its own.
+ */
+@Test func `a value that has a label of its command has parentheses`() throws {
+    let formatter = try contractFormatter()
+    let x = Variable(name: "x")
+    let name = Specifier(kind: .property, object: Keyword(code: .four("pnam")), container: x)
+    let offset = CommandCall(code: "sysooffs", arguments: [
+        NamedArgument(code: "psof", name: "of", value: StringLiteral(value: "a")), NamedArgument(code: "psin", name: "in", value: name),
+    ])
+    #expect(formatter.expr(offset, .statement) == #"offset of "a" in (name of x)"#)
+    // A property of the same dictionary with the word of the label: bars would name another thing.
+    let volume = Specifier(kind: .property, object: Keyword(code: .four("ouvl")), container: x)
+    let set = CommandCall(code: "aevtstvl", arguments: [NamedArgument(code: "ouvl", name: "output volume", value: volume)])
+    #expect(formatter.expr(set, .statement) == "set volume output volume (output volume of x)")
+    // What a list, a text or a call holds is not read as a label.
+    let dialog = CommandCall(code: "sysodlog", arguments: [
+        DirectArgument(value: StringLiteral(value: "buttons of x")),
+        NamedArgument(code: "btns", name: "buttons", value: List(elements: [name])),
+    ])
+    #expect(formatter.expr(dialog, .statement) == #"display dialog "buttons of x" buttons {name of x}"#)
+}
+
+/** `get x` and `a reference to x` are not read as a value after a label: "Expected expression but found “get”". */
+@Test func `get and a reference to have parentheses after a label`() throws {
+    let formatter = try contractFormatter()
+    let x = Variable(name: "x")
+    let name = Specifier(kind: .property, object: Keyword(code: .four("pnam")), container: x)
+    let dialog = CommandCall(code: "sysodlog", arguments: [
+        DirectArgument(value: GetExpr(value: name)), NamedArgument(code: "btns", name: "buttons", value: GetExpr(value: name)),
+        NamedArgument(code: "dtxt", name: "default answer", value: Reference(value: x)),
+    ])
+    #expect(formatter.expr(dialog, .statement) == "display dialog (get name of x) buttons (get name of x) default answer (a reference to x)")
+}
+
+/**
+ A name of the user that is a label of the command has bars in the
+ arguments of this command, and only there: Apple's formatter writes
+ the same. In a call inside, the labels are those of that call.
+ */
+@Test func `a name that is a label of its command has bars in its arguments`() throws {
+    let formatter = try contractFormatter()
+    let buttons = Variable(name: "buttons")
+    let s = Variable(name: "s")
+    let part = Specifier(kind: .property, object: Variable(name: "buttons"), container: s)
+    let dialog = CommandCall(code: "sysodlog", arguments: [
+        DirectArgument(value: buttons), NamedArgument(code: "btns", name: "buttons", value: List(elements: [part])),
+        NamedArgument(code: "dflt", name: "default button", value: HandlerCall(name: "f", arguments: [buttons])),
+    ])
+    #expect(formatter.expr(dialog, .statement) == "display dialog |buttons| buttons {|buttons| of s} default button f(buttons)")
+    #expect(formatter.stmt(SetStmt(target: s, value: part), 0) == "set s to buttons of s")
+    // `buttons` is not a label of `choose from list`.
+    let choose = CommandCall(code: "gtqpchlt", arguments: [DirectArgument(value: dialog)])
+    #expect(formatter.expr(choose, .statement) == "choose from list (display dialog |buttons| buttons {|buttons| of s} default button f(buttons))")
+    #expect(formatter.expr(CommandCall(code: "gtqpchlt", arguments: [DirectArgument(value: buttons)]), .statement) == "choose from list buttons")
+}
+
+/** The words that `hasLabel` reads: those outside every pair, in the order of the text. */
+@Test func `the words of a value that are read as a label`() throws {
+    let formatter = try contractFormatter()
+    let labels = [["in"], ["giving", "up", "after"], ["output", "volume"]]
+    #expect(formatter.hasLabel("name of x in y", labels))
+    #expect(formatter.hasLabel("Output Volume of s", labels))
+    #expect(formatter.hasLabel("x giving up after 2", labels))
+    #expect(!formatter.hasLabel("(name of x in y)", labels))
+    #expect(!formatter.hasLabel("{a in b} & [in] & \"in \\\" in\" & |in| & «class in  »", labels))
+    #expect(!formatter.hasLabel("giving up, after", labels))
+    #expect(!formatter.hasLabel("output (1) volume", labels))
+    #expect(!formatter.hasLabel("inside within", labels))
+    #expect(!formatter.hasLabel("name of x in y", []))
+}

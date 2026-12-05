@@ -119,7 +119,10 @@ func graph(_ lines: [Line]) throws -> FlowGraph {
  Literal 8 is the word of a command.
  */
 func stack(_ lines: [Line]) throws -> StackCheck {
-    try stackFindings(decode(2, assemble(lines).code, strict: false).instructions, implicitTell: { $0 == 0 }, command: { $0 == 8 }, number: { $0 == 9 ? 4 : nil })
+    let instructions = try decode(2, assemble(lines).code, strict: false).instructions
+    // The `Tell` that the compiler adds comes just after its target.
+    let implicitTell = { index in index > 0 && instructions[index - 1].opcode == .pushLiteral(0) }
+    return stackFindings(instructions, implicitTell: implicitTell, command: { $0 == 8 }, number: { $0 == 9 ? 4 : nil })
 }
 
 /** `set x to 1`: a statement of four bytes. */

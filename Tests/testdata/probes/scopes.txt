@@ -142,6 +142,35 @@ on t(x)
     tell application "Finder" to set e to folder 1
     return {a, b, c, d, e}
 end t
+--- a command of a use line as a value
+use application "Finder"
+on t(x)
+    set a to reveal x
+    if (reveal x) = 3 then return 1
+    repeat with i from 1 to (count folder)
+    end repeat
+    log (eject x)
+    return {update x, (make new folder at x) & 1}
+end t
+--- a command of one of two use lines
+use application "Finder"
+use application "System Events"
+on t(x)
+    set r to (key code 1)
+    set s to (reveal x)
+    tell application "System Events" to set u to reveal x
+    return {r, s, u}
+end t
+--- a command that a use line does not send
+use application "Finder"
+on t(x)
+    «event fndrmvis» x
+    make new «class cfol»
+    make new item at x
+    open x
+    count folders of x
+    tell application "Finder" to open x
+end t
 --- use lines without scripting additions
 use AppleScript version "2.4"
 use framework "Foundation"
@@ -397,3 +426,80 @@ on t(x)
         return (key up 36)
     end tell
 end t
+--- using terms from scripting additions around a handler
+use AppleScript
+
+using terms from scripting additions
+    on t(x)
+        display dialog "x" buttons {"a"} default button 1 with icon stop giving up after 3
+        set a to path to desktop folder from user domain
+        tell current application to beep
+        tell application "Finder" to «event sysodlog» "y"
+        return {a, button returned of x}
+    end t
+end using terms from
+
+on u(x)
+    «event sysodlog» x
+    return «class bhit» of x
+end u
+
+on v(x)
+    using terms from scripting additions
+        display dialog x
+    end using terms from
+    «event sysobeep»
+end v
+--- using terms from scripting additions around the statements of a script
+use framework "Foundation"
+property p : 1
+
+on f()
+    return p
+end f
+
+using terms from scripting additions
+    set p to display dialog "x"
+    return f()
+end using terms from
+--- using terms from scripting additions around the handlers of a script object
+use AppleScript
+
+script s
+    using terms from scripting additions
+        on f()
+            display dialog "x"
+        end f
+    end using terms from
+
+    on g()
+        return «class bhit» of f()
+    end g
+
+    using terms from scripting additions
+        on run
+            display alert "x"
+        end run
+    end using terms from
+end script
+
+using terms from scripting additions
+    on h()
+        script t
+            on g()
+                display dialog "x"
+            end g
+        end script
+        return t
+    end h
+end using terms from
+--- using terms from in a run handler
+on run
+    using terms from application "Finder"
+        set a to home
+    end using terms from
+    using terms from scripting additions
+        display dialog "x"
+    end using terms from
+    return a
+end run

@@ -45,6 +45,8 @@ extension SourceFormatter {
             self.wrap("a reference to " + self.referenced(node.value), .value, in: place)
         case let node as CopyExpr:
             .raw("«copy»") + " " + self.expr(node.value, .term)
+        case let node as CommandCall where node.isTold:
+            self.toldCommand(node)
         case let node as CommandCall:
             self.wrap(self.commandCall(node), .statement, in: self.startsWithAvoidedWord(node) ? .term : place)
         case let node as LabeledCall:
@@ -92,6 +94,7 @@ extension SourceFormatter {
             self.variable(node)
         case let node as Application:
             SourceText("application", .type) + " " + node.name.stringLiteral
+                + (node.machine.map { " of " + SourceText("machine", .type) + " " + $0.stringLiteral } ?? SourceText())
         case let node as ScriptLibrary:
             "script " + node.name.stringLiteral
         case is Me:
@@ -133,6 +136,9 @@ extension SourceFormatter {
     func keyword(_ node: Keyword, in place: KeywordPlace = .word) -> SourceText {
         if node.isGlobal, case let .four(code)? = node.code, self.keepsCode(node, code) {
             return code.rawProperty
+        }
+        if node.keepsCode, case let .four(code)? = node.code {
+            return code.rawClass
         }
         let word = self.word(of: node, in: place)
         // In the place of a name, a word that names a variable would

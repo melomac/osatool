@@ -60,7 +60,11 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
     for entry in table.entries where entry.kind.isValue && entry.name?.isConstant("pimr") == true {
         decompiler.extractUses(entry)
     }
-    decompiler.scriptTerms = options.terms?.using(output.uses.compactMap(\.applicationName), scriptingAdditions: output.uses.loadScriptingAdditions)
+    decompiler.compilerTells = CompilerTells(output.uses)
+    decompiler.scriptTerms = options.terms?.using(output.uses.compactMap(\.dictionaryName), scriptingAdditions: output.uses.loadScriptingAdditions)
+    if !output.uses.loadScriptingAdditions {
+        decompiler.additionsTerms = options.terms?.using(output.uses.compactMap(\.dictionaryName))
+    }
     let rootScope = NameScope(table.names.enumerated().map { $0.element.identifier(or: "parent_var_\($0.offset)") })
     // A parent that no entry defines: a script loaded when the source was compiled.
     for object in table.parentObjects {
@@ -108,32 +112,6 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
     decompiler.keep(output.comments, in: 0)
     output.keepsLayout = decompiler.keepsLayout(output.members)
     return RebuiltScript(script: output, diagnostics: decompiler.allDiagnostics, commentCount: decompiler.commentCount)
-}
-
-/**
- True when the script has the line `use scripting additions`.
-
- In such a script the compiler puts a `tell current application` block
- by itself around a command of a scripting addition, also in the
- middle of an expression (see `State.hidesTell`). In any other script,
- such a block is one of the source.
- */
-package func usesScriptingAdditions(_ script: CompiledScript) -> Bool {
-    for entry in script.table.entries where entry.kind.isValue && entry.name?.isConstant("pimr") == true {
-        guard
-            let outer = entry.value.vector,
-            outer.children.count > 2,
-            let list = outer.children[2].vector
-        else {
-            continue
-        }
-        for child in list.children.dropFirst(list.hasType ? 1 : 0) {
-            if let wrapper = child.binding?.value.vector, wrapper.children.count > 1, wrapper.children[1].vector?.isScriptingAdditionsImport == true {
-                return true
-            }
-        }
-    }
-    return false
 }
 
 extension Function {
@@ -231,12 +209,24 @@ final class Decompiler {
     var diagnosticCounts: [String: Int] = [:]
     /** The number of instructions that can still be read: see `maximumInstructions`. */
     var instructionBudget = maximumInstructions
+    /** What the `use` lines make the compiler tell by itself: see `CompilerTells`. */
+    var compilerTells = CompilerTells()
     /**
      True when the script has `use scripting additions`. The compiler
      then puts each command of a scripting addition inside its own
      `tell current application`, which is not in the source.
      */
-    var usesScriptingAdditions = false
+    var usesScriptingAdditions: Bool {
+        get { self.compilerTells.scriptingAdditions }
+        set { self.compilerTells.scriptingAdditions = newValue }
+    }
+
+    /**
+     Where the `use` line of each script library is in the members of
+     the script, by the block that holds the name of the library. The
+     entry of a library with a name holds the same block: see `rootValue`.
+     */
+    var libraryLines: [ObjectIdentifier: Int] = [:]
     /**
      What each handler uses, by handler: its globals, its own
      variables, and how many tables up its farthest name is (0 for no
@@ -283,8 +273,69 @@ final class Decompiler {
      those of each application of a `use application` line.
      */
     var scriptTerms: Registry?
+    /**
+     The same words with those of the scripting additions, in a script
+     that does not load them: it has a `use` line, and none is `use
+     scripting additions`. `nil` in any other script.
+
+     There the words of the scripting additions compile only inside
+     `using terms from scripting additions`. Inside a handler the block
+     leaves a mark in the code (see `State.usingTerms`). Around a
+     handler, around a script object, or among the statements of a
+     script, it leaves nothing. But the event of a command says how the
+     source named it (see `EventIdentifier.isRawForm`):
+
+     ```
+     display dialog "x"        event("syso","dlog","askr",0,"TEXT",0)
+     «event sysodlog» "x"      event("syso","dlog","****",0,"****",0x9000)
+     ```
+
+     So a command stored the first way, where no block of the code
+     gives its word, proves a block around what holds it. The compiler
+     was asked: nothing else gives the word there, not a `tell` block,
+     and not `tell scripting additions`. The handler is then printed
+     inside the block (see `State.wordsOfAdditions`,
+     `Handler.usesWordsOfAdditions`).
+
+     The compiler keeps one form for all the commands of a script that
+     have the same event: the form of the first one in the source. So
+     a command stored the second way keeps its code: its word would
+     make the other event, where it is the first one.
+
+     A property or a class of a scripting addition leaves no such
+     proof: `button returned of x` and `«class bhit» of x` are the same
+     code. The code is right for them outside a block.
+     */
+    var additionsTerms: Registry?
+    /** The handlers that are being read: the first one is in a script table, and each other one is in a script object that the one before it defines. */
+    var openStates: [State] = []
     /** The words to use inside a `tell` block, by application: see `State.terms`. */
     var scopedTerms: [ApplicationName: Registry] = [:]
+    /**
+     The script library that each name of a `use` line stands for:
+     `use tools : script "Tools"`. The entry of the name holds the
+     reference to the library (see `rootValue`), and it is read before
+     the code: a handler can be read before that entry.
+     */
+    lazy var libraryNames: [String: String] = {
+        var names: [String: String] = [:]
+        for entry in self.script.table.entries where entry.kind.isValue {
+            guard
+                let name = entry.name?.bytes.map({ String(decoding: $0, as: UTF8.self) }),
+                let wrapper = entry.value.vector, wrapper.hasType, wrapper.type == 20, wrapper.children.count > 1,
+                let reference = wrapper.children[1].vector, reference.hasType, reference.type == 24, reference.children.count > 3,
+                reference.children[2].isConstant("scpt"),
+                let library = reference.children[3].literalText
+            else {
+                continue
+            }
+            names[name] = library
+        }
+        return names
+    }()
+
+    /** The words inside `using terms from script "name"`, by the name of the script library: see `State.terms`. */
+    var scopedLibraryTerms: [String: Registry] = [:]
     /** Converts the stored values, and counts how many can still be converted: see `literal(_:in:)`. */
     var literalPath = LiteralPath()
     /**
@@ -486,6 +537,30 @@ final class Decompiler {
             return
         }
         if property.keyword == nil, !nameValue.isConstant("pare"), let library = property.value as? ScriptLibrary {
+            // The line was read from the list of imports, where it has its place among the other
+            // lines and its version. The entry gives the name: both hold the same block for the
+            // name of the library.
+            if
+                let descriptor = entry.value.vector.flatMap({ $0.children.count > 1 ? $0.children[1].vector : nil }),
+                descriptor.children.count > 3,
+                let block = descriptor.children[3].node,
+                let index = self.libraryLines[ObjectIdentifier(block)],
+                case var .use(line) = self.output.members[index],
+                line.alias.isEmpty
+            {
+                line.alias = property.name
+                // The lines of the list come first. A line whose entry is after a property is printed
+                // after it, as the source has it: the entries are in the order of the source.
+                if self.output.members[(index + 1)...].contains(where: { $0.use == nil }) {
+                    self.output.members.remove(at: index)
+                    self.output.members.append(.use(line))
+                    self.libraryLines = self.libraryLines.mapValues { $0 > index ? $0 - 1 : $0 }
+                    self.libraryLines[ObjectIdentifier(block)] = self.output.members.count - 1
+                } else {
+                    self.output.members[index] = .use(line)
+                }
+                return
+            }
             self.output.members.append(.use(Use(name: library.name, alias: property.name)))
             return
         }
@@ -515,10 +590,17 @@ final class Decompiler {
      declarations of a script object, such a line counts for what
      follows it, and nothing follows these statements. The compiler was
      asked for that too.
+
+     One more case has its line: a `using terms from` block that is a
+     statement of the handler itself. Among the statements of a script
+     such a block leaves nothing in the code, and in `on run` it leaves
+     its mark (see `State.usingTerms`). So the mark there says that the
+     source has the line.
      */
     func canBeStatements(_ handler: Handler, at entry: Entry, of table: ScriptTable) -> Bool {
         let definesObject = handler.body.contains { ($0 as? Expression)?.value is ScriptObject }
-        return handler.isRunHandler && handler.parameters.isEmpty && entry.offset == table.entries.last?.offset && !definesObject
+        let hasBlock = handler.body.contains { $0 is UsingTerms }
+        return handler.isRunHandler && handler.parameters.isEmpty && entry.offset == table.entries.last?.offset && !definesObject && !hasBlock
     }
 
     /**
@@ -1204,8 +1286,16 @@ final class Decompiler {
 
      When the parent is another script object, the stored value is the
      wrapper of that object, and its name is printed:
-     `property parent : base`. Any other value is printed like the
-     initial value of a property, for example `application "Finder"`.
+     `property parent : base`. When it is the value of a `use` line
+     that has a name, that name is printed:
+
+     ```
+     use tools : script "Tools"
+     property parent : tools
+     ```
+
+     Any other value is printed like the initial value of a property,
+     for example `application "Finder"`.
 
      - `table`: the table that has the property. A parent that another
        script object defines is named from there: `base of library`
@@ -1218,6 +1308,15 @@ final class Decompiler {
         if let wrapper = parent.vector, wrapper.hasType, wrapper.type == 15, wrapper.children.count > 1 {
             let stored = wrapper.children.count == 5 ? wrapper.children[4].vector : nil
             return self.name(wrapper.children[1].identifier(or: unnamedScriptObject), of: stored, from: table, in: slot)
+        }
+        // The value of a `use` line that has a name: the source names it. With `script "Tools"`
+        // in its place, the compiler stores a copy of the library, which is another value.
+        if
+            let wrapper = parent.vector,
+            let line = self.script.table.entries.first(where: { $0.kind.isValue && $0.value.vector === wrapper }),
+            let name = line.name?.identifier(or: ""), self.libraryNames[name] != nil
+        {
+            return Variable(name: name)
         }
         return self.rootInitializer(parent, in: slot)
     }
@@ -1270,16 +1369,31 @@ final class Decompiler {
     }
 
     /**
-     Reads the `use` lines kept in the list of imports: the version of
-     AppleScript, scripting additions, frameworks and applications. (A
-     script library is an entry of the table: see `rootValue`.)
+     Reads the `use` lines kept in the list of imports, in the order of
+     the source: the version of AppleScript, scripting additions,
+     frameworks, applications and script libraries.
+
+     ```
+     the list     an item for each line, with one key or two
+       vers         use AppleScript version "2.4"
+       cobj         what the line names: an alias (an application by its name), or a block
+                    for `application id`, `framework`, `script` or `scripting additions`
+       cobj, vers   use script "Tools" version "1.2", use application "Finder" version "16"
+     no item      use AppleScript
+     ```
+
+     A library with a name (`use tools : script "Tools"`) also has an
+     entry of the table: see `rootValue`.
      */
     func extractUses(_ entry: Entry) {
-        guard
-            let outer = entry.value.vector,
-            outer.children.count > 2,
-            let list = outer.children[2].vector
-        else {
+        guard let outer = entry.value.vector else {
+            return
+        }
+        guard outer.children.count > 2, let list = outer.children[2].vector else {
+            // `use AppleScript` asks for nothing: the entry is there, and its list has no item.
+            if outer.hasType, outer.type == 4 {
+                self.output.members.append(.use(Use(version: true)))
+            }
             return
         }
         let start = list.hasType ? 1 : 0
@@ -1293,9 +1407,14 @@ final class Decompiler {
                 }
                 continue
             }
+            // The version that a line asks of a library or of an application is a second key of its item.
+            var asked = ""
+            if let next = binding.next.binding, next.key.isConstant("vers"), let version = self.literal(next.value, in: entry.offset) as? StringLiteral {
+                asked = version.value
+            }
             if case .descriptor = binding.value {
                 if let application = self.literal(binding.value, in: entry.offset) as? Application {
-                    self.output.members.append(.use(Use(name: application.name, application: true)))
+                    self.output.members.append(.use(Use(name: application.name, application: true, versionText: asked)))
                 }
                 continue
             }
@@ -1310,11 +1429,20 @@ final class Decompiler {
                 // `use application id "com.apple.finder"`: the class, the text, and the key form.
                 if let name = self.literal(descriptor.children[3], in: entry.offset) as? StringLiteral {
                     let isIdentifier = descriptor.children[4].isConstant("ID  ")
-                    self.output.members.append(.use(Use(name: name.value, application: true, isIdentifier: isIdentifier)))
+                    self.output.members.append(.use(Use(name: name.value, application: true, isIdentifier: isIdentifier, versionText: asked)))
                 }
             } else if descriptor.type == 24, descriptor.children.count > 3, descriptor.children[2].isConstant("frmk") {
                 if let name = self.literal(descriptor.children[3], in: entry.offset) as? StringLiteral {
                     self.output.members.append(.use(Use(name: name.value, framework: true)))
+                }
+            } else if descriptor.type == 24, descriptor.children.count > 3, descriptor.children[2].isConstant("scpt") {
+                // `use script "Tools"`, with a name or not. A line with a name also has an entry of
+                // the table, which gives the name: see `rootValue`.
+                if let name = self.literal(descriptor.children[3], in: entry.offset) as? StringLiteral {
+                    if let block = descriptor.children[3].node {
+                        self.libraryLines[ObjectIdentifier(block)] = self.output.members.count
+                    }
+                    self.output.members.append(.use(Use(name: name.value, versionText: asked)))
                 }
             } else if descriptor.isScriptingAdditionsImport {
                 self.output.members.append(.use(Use(scriptingAdditions: true)))
@@ -1391,6 +1519,9 @@ final class Decompiler {
         state.isInitializer = isInitializer
         state.errorNames = errorNames
         state.plan = plan
+        state.wordsOfAdditions = self.hasWordsOfAdditionsOnly(function)
+        self.openStates.append(state)
+        defer { self.openStates.removeLast() }
         // What the file keeps of the source of the handler: its comments, its empty lines, and
         // where its `using terms from` blocks end. Not for code that no compiler wrote: its
         // stored source is not the source of that code.
@@ -1420,17 +1551,52 @@ final class Decompiler {
             self.report(function.offset, "the file keeps comments for this handler (\(kept.commentCount)): they are not printed, because its code is not what a compiler writes")
         }
         handler.body = self.nestUsingTerms(handler.body, state.places)
+        // The block is around the handler of the script that holds all of it: the stored source
+        // of a script object defined in a handler has its own blocks, and this one is not there.
+        if state.wordsOfAdditions, self.openStates.count > 1 {
+            self.openStates[0].wordsOfAdditions = true
+        } else {
+            handler.usesWordsOfAdditions = state.wordsOfAdditions
+        }
         if plan != nil {
             handler.body = self.withUnreached(handler.body, state.unreached).statements
         }
         self.handlerUse[ObjectIdentifier(handler)] = (state.globalNames, variables, state.parentDepth)
-        handler.body.insert(contentsOf: self.declarations(of: handler, state, isTopLevelRun: isTopLevel && isRun), at: 0)
+        // The places of the variables say something only in code that a compiler wrote.
+        let uses = plan == nil && !usesOtherValues && !state.usesOtherValues && !decoded.isCut ? self.firstUses(of: function, decoded.instructions) : nil
+        handler.body.insert(contentsOf: self.declarations(of: handler, state, isTopLevelRun: isTopLevel && isRun, firstUses: uses), at: 0)
         usesOtherValues = usesOtherValues || state.usesOtherValues
         if isUnstructured || usesOtherValues {
             handler.isUnstructured = true
             handler.body.insert(Comment(text: isUnstructured ? unstructuredMark : otherValuesMark), at: 0)
         }
         return handler
+    }
+
+    /**
+     True when the function has a command of a scripting addition that
+     the source named by its word, in a script that does not load them,
+     and no `using terms from scripting additions` block of its own:
+     the block is around the handler (see `additionsTerms`). All of
+     the handler is then read with these words.
+
+     With a block of its own, the commands are read where they are:
+     see `State.commandCall`.
+     */
+    func hasWordsOfAdditionsOnly(_ function: Function) -> Bool {
+        guard let additions = self.additionsTerms, let script = self.scriptTerms else {
+            return false
+        }
+        var hasWord = false
+        for literal in function.literals {
+            if literal.isConstant("osax") {
+                return false
+            }
+            if let event = literal.eventIdentifier, !event.isRawForm, let code = literal.eventCode {
+                hasWord = hasWord || (additions.scriptCommand(code) != nil && script.scriptCommand(code) == nil)
+            }
+        }
+        return hasWord
     }
 
     /**
@@ -1509,6 +1675,7 @@ final class Decompiler {
                     throw ScriptError(message)
                 }
             }
+            try self.report(notesOf: state, at: inst.offset)
             if state.underflow {
                 let error = ScriptError("expression stack underflow")
                 self.report(function.offset, at: inst.offset, error.message)
@@ -1525,9 +1692,15 @@ final class Decompiler {
             state.closeTop()
         }
         if state.pending != nil, !state.stack.isEmpty {
-            state.assignPending(state.read(state.pop()))
+            state.assignPending(state.assigned(state.pop()))
         }
         state.flushPatternParts()
+        // A command that no statement took keeps the target of its `tell` block: see `State.withTellBlocks`.
+        if !state.told.isEmpty {
+            state.told = [:]
+            state.notes.append("a `tell` block that the compiler added has a command that no statement uses: the block is not printed")
+        }
+        try self.report(notesOf: state, at: instructions.last?.offset ?? 0)
         // A global that took the copy of a container, and that no range of that container and
         // no filter has: the system keeps the copy, and it goes on with other values.
         if let left = state.partGlobals.first {
@@ -1645,6 +1818,22 @@ final class Decompiler {
     }
 
     /**
+     Reports what the state noted while it made a statement.
+
+     - Throws: in strict mode, the first note.
+     */
+    func report(notesOf state: State, at offset: Int) throws {
+        let notes = state.notes
+        state.notes = []
+        for note in notes {
+            self.report(state.function.offset, at: offset, note)
+            if self.options.strict {
+                throw ScriptError(note)
+            }
+        }
+    }
+
+    /**
      Follows the value stack of a function as the system keeps it (see
      `stackFindings`).
 
@@ -1662,8 +1851,8 @@ final class Decompiler {
      and that is reported too.
      */
     func stackCheck(_ decoded: DecodedFunction, of function: Function) -> StackCheck {
-        // The same `tell` blocks that `State.isImplicitTell` does not print.
-        let implicitTell = { index in self.usesScriptingAdditions && function.isCurrentApplication(literal: index) }
+        // The same `tell` blocks as `State.isImplicitTell`.
+        let implicitTell = { index in self.compilerTells.adds(tellAt: index, of: decoded.instructions, in: function) }
         return stackFindings(
             decoded.instructions, implicitTell: implicitTell,
             command: function.isCommand(literal:), word: function.isCode(literal:), number: function.wholeNumber(ofLiteral:),
@@ -2106,9 +2295,35 @@ final class Decompiler {
      The `global` line also has the globals of the script objects
      defined in the handler, when their line was written here or
      further out (`State.liftedGlobals`): see `globalLine`.
+
+     The `local` line also gives the variables their places. The
+     function keeps its variables in a table: the parameters, then each
+     other name at the place the compiler gave it. A `local` line
+     gives places to its names where it stands, in its order. Without
+     a line, a name gets the next place at its first use, in the order
+     of the code (see `firstUses`):
+
+     ```
+     on f()                 table        on f()                 table
+         set x to 1         x, a             local a, b         a, b, x
+         set a to 2                          set x to 1
+     end f                               end f
+     ```
+
+     So a name that no instruction uses, or one that is not at the
+     place of its first use, was in a `local` line. One line at the
+     start of the handler, with the names of the table in their order,
+     makes the same table: the compiler was asked. It stops before the
+     last names that are at the place of their first use. The line of
+     the source can be in another place, and can have fewer names: the
+     code does not say.
+
+     - `firstUses`: the variables in the order of their first use, or
+       `nil` when the places are not looked at.
      */
-    func declarations(of handler: Handler, _ state: State, isTopLevelRun: Bool) -> [any Stmt] {
+    func declarations(of handler: Handler, _ state: State, isTopLevelRun: Bool, firstUses: [Int]? = nil) -> [any Stmt] {
         var bound = Set(handler.parameters.flatMap(\.names))
+        var objects: Set<String> = []
         func collect(_ statements: [any Stmt]) {
             for statement in statements {
                 if let node = statement as? Repeat {
@@ -2119,25 +2334,112 @@ final class Decompiler {
                 }
                 if let object = (statement as? Expression)?.value as? ScriptObject {
                     bound.insert(object.name)
+                    objects.insert(object.name)
                 }
                 statement.bodies.forEach(collect)
             }
         }
         collect(handler.body)
-        if isTopLevelRun {
-            let locals = state.localNames.filter { !bound.contains($0) }
-            // A name of this code is a global by itself, but not yet for a script object defined before
-            // the code uses it: the globals of such objects have their line.
-            let globals = state.liftedGlobals
-            return (locals.isEmpty ? [] : [Declaration(names: locals, global: false)])
-                + (globals.isEmpty ? [] : [Declaration(names: globals, global: true)])
+        /** True for a name that is a local only with a line. */
+        func needsLine(_ name: String) -> Bool {
+            !bound.contains(name) && (isTopLevelRun || state.parentScopes.contains { $0.contains(name) })
         }
-        let locals = state.localNames.filter { name in
-            !bound.contains(name) && state.parentScopes.contains { $0.contains(name) }
+        var locals = state.localNames.filter(needsLine)
+        if let firstUses, let ordered = self.localLine(of: state, firstUses: firstUses, with: locals, needsLine: needsLine, objects: objects) {
+            locals = ordered
         }
-        let globals = state.globalNames + state.liftedGlobals.filter { !state.globalNames.contains($0) }
+        // In the run handler of the script, a name of this code is a global by itself, but not yet for a script
+        // object defined before the code uses it: the globals of such objects have their line.
+        let globals = isTopLevelRun ? state.liftedGlobals : state.globalNames + state.liftedGlobals.filter { !state.globalNames.contains($0) }
         return (locals.isEmpty ? [] : [Declaration(names: locals, global: false)])
             + (globals.isEmpty ? [] : [Declaration(names: globals, global: true)])
+    }
+
+    /**
+     The variables of a function in the order the compiler gives them
+     their places when no `local` line does: the order of their first
+     use in the code.
+
+     ```
+     set b to a & c              a, c, b      PushVariable a, PushVariable c, Concatenate, PopVariable b
+     error a number b            b, a
+     repeat with i from a to b   a, b, i
+     on error e number n         e, n         at `HandleError`, which names them
+     ```
+     */
+    func firstUses(of function: Function, _ instructions: [Instruction]) -> [Int] {
+        var order: [Int] = []
+        var seen: Set<Int> = []
+        func use(_ index: Int) {
+            if seen.insert(index).inserted {
+                order.append(index)
+            }
+        }
+        let stored = function.variables.map { $0.variableName?.lowercased() }
+        for instruction in instructions {
+            switch instruction.opcode {
+            case let .pushVariable(index), let .popVariable(index), let .repeatInCollection(index), let .repeatInRange(index):
+                use(index)
+            case .handleError:
+                // The names of the line get their places together: the order among them is not looked at.
+                self.errorNames(instruction, of: function).compactMap { stored.firstIndex(of: $0.lowercased()) }.sorted().forEach(use)
+            default:
+                break
+            }
+        }
+        return order
+    }
+
+    /**
+     The names of the `local` line that gives the variables of a
+     handler the places they have in the table of its function, or
+     `nil` when the line with the names of `locals` does it already.
+     See `declarations`.
+
+     - `locals`: the names that are local only with a line, in the
+       order of their first use.
+     - `objects`: the names of the script objects that the handler
+       defines by a statement. No line can have them.
+     */
+    func localLine(of state: State, firstUses: [Int], with locals: [String], needsLine: (String) -> Bool, objects: Set<String>) -> [String]? {
+        let function = state.function
+        let count = function.variables.count
+        let first = min(StoredParameters(function).nameCount, count)
+        guard first < count, state.variables.count == count else {
+            return nil
+        }
+        let table = Array(first ..< count)
+        let uses = firstUses.filter { $0 >= first && $0 < count }
+        // The places that a line at the start of the handler gives: its names, then the others at their first use.
+        func places(with line: [Int]) -> [Int] {
+            line + uses.filter { !line.contains($0) }
+        }
+        let known = locals.compactMap { name in table.first { state.variables[$0] == name } }
+        if known.count == locals.count, places(with: known) == table {
+            return nil
+        }
+        // The last names that need no line: each one is used, after the one before it.
+        var rank: [Int: Int] = [:]
+        for (position, index) in uses.enumerated() {
+            rank[index] = position
+        }
+        var end = count
+        while end > first, let position = rank[end - 1], !needsLine(state.variables[end - 1]) {
+            if end < count, let next = rank[end], position > next {
+                break
+            }
+            end -= 1
+        }
+        let line = Array(first ..< end)
+        // A name that is a code, or that the tool made, is in no line, and neither is the name of a script object.
+        guard
+            !line.isEmpty,
+            line.allSatisfy({ function.variables[$0].bytes != nil && !objects.contains(state.variables[$0]) }),
+            places(with: line) == table
+        else {
+            return nil
+        }
+        return line.map { state.variables[$0] }
     }
 
     /**

@@ -485,6 +485,68 @@ package struct Registry: Sendable {
     }
 
     /**
+     Finds the words of a command that make the compiler put a `tell`
+     block by itself around it, for what a `use` line names: an
+     application, or a script library.
+
+     The compiler was asked, with `use application "Finder"`:
+
+     ```
+     reveal x                           a block: only the Finder has the word of the command
+     open x                             no block: `open` is a command of the language
+     open folder                        a block: the direct parameter is a class of the Finder alone
+     make new folder at x               a block: the `new` parameter is such a class
+     make new item at folder 1 of x     no block: the class is inside another value
+     move x to folder                   no block: another parameter
+     «event fndrmvis» x                 no block: the raw form names no dictionary
+     make new «class cfol»              no block
+     ```
+
+     So a command that is printed with these words gets the same block
+     when the source is compiled again. A block of the compiler is
+     then not printed, and a command that has no such block keeps the
+     codes of these words.
+
+     - `name`: the application, or the script library by its name.
+     - `values`: the codes of the direct parameter and of the `new`
+       parameter, for each one that is a class alone.
+     - `others`: what the other `use` lines name. A word that two of
+       them have is read from one of them, and nothing here says which.
+     - Returns: the word of the command, and the classes among
+       `values`. Nothing when the dictionary of `name` is not known.
+     */
+    package func wordsThatTell(
+        _ name: ApplicationName, around command: EventCode, values: [Code4], others: [ApplicationName],
+    ) -> (command: Bool, values: [Code4]) {
+        guard let words = self.words(of: name) else {
+            return (false, [])
+        }
+        let rivals = others.compactMap { self.words(of: $0) }.filter { $0.name != words.name }
+        var isCommand = false
+        if self.scriptCommand(command) == nil, let own = words.commands[command] {
+            isCommand = !rivals.contains { rival in rival.commands[command] != nil || rival.commands.values.contains { $0.name == own.name } }
+        }
+        let classes = values.filter { code in
+            guard self.terms[code] == nil, let word = words.classes[code] else {
+                return false
+            }
+            return !rivals.contains { $0.terms[code] != nil || $0.terms.values.contains(word) }
+        }
+        return (isCommand, classes)
+    }
+
+    /** True when two names are for one dictionary: `Finder` and `com.apple.finder`. */
+    package func isSame(_ first: ApplicationName, _ second: ApplicationName) -> Bool {
+        if first == second {
+            return true
+        }
+        guard let words = self.words(of: first) else {
+            return false
+        }
+        return words.name == self.words(of: second)?.name
+    }
+
+    /**
      Finds a command in any dictionary, also in one of an application,
      wherever the script is. Its words may not compile there: this is
      for a text that is not source, like the name of a handler in a
@@ -893,6 +955,18 @@ package struct Registry: Sendable {
             }
         }
         return dictionary
+    }
+
+    /**
+     Returns the registry to use inside `using terms from script
+     "name"`: the words of the script library come first there.
+
+     - Returns: this registry when no dictionary has that name. A
+       script library has none of the words that the system adds to
+       an application.
+     */
+    package func scoped(toLibrary name: String) -> Registry {
+        self.words(of: .name(name)).map(self.scoped(with:)) ?? self
     }
 
     /** Returns this registry with the words of a dictionary put first. */

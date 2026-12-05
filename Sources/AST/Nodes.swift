@@ -265,9 +265,12 @@ package final class Script: Node {
  use AppleScript version "2.4"       version, with the number in `name`
  use scripting additions             scriptingAdditions
  use framework "Foundation"          framework
+ use AppleScript                     version, with no number
  use application "Finder"            application
  use application id "com.apple.x"    application, isIdentifier
+ use script "Tools"                  a script library
  use tools : script "Tools"          a script library, with its alias
+ use script "Tools" version "1.2"    a script library or an application, with `versionText`
  ```
  */
 package struct Use {
@@ -279,12 +282,14 @@ package struct Use {
     /** True when `name` is the identifier of the application, not its name. */
     package var isIdentifier: Bool
     package var version: Bool
+    /** The version that the line asks of a script library or of an application. Empty when it asks none. */
+    package var versionText: String
     /** The comments of the source before the line and at its end. */
     package var comments = Comments()
 
     package init(
         name: String = "", alias: String = "", framework: Bool = false, scriptingAdditions: Bool = false,
-        application: Bool = false, isIdentifier: Bool = false, version: Bool = false,
+        application: Bool = false, isIdentifier: Bool = false, version: Bool = false, versionText: String = "",
     ) {
         self.name = name
         self.alias = alias
@@ -293,6 +298,12 @@ package struct Use {
         self.application = application
         self.isIdentifier = isIdentifier
         self.version = version
+        self.versionText = versionText
+    }
+
+    /** True for the line of a script library: `use script "Tools"`. */
+    package var isLibrary: Bool {
+        !self.framework && !self.scriptingAdditions && !self.application && !self.version
     }
 
     /** The application of a `use application` line, or `nil` for another kind of line. */
@@ -301,6 +312,14 @@ package struct Use {
             return nil
         }
         return self.isIdentifier ? .identifier(self.name) : .name(self.name)
+    }
+
+    /**
+     What gives its words to the script with this line: the application,
+     or the script library, whose dictionary has the name of the library.
+     */
+    package var dictionaryName: ApplicationName? {
+        self.isLibrary ? .name(self.name) : self.applicationName
     }
 }
 
@@ -354,6 +373,25 @@ package final class Handler: Node {
     package var isImplicit: Bool
     /** True when the source named the event by its code: `on «event emalcpma»`. */
     package var isRawEvent = false
+    /**
+     True when the handler names a command of a scripting addition by
+     its word, in a script that does not load them, with no block of
+     its own for that: the source has the block around the handler.
+
+     ```
+     use AppleScript
+
+     using terms from scripting additions
+         on f()
+             display dialog "x"
+         end f
+     end using terms from
+     ```
+
+     A run handler that is printed as statements has the block around
+     its statements: the two are the same code.
+     */
+    package var usesWordsOfAdditions = false
     /**
      True when the jumps of the code are not those a compiler writes,
      or when it does not use the stack as a compiler does: the

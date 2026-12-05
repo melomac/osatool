@@ -50,8 +50,21 @@ extension SourceFormatter {
      (see `EventIdentifier.isRawForm`). The dictionary that has the
      command gives the application. When no dictionary has it, or a
      label has no word, the raw form is printed.
+
+     The same block, for the scripting additions, is around a handler
+     that names one of their commands by its word in a script that does
+     not load them: see `Handler.usesWordsOfAdditions`.
      */
     func handlerBlock(_ handler: Handler, _ indent: Int) -> SourceText {
+        // A handler that names a command of a scripting addition, in a script that does not load them.
+        if handler.usesWordsOfAdditions, let additions = self.additionsTerms {
+            var inner = self
+            inner.allTerms = additions
+            inner.terms = additions
+            let prefix = self.margin(indent)
+            return prefix + "using terms from " + SourceText("scripting additions", .type) + "\n" + inner.handler(handler, indent + 1)
+                + "\n" + prefix + "end using terms from"
+        }
         guard
             let code = handler.eventCode,
             !handler.isRunHandler,

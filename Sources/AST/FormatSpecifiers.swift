@@ -19,6 +19,10 @@ extension SourceFormatter {
         if node.applicationName != nil, !self.isNamedApplicationInContainer(node) {
             return self.specifier(node.withoutContainer)
         }
+        // `script "Tools"` is stored with `of me` too.
+        if node.libraryName != nil {
+            return self.specifier(node.withoutContainer)
+        }
         // `application "Finder" of it`: without the container, the compiler stores one value.
         if let container = node.container, container is It, self.isNamedApplicationInContainer(node) {
             return self.specifier(node.withoutContainer) + " of " + self.expr(container, .reference)

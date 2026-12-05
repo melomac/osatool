@@ -37,6 +37,19 @@ package struct SourceFormatter {
     var allTerms: Registry?
     /** True inside `using terms from`: a command of the application can be named with its words. */
     var usingTerms = false
+    /**
+     The words of the script outside every block, set by `script`: a
+     `tell` block for an application adds its words to these.
+     */
+    var scriptTerms: Registry?
+    /**
+     The same words with those of the scripting additions, in a script
+     that does not load them. Their words are known only inside `using
+     terms from scripting additions`: see `inside(_:)`, and
+     `Handler.usesWordsOfAdditions` for a block that the code does not
+     show. `nil` in any other script.
+     */
+    var additionsTerms: Registry?
 
     /**
      True while the statements of a `repeat with` loop are printed.
@@ -57,6 +70,19 @@ package struct SourceFormatter {
      is the printer of the second print of a statement (see `readable`).
      */
     var avoided: Set<String> = []
+    /**
+     The labels of one word that the command has whose arguments this
+     printer writes, in lower case. There the compiler reads such a
+     word as the label, so a name of the user gets bars, as Apple's
+     formatter writes it:
+
+     ```
+     display dialog "a" buttons |buttons| of s        `buttons` is a label of `display dialog`
+     set z to buttons of s                            a plain name in any other place
+     display dialog "a" buttons f(buttons)            and in the arguments of a call inside
+     ```
+     */
+    var labelNames: Set<String> = []
     /**
      The object that this printer does not name. The compiler worked
      it out once for several parts, and the source names it once:
@@ -88,7 +114,9 @@ package struct SourceFormatter {
      */
     package func script(_ script: Script) -> SourceText {
         var whole = self
-        whole.terms = self.terms?.using(script.uses.compactMap(\.applicationName), scriptingAdditions: script.uses.loadScriptingAdditions)
+        whole.terms = self.terms?.using(script.uses.compactMap(\.dictionaryName), scriptingAdditions: script.uses.loadScriptingAdditions)
+        whole.scriptTerms = whole.terms
+        whole.additionsTerms = script.uses.loadScriptingAdditions ? nil : self.terms?.using(script.uses.compactMap(\.dictionaryName))
         let notes = NameNotes()
         whole.notes = notes
         func text() -> SourceText {
@@ -172,7 +200,12 @@ package struct SourceFormatter {
             if !handler.isImplicit {
                 return self.handlerBlock(handler, indent)
             }
-            return handler.body.isEmpty ? nil : self.statements(handler.body, indent).dropLast()
+            if handler.body.isEmpty {
+                return nil
+            }
+            // The statements of a script that name a command of a scripting addition: see `Handler.usesWordsOfAdditions`.
+            let body: [any Stmt] = handler.usesWordsOfAdditions && self.additionsTerms != nil ? [UsingTerms(body: handler.body)] : handler.body
+            return self.statements(body, indent).dropLast()
         }
     }
 
@@ -213,8 +246,9 @@ package struct SourceFormatter {
         let barred = SourceText("|" + text + "|", kind)
         let hasCapital = text != text.lowercased()
         let joins = joiningWords[text.lowercased()] != nil
-        // The compiler would read the name with the word before it: see `readable`.
-        if self.isAvoided(text) {
+        // The compiler would read the name with the word before it (see `readable`),
+        // or as a label of the command around it (see `labelNames`).
+        if self.isAvoided(text) || self.labelNames.contains(text.lowercased()) {
             if hasCapital {
                 self.notes?.names.insert(text)
             }
@@ -400,18 +434,21 @@ package struct SourceFormatter {
      ```
      */
     func use(_ use: Use) -> SourceText {
-        if use.version {
-            "use " + SourceText("AppleScript", .property) + " " + SourceText("version", .parameter) + " " + use.name.stringLiteral
+        // The version that a line asks of a library or of an application.
+        let asked = use.versionText.isEmpty ? SourceText() : " " + SourceText("version", .parameter) + " " + use.versionText.stringLiteral
+        return if use.version {
+            // `use AppleScript` asks for no version.
+            "use " + SourceText("AppleScript", .property) + (use.name.isEmpty ? SourceText() : " " + SourceText("version", .parameter) + " " + use.name.stringLiteral)
         } else if use.application {
-            "use " + SourceText("application", .type) + " " + (use.isIdentifier ? SourceText("id", .constant) + " " : SourceText()) + use.name.stringLiteral
+            "use " + SourceText("application", .type) + " " + (use.isIdentifier ? SourceText("id", .constant) + " " : SourceText()) + use.name.stringLiteral + asked
         } else if use.framework {
             "use " + SourceText("framework", .type) + " " + use.name.stringLiteral
         } else if use.scriptingAdditions {
             "use " + SourceText("scripting additions", .type)
         } else if !use.alias.isEmpty {
-            "use " + self.name(use.alias) + " : script " + use.name.stringLiteral
+            "use " + self.name(use.alias) + " : script " + use.name.stringLiteral + asked
         } else {
-            "use script " + use.name.stringLiteral
+            "use script " + use.name.stringLiteral + asked
         }
     }
 

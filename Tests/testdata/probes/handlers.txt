@@ -704,3 +704,75 @@ on t(x)
     end script
     return {|styles|(), |code|}
 end t
+--- local lines that give the variables their places
+on t(x)
+    local a, b
+    set c to x
+    set a to c
+    return a
+end t
+
+on u()
+    local a
+    set x to 1
+    set a to 2
+    return {x, a}
+end u
+
+on v(x)
+    local n
+    repeat with i from 1 to x
+        set n to i
+    end repeat
+    try
+        set y to n
+    on error e number n
+        return e
+    end try
+    return y
+end v
+
+on w()
+    local a, b
+end w
+
+on z(x)
+    set b to x & a
+    set c to b
+    return c
+end z
+--- local lines among the statements of a script
+property p : 1
+local a, b, d
+set c to 1
+set a to c
+repeat with i from 1 to 2
+    set b to i
+end repeat
+return {a, b}
+--- local lines with the name of a property
+property q : 2
+
+script s
+    property r : 3
+    on f()
+        local a, q, r
+        set r to 1
+        set q to r
+        return q
+    end f
+end script
+
+on g()
+    local q
+    set x to 1
+    set q to x
+    return q
+end g
+
+on h()
+    set x to 1
+    local q
+    set q to x
+    return q
+end h
