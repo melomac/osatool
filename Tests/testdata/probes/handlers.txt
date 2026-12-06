@@ -649,6 +649,38 @@ on f(return)
     set a to «property ret »
     return {«property ret », return}
 end f
+--- variables named key and key kind
+on f(key, key kind, x)
+    set a to key & key kind
+    set key to x's foo(key)
+    copy key kind to b
+    if key then log key
+    repeat with c in key
+        log c
+    end repeat
+    set d to {key, key kind, {k:key}}
+    return {key, key kind}
+end f
+
+on g(x)
+    repeat with key in x
+        log key
+    end repeat
+    try
+        log 1
+    on error key kind
+        log key kind
+    end try
+end g
+--- the variables named key and key kind after return and delete
+on f(key, key kind)
+    delete (key)
+    return (key)
+end f
+
+on g(key kind)
+    return (key kind)
+end g
 --- parameters that are constants with the word of a variable
 on f(«class quot», x, {«class spac», text, yes})
     return x

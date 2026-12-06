@@ -4848,9 +4848,16 @@ The compiler stores such a name as a code ([2.3](#23-parameters)). The
 table of the language does not say which word names a property and
 which word names a class. So the tool asks the compiler:
 `Scripts/variable-words.py` compiles each word as the parameter of a
-small handler, and keeps the 113 words that become a variable
-(`variable_words` in `language.json`). 63 are words of the language, 55
+small handler, and keeps the 115 words that become a variable
+(`variable_words` in `language.json`). 65 are words of the language, 55
 are words of Standard Additions, and 5 are in both.
+
+The handler of the script returns the word in parentheses:
+`return (key)`. The lexer keeps the longest word that it knows, and
+`return key` is one word, an enumerator of the language. Before the
+script had the parentheses, it did not find `key` and `key kind`, and
+the tool printed a variable with one of these names as
+`«property kMsg»` or `«property kknd»`.
 
 **A variable:** The tool prints a variable that has a code as follows:
 
@@ -4867,6 +4874,23 @@ Inside a `tell` block, the application can give a word another meaning:
 `folder` is a class of Finder, and `path` is a property of System Events
 with another code. So the tool prints the word there only when the
 application has it for the same code, and for no class.
+
+A word of the list can be read with the word before it. `return key`
+and `delete key` are enumerators of the language, and the compiler
+refuses `return key kind`. In such a place the tool prints the raw
+form, as it does for any word after another word (see "A word after
+another word" below):
+
+```
+ on f(key, x)
+     set key to x & key        the word
+     return «property kMsg»    `return key` is the enumerator
+     delete «property kMsg»    `delete key` is another one
+```
+
+`osacompile` was asked for the word and for the raw form of `key` and
+of `key kind` in 51 places. The two forms compile to the same file in
+every place but these two.
 
 **A class:** A word of the list never names the class with the same
 code ([2.4](#24-names-four-ways-to-reach-a-value)). So the printer
@@ -5094,10 +5118,10 @@ file as the lines with the code.
 
 `key` and `key kind` are properties, and the language has no class
 with these names. The compiler refuses `x as key` and
-`every key of x`: `Expected class name but found property.` Every
-other property of the language names a variable, and for these words
-the tool already kept the code of the class. It now keeps the code of
-`«class kMsg»` and of `«class kknd»` too, in every place.
+`every key of x`: `Expected class name but found property.` They name
+a variable, as every other property of the language does. So the tool
+keeps the code of `«class kMsg»` and of `«class kknd»` in every place,
+as it does for the class of any word that names a variable.
 
 **A word of an application:** Inside a `tell` block, the compiler looks
 for a word in the terminology of the application first, then in the
@@ -7974,7 +7998,7 @@ compile. So the script creates two empty files with these names.
 
 `Scripts/variable-words.py` asks the compiler which of the words that
 are left name a variable ([6.2](#62-a-word-that-names-a-property)). It
-writes them into `language.json` as `variable_words`: 113 words. Only
+writes them into `language.json` as `variable_words`: 115 words. Only
 the dictionary of the language has this list. A file that `learn` reads
 cannot change it.
 

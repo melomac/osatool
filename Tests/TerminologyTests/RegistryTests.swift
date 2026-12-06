@@ -751,6 +751,8 @@ let fixture = """
     #expect(registry.variableWord("quot") == "quote")
     #expect(registry.variableWord("pnam") == "name")
     #expect(registry.variableWord("txdl") == "text item delimiters")
+    // `return key` is one word for the compiler, so these two are found only between parentheses.
+    #expect(registry.variableWord("kMsg") == "key" && registry.variableWord("kknd") == "key kind")
     // A word of Standard Additions.
     #expect(registry.variableWord("FTPc") == "path" && registry.variableWord("asdr") == "folder")
     // A class makes no variable, and a code with no word has no word.

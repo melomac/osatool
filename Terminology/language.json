@@ -2242,8 +2242,16 @@
       "name": "modifiers"
     },
     {
+      "code": "kMsg",
+      "name": "key"
+    },
+    {
       "code": "kind",
       "name": "kind"
+    },
+    {
+      "code": "kknd",
+      "name": "key kind"
     },
     {
       "code": "ldsa",

@@ -17,13 +17,18 @@ property name of the language table and of Standard Additions is the
 parameter of a small handler of ours:
 
     on t(<word>)
-        return <word>
+        return (<word>)
     end t
 
 Each script is compiled alone, never run. The listing of the tool then
-shows what `return <word>` reads. A word is kept when it reads a
+shows what `return (<word>)` reads. A word is kept when it reads a
 variable that has no name as text, and the file holds the code of the
 word.
+
+The parentheses keep the word apart from `return`. The lexer of the
+compiler takes the longest word that it knows, and `return key` is one
+word, an enumerator of the language. Without the parentheses, `key`
+and `key kind` were not found.
 
 With --write, the list goes into the language table as
 `variable_words`; run Scripts/embed-terminology.sh after it.
@@ -60,7 +65,7 @@ def reads_variable(code, name):
     source = os.path.join(work, 'word.applescript')
     output = os.path.join(work, 'word.scpt')
     with open(source, 'w', encoding='utf-8') as out:
-        out.write('on t(%s)\n\treturn %s\nend t\n' % (name, name))
+        out.write('on t(%s)\n\treturn (%s)\nend t\n' % (name, name))
     if subprocess.run(['osacompile', '-x', '-o', output, source], capture_output=True).returncode != 0:
         return False
     done = subprocess.run([tool, 'disassemble', '--json', '--builtin-terminology', output], capture_output=True, text=True)

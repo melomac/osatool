@@ -45,6 +45,28 @@ private func formatter(for application: String) throws -> SourceFormatter {
 }
 
 /**
+ `key` and `key kind` name a variable, as every property of the
+ language does. After `return`, the compiler reads the word with the
+ keyword: `return key` is the enumerator, and `return key kind` is
+ refused. `delete key` is an enumerator too. The variable keeps its
+ code there, and it has its word in every other place.
+ */
+@Test func `a variable named key keeps its code after return and delete`() throws {
+    let plain = try contractFormatter()
+    let key = Variable(code: "kMsg")
+    let kind = Variable(code: "kknd")
+    #expect(plain.stmt(SetStmt(target: key, value: Binary(op: .concatenate, left: key, right: kind)), 0) == "set key to key & key kind")
+    #expect(plain.stmt(Return(value: List(elements: [key, kind]), explicit: true), 0) == "return {key, key kind}")
+    #expect(plain.stmt(Return(value: key, explicit: true), 0) == "return «property kMsg»")
+    #expect(plain.stmt(Return(value: kind, explicit: true), 0) == "return «property kknd»")
+    #expect(plain.stmt(Return(value: Binary(op: .concatenate, left: key, right: x), explicit: true), 0) == "return «property kMsg» & x")
+    let delete = CommandCall(code: "coredelo", name: "delete", arguments: [DirectArgument(value: key)])
+    #expect(plain.stmt(Expression(value: delete), 0) == "delete «property kMsg»")
+    // A variable named by another word is read alone after `return`.
+    #expect(plain.stmt(Return(value: Variable(code: "pnam"), explicit: true), 0) == "return name")
+}
+
+/**
  A name of the user is read the same way. `to nearest` is an
  enumerator of Standard Additions, for `round`. The compiler refuses
  `set y to nearest`: "A application constant or consideration can’t go

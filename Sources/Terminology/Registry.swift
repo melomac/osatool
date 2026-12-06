@@ -1147,10 +1147,6 @@ package struct Registry: Sendable {
      class again: `color` in TextEdit. The compiler refuses
      `set color to 3` there.
 
-     Two properties of the language name no variable, `key` and
-     `key kind` (see `languageWordsNotAlone`). They name no class
-     either: the compiler refuses `x as key`.
-
      - `alone`: the word stands by itself as a value, not after `as`
        and not as the class of items. There the name of a few classes
        of the language is read as every one of them: `styled text`.
@@ -1173,10 +1169,6 @@ package struct Registry: Sendable {
         }
         let isClassHere = self.plurals[code] != nil || self.isClassWord(code)
         if self.variableWords[code] == word {
-            return !isClassHere
-        }
-        // `key` and `key kind` name a property, and no variable.
-        if languageProperties.contains(code), self.language?.terms[code] == word {
             return !isClassHere
         }
         return alone && languageBarePlurals.contains(code) && self.language?.terms[code] == word
