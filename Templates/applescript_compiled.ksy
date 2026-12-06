@@ -247,7 +247,7 @@ types:
         if: is_object
         valid:
           expr: >-
-            (kind != kind::nil or _ == 0) and
+            (kind != kind::nil or _ == 0 or (_ == 4 and _parent.version.number < 0x312e3031)) and
             (kind != kind::list or _ == 0 or _ == 2) and
             (kind != kind::record or _ == 0 or _ == 3) and
             (kind != kind::long_integer or _ == 4) and
@@ -255,7 +255,7 @@ types:
         doc: |
           A size, a count, or the value itself. It depends on the kind:
 
-              nil                     0
+              nil                     0, or 4 for a special value of AppleScript 1.0
               list                    0 for the empty list, 2 for a cell
               short integer, boolean  the value
               value block             the number of references
@@ -274,6 +274,7 @@ types:
         type:
           switch-on: kind
           cases:
+            'kind::nil': old_special
             'kind::list': list_cell
             'kind::value_block_4': value_block
             'kind::record': record_binding
@@ -305,8 +306,8 @@ types:
       has_body:
         value: >-
           is_object and
-          kind != kind::nil and kind != kind::short_integer and kind != kind::boolean and
-          not ((kind == kind::list or kind == kind::record) and size == 0)
+          kind != kind::short_integer and kind != kind::boolean and
+          not ((kind == kind::nil or kind == kind::list or kind == kind::record) and size == 0)
         doc: |
           False for nil, a short integer, a boolean, the empty list and
           the empty record: the header is the whole object.
@@ -337,6 +338,27 @@ types:
           whose slot 1 holds this reference. A compiler writes the byte
           string immediately after that block, and this description
           looks at the object before this one only.
+
+  old_special:
+    doc: |
+      A special value of the runtime, as AppleScript 1.0 wrote it: an
+      object of the kind nil, with a size of four bytes. The file has a
+      version below "1.01".
+
+      The four bytes are the value as it was in memory: the number of
+      the value, three bits to the left, and the tag 1. A later compiler
+      writes the name of the run handler as the event `aevt` `oapp`,
+      and no value as an empty script. The system no longer reads this
+      form: it refuses the file.
+    seq:
+      - id: word
+        type: u4
+        valid:
+          expr: _ & 7 == 1
+    instances:
+      number:
+        value: word >> 3
+        enum: old_special_value
 
   list_cell:
     doc: |
@@ -773,6 +795,14 @@ enums:
     177:
       id: text
       doc: 'A text: slot 1 holds a byte string, the text in UTF-16.'
+
+  old_special_value:
+    58:
+      id: run_handler
+      doc: The name of the run handler.
+    123:
+      id: no_value
+      doc: 'No value: the parent of a script that has no `property parent`.'
 
   data_class:
     0: byte_string

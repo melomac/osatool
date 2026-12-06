@@ -50,6 +50,26 @@ func bigEndian64(_ value: UInt64) -> [UInt8] {
     #expect(value == .integer(-2))
 }
 
+/**
+ AppleScript 1.0 wrote two values of its runtime in an object of the
+ kind of nil, in four bytes: the number of the value, three bits to the
+ left, and the tag 1. The system no longer reads this form. The parser
+ reads it in a file of that version only.
+ */
+@Test func `a nil object of version 1.00 can hold a special value`() throws {
+    func root(_ versions: String, _ object: [UInt8]) throws -> Value {
+        try parse(Array("FasdUAS ".utf8) + Array(versions.utf8) + object, options: ParseOptions()).root
+    }
+    #expect(try root("1.00", [1, 0, 0, 0, 4, 0, 0, 0x01, 0xd1]) == .special(Special.run))
+    #expect(try root("1.00", [1, 0, 0, 0, 4, 0, 0, 0x03, 0xd9]) == .special(Special.noValue))
+    #expect(try root("1.00", [1, 0, 0, 0, 0]) == .null)
+
+    expectError(containing: "nil object size must be zero") { try root("1.101.10", [1, 0, 0, 0, 4, 0, 0, 0x01, 0xd1]) }
+    expectError(containing: "nil object size must be zero") { try root("1.01", [1, 0, 0, 0, 4, 0, 0, 0x01, 0xd1]) }
+    expectError(containing: "nil object size must be zero") { try root("1.00", [1, 0, 0, 0, 2, 0x01, 0xd1]) }
+    expectError(containing: "special value 0x1d2 of version 1.00 has an unknown tag") { try root("1.00", [1, 0, 0, 0, 4, 0, 0, 0x01, 0xd2]) }
+}
+
 @Test func `preamble versions`() throws {
     let object: [UInt8] = [3, 0, 0, 0, 1]
     let prefixes: [[UInt8]] = [[], Array("#!/usr/bin/osascript\n".utf8)]

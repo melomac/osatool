@@ -66,6 +66,10 @@ package enum Special {
     package static let `nil`: UInt64 = 0
     package static let `false`: UInt64 = 0x79
     package static let `true`: UInt64 = 0x7a
+    /** The name of the run handler, in a script of AppleScript 1.0: see `Parser.loadOldSpecial`. */
+    package static let run: UInt64 = 0x3a
+    /** No value: the parent of a script that has no `property parent`, in a script of AppleScript 1.0. */
+    package static let noValue: UInt64 = 0x7b
 }
 
 /**

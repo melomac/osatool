@@ -288,8 +288,9 @@ package func normalize(_ document: Document) throws -> CompiledScript {
         table.source = top.children[2]
     }
     var finder = ScriptObjectFinder(top: top, own: OwnNames(in: document.root))
-    // Without the property, the slot holds a marker for the default parent.
-    if top.hasType, top.type == 15, top.children.count == 5, !top.children[3].isNull, top.children[3] != .secondActor {
+    // Without the property, the slot holds a marker for the default parent. AppleScript 1.0 stored another one.
+    let hasNoParent = top.children.count == 5 && [.null, .secondActor, .special(Special.noValue)].contains(top.children[3])
+    if top.hasType, top.type == 15, top.children.count == 5, !hasNoParent {
         table.parent = top.children[3]
         finder.withParent.append(table)
     }

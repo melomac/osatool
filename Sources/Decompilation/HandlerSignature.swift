@@ -89,10 +89,15 @@ extension Value {
      - A byte string is a user handler name.
      - An event identifier is an event handler: `run` for `aevt/oapp`, the
        command name when the terminology knows the event, or `event_<hex>`.
+     - The special value `Special.run` is the run handler, as
+       AppleScript 1.0 stored its name.
      */
     func functionName(_ terms: Registry?) -> (name: String, event: EventCode?, isRun: Bool) {
         if let bytes = self.bytes {
             return (String(decoding: bytes, as: UTF8.self), nil, false)
+        }
+        if self == .special(Special.run) {
+            return ("run", "aevtoapp", true)
         }
         if case let .object(.eventIdentifier(event)) = self {
             let code = event.code

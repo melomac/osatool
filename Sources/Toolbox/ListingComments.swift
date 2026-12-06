@@ -345,7 +345,9 @@ struct ListingComments {
     }
 
     /** The runtime special values that have a name. */
-    static let specials: [UInt64: String] = [Special.nil: "nil", Special.false: "false", Special.true: "true"]
+    static let specials: [UInt64: String] = [
+        Special.nil: "nil", Special.false: "false", Special.true: "true", Special.run: "run", Special.noValue: "no value",
+    ]
 
     /** The runtime classes of typed vectors that the tool knows. */
     static let classes: [UInt8: String] = [4: "list", 15: "script object", 16: "handler", 17: "handler", 19: "it"]

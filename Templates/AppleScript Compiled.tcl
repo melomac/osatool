@@ -56,6 +56,11 @@ array set DATA_CLASS {
    11 "constant"     13 "raw data"      177 "Unicode text"
 }
 
+# The special values that AppleScript 1.0 wrote as they were in memory, by their number.
+array set OLD_SPECIAL {
+   58 "run handler"   123 "no value"
+}
+
 array set STATEMENT {
    79 "tell"       90 "if"         101 "get"     104 "script object"
   105 "handler"   106 "property"   107 "block"   108 "line"
@@ -98,6 +103,8 @@ array set text_of {}
 # A header that had not the expected reference: the next object uses it.
 set pending ""
 set ref_errors 0
+# True for a version below "1.01": a nil object can hold a special value.
+set old_specials 0
 # The bytes that the last text read as UTF-8 had, and that are not UTF-8.
 set utf8_invalid 0
 set depth 0
@@ -410,7 +417,7 @@ proc reference_count {size extra} {
 }
 
 proc load_body {header role {hint ""}} {
-    global nesting MAX_NESTING KIND SLOTS STATEMENT_SLOTS text_of
+    global nesting MAX_NESTING KIND SLOTS STATEMENT_SLOTS text_of old_specials
     foreach {kind ref size offset} $header break
     incr nesting
     if {$nesting > $MAX_NESTING} {
@@ -422,7 +429,22 @@ proc load_body {header role {hint ""}} {
     set detail ""
     switch -- $kind {
         1 {
-            if {$size != 0} {
+            # AppleScript 1.0 wrote some values of its runtime as they were in memory, in four
+            # bytes: the number of the value, three bits to the left, and the tag 1. A later
+            # compiler writes the name of the run handler as an event, and no value as an empty
+            # script. The system no longer reads this form.
+            if {$size == 4 && $old_specials} {
+                set word [uint32]
+                if {($word & 7) != 1} {
+                    error "the special value has an unknown tag"
+                }
+                entry "Special value" [named OLD_SPECIAL [expr {$word >> 3}]] 4 [expr {[pos] - 4}]
+                set detail "special value [named OLD_SPECIAL [expr {$word >> 3}]]"
+                if {$old_specials == 1} {
+                    entry "Note" "the system refuses this file: it no longer reads a special value of AppleScript 1.0"
+                    set old_specials 2
+                }
+            } elseif {$size != 0} {
                 error "the size of nil must be zero"
             }
         }
@@ -944,7 +966,7 @@ proc version {label} {
 }
 
 proc main {} {
-    global pending
+    global pending old_specials
     # A file can start with a line for the shell.
     if {[len] >= 2 && [uint16] == 0x2321} {
         set count 2
@@ -1001,6 +1023,8 @@ proc main {} {
     if {$second > 0x312e3130} {
         entry "Note" "the system refuses this file: the version is more than 1.10"
     }
+    # "1.01" is 0x312e3031.
+    set old_specials [expr {$first < 0x312e3031}]
     load_object 0 "Root"
     if {$pending ne ""} {
         entry "Note" "the loader read one more header, which no object uses" 5 [lindex $pending 3]

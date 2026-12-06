@@ -10,6 +10,7 @@ AppleScript source, or as a bytecode listing.
   (`.app`).
 * It finds every script of a bundle, a script in a resource fork, and a
   script inside a file of another kind.
+* It reads a script of AppleScript 1.0, which the system refuses today.
 * It prints the source text that a JavaScript for Automation (JXA)
   script holds.
 * It prints a source that compiles back to the same script: the tests

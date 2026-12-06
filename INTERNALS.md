@@ -257,6 +257,11 @@ version only. So the system accepts a second version that is `0.97` or
 less: for example, `1.10` then `0.50`. A first version whose first byte
 is `0x80` or more is a negative number, and the system refuses it.
 
+AppleScript 1.0 wrote the version `1.00`, and no second version. The
+system accepts this version, and it notes a version below `1.01`
+(`TFasLoadTable::Init`). But it no longer reads all the objects of such
+a file: see the special values of [1.3](#13-objects).
+
 **The trailer makes the file a compiled script:** The system looks at
 the end of a file, not at its start, to know what the file is. A file
 is a compiled script when it ends with a trailer: the magic
@@ -381,7 +386,7 @@ Numbers are stored with the most significant byte first (big-endian).
 
 |  Kind | Object           | Body                                                              |
 |------:|------------------|-------------------------------------------------------------------|
-|     1 | nil              | none                                                              |
+|     1 | nil              | none; in a file of AppleScript 1.0, a special value: see below    |
 |     2 | list             | a chain of cells: see below                                       |
 |     3 | short integer    | none: the value is in the header, as a signed 16-bit number       |
 | 4, 14 | value block      | one byte for the class, then references                           |
@@ -403,7 +408,7 @@ What the **size** of the header holds depends on the kind:
 
 | Kind   | Size                                                              |
 |--------|-------------------------------------------------------------------|
-| 1      | 0                                                                 |
+| 1      | 0; 4 for a special value of AppleScript 1.0                       |
 | 2      | 0 for the empty list, 2 for a cell                                |
 | 3, 9   | the value                                                         |
 | 4, 14  | the number of references: the byte of the class is not counted    |
@@ -452,6 +457,48 @@ The second length is the size of the style table, with its count. The
 count is big-endian. The system also accepts a count whose two bytes
 are in the other order, when only that order gives the size of the
 table.
+
+A **special value of AppleScript 1.0** is an object of kind 1 with a
+size of 4. The runtime has values that are numbers, not objects: nil
+is 0, false is `0x79`, true is `0x7a`. AppleScript 1.0 wrote two more
+of them as they were in memory, in four bytes: the number of the value,
+three bits to the left, and the tag 1.
+
+```
+ 01 fffd 0004 000003d9      kind 1, reference -3, size 4, the word
+
+ 000001d1 = 58 << 3 | 1     the name of the run handler
+ 000003d9 = 123 << 3 | 1    no value: the parent of a script that has no `property parent`
+```
+
+The runtime of today has the same two numbers, with four bits for the
+tag. `UASCompileTopLevel` and `UASExecute` use `0x3a2` for the run
+handler, and `ASStore` puts `0x7b2` in the parent of a script before it
+writes the script. But a later compiler writes other objects in the
+file:
+
+| Value                       | AppleScript 1.0       | A later compiler                           |
+|-----------------------------|-----------------------|--------------------------------------------|
+| the name of the run handler | the special value 58  | the event `aevt` `oapp`, a code identifier |
+| no parent                   | the special value 123 | a value block of class 15 with no slot     |
+
+The system no longer reads this form. `LoadObjectBody` wants a size of
+0 for kind 1, and `osadecompile` answers `errAECorruptData (-1702)` for
+a script of AppleScript 1.0. The tool reads the form in a file whose
+version is below `1.01`, and it refuses the form in any other file, as
+the system does. It refuses a word with another tag. The two numbers
+come from one script, compiled by AppleScript 1.0 on System 7.1:
+`Tests/testdata/forks/hello-1.0.scpt`. Another number is read, and it
+has no meaning for the tool: a handler with such a name is printed as
+`handler`.
+
+`osatool tree` shows the value, with a note:
+
+```
+ 00000024    9    [3] parent: nil #-3: special value 123 (no value)
+ 00000029    4      Special value: 123 (no value)
+                    Note: the system refuses this file: it no longer reads a special value of AppleScript 1.0
+```
 
 ### 1.4 References
 

@@ -95,6 +95,8 @@ final class Parser {
     var reuse: Header?
     var refErrors = 0
     var diagnostics: [Diagnostic] = []
+    /** True for a version below "1.01": see `loadOldSpecial`. */
+    var hasOldSpecials = false
     /** The identifiers whose value is not their key, reported once each: see `loadUserIdentifier`. */
     var otherNames: Set<[UInt8]> = []
 
@@ -136,6 +138,7 @@ final class Parser {
         if second.versionNumber > Array("1.10".utf8).versionNumber {
             throw ScriptError("FAS version too high: \(second.quoted)")
         }
+        self.hasOldSpecials = first.versionNumber < Array("1.01".utf8).versionNumber
         let root = try loadObject(0)
         return Document(version: second, root: root)
     }
@@ -338,10 +341,7 @@ final class Parser {
         try self.countObject()
         switch index {
         case 1:
-            if size != 0 {
-                throw ScriptError("nil object size must be zero")
-            }
-            return .null
+            return try size == 0 ? .null : self.loadOldSpecial(size)
         case 2:
             return try self.loadList(ref, size)
         case 3:
@@ -385,6 +385,49 @@ final class Parser {
         default:
             throw ScriptError("unknown FAS object type \(index)")
         }
+    }
+
+    /**
+     Reads a special value as AppleScript 1.0 wrote it: an object of the
+     kind of nil, with a size of four bytes.
+
+     ```
+     01 fffd 0004 000003d9      kind 1, reference -3, size 4, the word
+     ```
+
+     The word is the value as the runtime of that version had it in
+     memory: the number of the special value, three bits to the left,
+     and the tag 1.
+
+     ```
+     000001d1 = 58 << 3 | 1     the name of the run handler
+     000003d9 = 123 << 3 | 1    no value: the parent of a script that has no `property parent`
+     ```
+
+     The runtime of today has the same numbers, with four bits for the
+     tag: `UASCompileTopLevel` and `UASExecute` use 0x3a2 for the run
+     handler, and `ASStore` puts 0x7b2 in the parent of a script before
+     it writes the script. A later compiler writes the first one as the
+     event `aevt` `oapp`, and the second one as an empty script.
+
+     The system no longer reads this form: `LoadObjectBody` wants a
+     size of zero, and `osadecompile` answers `errAECorruptData
+     (-1702)` for such a file. `TFasLoadTable::Init` still notes a
+     version below "1.01", and nothing reads what it notes. So the form
+     is read here for these versions only.
+
+     - Throws: `ScriptError` for another version, another size, or a
+       word with another tag.
+     */
+    func loadOldSpecial(_ size: UInt16) throws -> Value {
+        guard self.hasOldSpecials, size == 4 else {
+            throw ScriptError("nil object size must be zero")
+        }
+        let word = try self.u32()
+        guard word & 7 == 1 else {
+            throw ScriptError("special value 0x\(Int(word).hex) of version 1.00 has an unknown tag")
+        }
+        return .special(UInt64(word >> 3))
     }
 
     /**
