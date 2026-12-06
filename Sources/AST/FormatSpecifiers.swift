@@ -181,7 +181,9 @@ extension SourceFormatter {
      So `its` is kept for a word of the user, and for a word that the
      compiler reads as something else when it is alone: the name of a
      class, or a global of AppleScript (see
-     `Registry.isNotPropertyAlone`).
+     `Registry.isNotPropertyAlone`). A word that names a variable of
+     the handler is one more: alone, it is that variable (see
+     `Handler.variableCodes`).
      */
     func needsIts(_ node: Specifier) -> Bool {
         guard
@@ -194,7 +196,8 @@ extension SourceFormatter {
             return true
         }
         if let keyword = node.object as? Keyword, case let .four(code)? = keyword.code {
-            return self.terms?.isNotPropertyAlone(code, printedAs: keyword.fallback.isEmpty ? nil : keyword.fallback) == true
+            return self.variableCodes.contains(code)
+                || self.terms?.isNotPropertyAlone(code, printedAs: keyword.fallback.isEmpty ? nil : keyword.fallback) == true
         }
         return false
     }

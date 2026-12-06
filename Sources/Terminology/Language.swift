@@ -301,6 +301,25 @@ let languageProperties: Set<Code4> = [
 ]
 
 /**
+ The codes that are globals of the language. The compiler reads a
+ property with one of these codes and no container as the global
+ (`PushGlobal`), and with any other code as a property of `it`:
+
+ ```
+ AppleScript, result, pi, tab, space, quote, linefeed, return,
+ minutes, hours, days, weeks, and the code 'scnd'
+ ```
+
+ So such a name needs no `global` line, and it can have no `local`
+ line: "Can’t declare pi as both a local and global variable." Any
+ other code is read as a global only under a `global` line of its
+ handler (see `Decompiler.declarations`).
+ */
+package let languageGlobals: Set<Code4> = [
+    "ascr", "days", "hour", "lnfd", "min ", "pi  ", "quot", "ret ", "rslt", "scnd", "spac", "tab ", "week",
+]
+
+/**
  The properties of the language whose word, alone, is not the property
  of `it`. The compiler was asked for every word of the language table,
  in a `tell` block, with `its` and without:

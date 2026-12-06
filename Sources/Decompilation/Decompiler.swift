@@ -612,8 +612,10 @@ final class Decompiler {
         let definesObject = handler.body.contains { ($0 as? Expression)?.value is ScriptObject }
         let hasBlock = handler.body.contains { $0 is UsingTerms }
         let endsWithEmptyLine = (handler.body.last as? Blank)?.hasCode == true
+        // `global name` makes the word a global only inside a handler: see `declarations`.
+        let hasWordGlobal = handler.body.contains { ($0 as? Declaration).map { $0.global && !$0.codes.isEmpty } == true }
         return handler.isRunHandler && handler.parameters.isEmpty && entry.offset == table.entries.last?.offset && !definesObject && !hasBlock
-            && !endsWithEmptyLine
+            && !endsWithEmptyLine && !hasWordGlobal
     }
 
     /**
@@ -1075,7 +1077,8 @@ final class Decompiler {
     func globals(of handler: Handler) -> [String] {
         var found = self.handlerUse[ObjectIdentifier(handler)]?.globals ?? []
         for case let line as Declaration in handler.body where line.global {
-            found += line.names.filter { !found.contains($0) }
+            // A word is a global only by the line of its handler: it has no part in a line outside.
+            found += line.names.filter { line.codes[$0] == nil && !found.contains($0) }
         }
         return found
     }
@@ -1589,9 +1592,11 @@ final class Decompiler {
             handler.body = self.withUnreached(handler.body, state.unreached).statements
         }
         self.handlerUse[ObjectIdentifier(handler)] = (state.globalNames, variables, state.parentDepth)
+        handler.variableCodes = Set(function.variables.indices.compactMap { state.variableCode($0) }).union(state.wordGlobals)
         // The places of the variables say something only in code that a compiler wrote.
         let uses = plan == nil && !usesOtherValues && !state.usesOtherValues && !decoded.isCut ? self.firstUses(of: function, decoded.instructions) : nil
-        handler.body.insert(contentsOf: self.declarations(of: handler, state, isTopLevelRun: isTopLevel && isRun, firstUses: uses), at: 0)
+        let usedFirst = uses == nil ? [] : self.usedFirst(of: function, decoded.instructions)
+        handler.body.insert(contentsOf: self.declarations(of: handler, state, isTopLevelRun: isTopLevel && isRun, firstUses: uses, usedFirst: usedFirst), at: 0)
         usesOtherValues = usesOtherValues || state.usesOtherValues
         if isUnstructured || usesOtherValues {
             handler.isUnstructured = true
@@ -2433,6 +2438,36 @@ final class Decompiler {
      script object made by a statement, `script s` … `end script`: with
      a `local s` line the compiler refuses the script.
 
+     A word that names a property is one more case. Alone, it is the
+     property of `it`, in a handler and in the run handler:
+
+     ```
+     set name to x            PushIt, PushLiteral 'pnam', MakeObjectAlias, SetData
+     local name               PopVariable
+     set name to x
+     global name              PopGlobal 'pnam'
+     set name to x
+     ```
+
+     So a variable named by a code that is no parameter and no variable
+     of a `repeat` or of `on error` was in a `local` line. A code read
+     as a global was in a `global` line of this handler, but for the
+     thirteen globals of the language (see `languageGlobals`). A
+     `global` line outside the handlers does not do it: the name stays
+     the property. So the run handler that has such a line is printed
+     as `on run` (see `canBeStatements`).
+
+     The variable of a `repeat` or of `on error` that a word names can
+     be in a `local` line too. Before its statement the word is still
+     the property, so a variable that the code sets or reads before was
+     declared:
+
+     ```
+     local name
+     set name to 1               PopVariable 1
+     repeat with name in x       RepeatInCollection 1
+     ```
+
      The `global` line also has the globals of the script objects
      defined in the handler, when their line was written here or
      further out (`State.liftedGlobals`): see `globalLine`.
@@ -2461,9 +2496,12 @@ final class Decompiler {
 
      - `firstUses`: the variables in the order of their first use, or
        `nil` when the places are not looked at.
+     - `usedFirst`: the variables that the code sets or reads before
+       the statement that names them, if one does (see `usedFirst`).
      */
-    func declarations(of handler: Handler, _ state: State, isTopLevelRun: Bool, firstUses: [Int]? = nil) -> [any Stmt] {
-        var bound = Set(handler.parameters.flatMap(\.names))
+    func declarations(of handler: Handler, _ state: State, isTopLevelRun: Bool, firstUses: [Int]? = nil, usedFirst: Set<Int> = []) -> [any Stmt] {
+        let parameters = Set(handler.parameters.flatMap(\.names))
+        var bound = parameters
         var objects: Set<String> = []
         func collect(_ statements: [any Stmt]) {
             for statement in statements {
@@ -2481,9 +2519,25 @@ final class Decompiler {
             }
         }
         collect(handler.body)
+        // The variables that a word names, under the name that the tool gives them.
+        var codes: [String: Code4] = [:]
+        var declared: Set<String> = []
+        for index in state.function.variables.indices {
+            codes[state.variable(index)] = state.variableCode(index)
+            if usedFirst.contains(index) {
+                declared.insert(state.variable(index))
+            }
+        }
         /** True for a name that is a local only with a line. */
         func needsLine(_ name: String) -> Bool {
-            !bound.contains(name) && (isTopLevelRun || state.parentScopes.contains { $0.contains(name) })
+            if let code = codes[name] {
+                // In the code that makes a script object, such a variable is a property of the object.
+                if state.isInitializer || languageGlobals.contains(code) || parameters.contains(name) || objects.contains(name) {
+                    return false
+                }
+                return !bound.contains(name) || declared.contains(name)
+            }
+            return !bound.contains(name) && (isTopLevelRun || state.parentScopes.contains { $0.contains(name) })
         }
         var locals = state.localNames.filter(needsLine)
         if let firstUses, let ordered = self.localLine(of: state, firstUses: firstUses, with: locals, needsLine: needsLine, objects: objects) {
@@ -2491,9 +2545,18 @@ final class Decompiler {
         }
         // In the run handler of the script, a name of this code is a global by itself, but not yet for a script
         // object defined before the code uses it: the globals of such objects have their line.
-        let globals = isTopLevelRun ? state.liftedGlobals : state.globalNames + state.liftedGlobals.filter { !state.globalNames.contains($0) }
-        return (locals.isEmpty ? [] : [Declaration(names: locals, global: false)])
-            + (globals.isEmpty ? [] : [Declaration(names: globals, global: true)])
+        var globals = isTopLevelRun ? state.liftedGlobals : state.globalNames + state.liftedGlobals.filter { !state.globalNames.contains($0) }
+        for code in state.wordGlobals {
+            let name = Variable.key(for: code)
+            globals.append(name)
+            codes[name] = code
+        }
+        func line(_ names: [String], global: Bool) -> [any Stmt] {
+            let line = Declaration(names: names, global: global)
+            line.codes = codes.filter { names.contains($0.key) }
+            return names.isEmpty ? [] : [line]
+        }
+        return line(locals, global: false) + line(globals, global: true)
     }
 
     /**
@@ -2529,6 +2592,32 @@ final class Decompiler {
             }
         }
         return order
+    }
+
+    /**
+     The variables of a function that the code sets or reads before
+     the instruction of a `repeat` or of `on error` that names them, or
+     with no such instruction at all.
+     */
+    func usedFirst(of function: Function, _ instructions: [Instruction]) -> Set<Int> {
+        var plain: Set<Int> = []
+        var seen: Set<Int> = []
+        let stored = function.variables.map { $0.variableName?.lowercased() }
+        for instruction in instructions {
+            switch instruction.opcode {
+            case let .pushVariable(index), let .popVariable(index):
+                if seen.insert(index).inserted {
+                    plain.insert(index)
+                }
+            case let .repeatInCollection(index), let .repeatInRange(index):
+                seen.insert(index)
+            case .handleError:
+                seen.formUnion(self.errorNames(instruction, of: function).compactMap { stored.firstIndex(of: $0.lowercased()) })
+            default:
+                break
+            }
+        }
+        return plain
     }
 
     /**
@@ -2572,10 +2661,17 @@ final class Decompiler {
             end -= 1
         }
         let line = Array(first ..< end)
-        // A name that is a code, or that the tool made, is in no line, and neither is the name of a script object.
+        // A name that the tool made is in no line, and neither is a global of the language (a parameter
+        // can have its name: `on f(quote)`), nor the name of a script object.
+        func canBeInLine(_ index: Int) -> Bool {
+            if let code = state.variableCode(index) {
+                return !languageGlobals.contains(code)
+            }
+            return function.variables[index].bytes != nil
+        }
         guard
             !line.isEmpty,
-            line.allSatisfy({ function.variables[$0].bytes != nil && !objects.contains(state.variables[$0]) }),
+            line.allSatisfy({ canBeInLine($0) && !objects.contains(state.variables[$0]) }),
             places(with: line) == table
         else {
             return nil
@@ -2868,7 +2964,17 @@ final class Decompiler {
         let runs = others.contains { !($0 is Comment) && !($0 is Declaration) }
         var globals: [String] = []
         if !runs {
-            globals = others.compactMap { ($0 as? Declaration)?.global == true ? ($0 as? Declaration)?.names : nil }.flatMap(\.self)
+            let lines = others.compactMap { $0 as? Declaration }.filter(\.global)
+            let codes = lines.reduce(into: [String: Code4]()) { $0.merge($1.codes) { first, _ in first } }
+            globals = lines.flatMap(\.names).filter { codes[$0] == nil }
+            // A word is a global for the values of the properties only under a line of the object
+            // itself (see `declarations`): the place of that line is not looked for.
+            let words = lines.flatMap(\.names).filter { codes[$0] != nil }
+            if !words.isEmpty {
+                let line = Declaration(names: words, global: true)
+                line.codes = codes
+                object.members.insert(.globals(line), at: 0)
+            }
             others.removeAll { $0 is Declaration }
         }
         // A comment alone is a mark of the tool: it is kept, and it is nothing to report.

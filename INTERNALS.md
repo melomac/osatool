@@ -2841,6 +2841,59 @@ Two globals have no such word:
   compiler stores `PushLiteral 'scnd'` for it. Only the raw form is the
   global, so the tool prints `«property scnd»`.
 
+**Where the word is a variable:** A word that names a property is the
+property of `it` when it stands alone, in a handler and in the
+statements of a script. It is a variable only where a statement makes
+one, or under a line of the handler:
+
+| The source has                                         | `set name to x` compiles to                                  |
+|--------------------------------------------------------|--------------------------------------------------------------|
+| nothing for the word                                   | `PushIt`, `PushLiteral 'pnam'`, `MakeObjectAlias`, `SetData` |
+| `on f(name)`, `repeat with name in x`, `on error name` | `PopVariable`                                                |
+| `local name`                                           | `PopVariable`                                                |
+| `global name`, in the handler                          | `PopGlobal 'pnam'`                                           |
+| `global name`, outside the handlers                    | the code of the first row: the word stays the property       |
+
+A name of the user needs no line in a handler: `set y to x` makes a
+variable. For a word, the line is the only way, so the tool prints it:
+
+* **`local`:** A variable with a code that no parameter, no `repeat`
+  and no `on error` names was in a `local` line. So was a variable
+  that the code sets or reads before its `repeat` or its `on error`:
+  before that statement, the word is still the property. The compiler
+  refuses the line for a global of the language:
+  `Can’t declare pi as both a local and global variable.`
+* **`global`:** A code that the handler reads with `PushGlobal` was in
+  a `global` line of that handler, but for the thirteen globals of the
+  language. A line outside the handlers does not make the word a
+  global. So a run handler with such a code is printed as `on run` …
+  `end run`, with the line inside. In a script object that a statement
+  makes, the line is printed first in the object: there it counts for
+  the values of the properties.
+* **`its`:** Beside a variable or a global of the handler with the
+  same word, the word alone is that variable. So the property of `it`
+  keeps `its`:
+
+  ```
+   on f(name)
+       return {name, its name}
+           name        PushVariable 0
+           its name    PushIt, PushLiteral 'pnam', MakeObjectAlias
+  ```
+
+  In a script object that a statement of the handler makes, the word
+  is the property again, in the values of the properties and in the
+  handlers: the compiler does not reach a variable of the handler by
+  its word there. So the tool prints `name` for the property there.
+
+Before these rules, the tool printed no line for a word, and `name`
+for `its name` beside a variable. The printed source then compiled to
+another file. `osacompile` was asked for 15 forms of these lines with
+each of the 115 words: 1725 sources. It takes 1669 of them, and each
+one compiles back to the same file. It refuses the other 56: a `local`
+line for one of the twelve words of the globals of the language, and
+`set path to x`.
+
 ### 4.6 Function class and the `global` line
 
 A function is stored with class 16 or with class 17. The rule is:
@@ -4979,6 +5032,10 @@ with `its` and without:
 | a class with no plural name    | `window`, `month`, `missing value`, `January`: 125 words | `its month`     |
 | a global of AppleScript        | `pi`, `tab`, `space`, `quote`, `return`, `linefeed`, `result`, `minutes`, `hours`, `days`, `weeks`, `AppleScript` | `its pi` |
 | the property, but not after `return` | `key`, `key kind`                                  | `its key`       |
+
+In a handler that has a variable with the same word, the word alone is
+that variable, so the property keeps `its`: `its name`
+([4.5](#45-a-variable-that-a-word-names)).
 
 `key` and `key kind` alone are the property of the target:
 `set y to key` compiles to the same code as `set y to its key`. But the

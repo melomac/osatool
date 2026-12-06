@@ -81,6 +81,15 @@ package struct SourceFormatter {
      */
     var avoided: Set<String> = []
     /**
+     The codes that name a variable where this printer is: those of
+     the handler that it prints (see `Handler.variableCodes`). Not
+     those of a handler around it: in a script object made in a
+     handler, the word of a variable of that handler is the property
+     of `it` again, in the values of the properties and in the
+     handlers.
+     */
+    var variableCodes: Set<Code4> = []
+    /**
      The labels of one word that the command has whose arguments this
      printer writes, in lower case. There the compiler reads such a
      word as the label, so a name of the user gets bars, as Apple's
@@ -207,15 +216,17 @@ package struct SourceFormatter {
         case let .object(object):
             return self.scriptObject(object, indent)
         case let .handler(handler):
+            var inner = self
+            inner.variableCodes = handler.variableCodes
             if !handler.isImplicit {
-                return self.handlerBlock(handler, indent)
+                return inner.handlerBlock(handler, indent)
             }
             if handler.body.isEmpty {
                 return nil
             }
             // The statements of a script that name a command of a scripting addition: see `Handler.usesWordsOfAdditions`.
             let body: [any Stmt] = handler.usesWordsOfAdditions && self.additionsTerms != nil ? [UsingTerms(body: handler.body)] : handler.body
-            return self.statements(body, indent).dropLast()
+            return inner.statements(body, indent).dropLast()
         }
     }
 
@@ -487,7 +498,10 @@ package struct SourceFormatter {
      */
     func scriptObject(_ node: ScriptObject, _ indent: Int) -> SourceText {
         let prefix = self.margin(indent)
-        let lines = self.declarations(node.members, then: node.comments.inside, indent + 1, keepsLayout: node.keepsLayout, isScript: false)
+        // The word of a variable of the handler around is a property again in the object: see `variableCodes`.
+        var inner = self
+        inner.variableCodes = []
+        let lines = inner.declarations(node.members, then: node.comments.inside, indent + 1, keepsLayout: node.keepsLayout, isScript: false)
         let body = lines.isEmpty ? SourceText() : lines.joined(separator: "\n") + "\n"
         // A script object made in a handler can have no name.
         // `script code` is a property of the language: see `readable`.

@@ -60,6 +60,8 @@ package final class ErrorStmt: Stmt {
 package final class Declaration: Stmt {
     package var names: [String]
     package var global: Bool
+    /** The code of each name that the compiler stored as a code: `local name` (see `Variable.code`). */
+    package var codes: [String: Code4] = [:]
 
     package init(names: [String] = [], global: Bool = false) {
         self.names = names

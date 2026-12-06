@@ -385,6 +385,18 @@ package final class Handler: Node {
      statements are at the top level of the script.
      */
     package var isImplicit: Bool
+    /**
+     The codes that name a variable of the handler, or a global of its
+     `global` line. In the handler the word of such a code, alone, is
+     that variable, so the property of `it` keeps `its`:
+
+     ```
+     on f(name)
+         return {name, its name}
+     end f
+     ```
+     */
+    package var variableCodes: Set<Code4> = []
     /** True when the source named the event by its code: `on «event emalcpma»`. */
     package var isRawEvent = false
     /**

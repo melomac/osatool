@@ -385,6 +385,13 @@ final class State {
     private var knownLocals: Set<String> = []
     /** The names of the variables read or set as locals, in the order they are first used. */
     var localNames: [String] = []
+    /**
+     The codes read or set as globals that are no globals of the
+     language, in the order they are first used. Such a code is a
+     global only under a `global` line of this function: see
+     `Decompiler.declarations`.
+     */
+    var wordGlobals: [Code4] = []
     /** The size, the depth and the bytes of text of each expression seen in this function: see `measure`. */
     var sizes: [ObjectIdentifier: (node: any Expr, size: Int, depth: Int, text: Int)] = [:]
     /** The bytes of text of all these expressions, each one counted once. */
@@ -1505,16 +1512,25 @@ final class State {
         // word, not the constant with the same code (see `Keyword.isGlobal`).
         let word = self.decompiler.literal(value, in: self.function.offset)
         (word as? Keyword)?.isGlobal = true
+        // `name` is a global only under a line `global name` of this function.
+        if case let .four(code)? = (word as? Keyword)?.code, !languageGlobals.contains(code), !self.wordGlobals.contains(code) {
+            self.wordGlobals.append(code)
+        }
         return word
     }
 
     /**
      Returns the local variable `index` as an expression, and notes its
-     name in `localNames` when the function has a real name for it.
+     name in `localNames` when the function has a real name for it: a
+     text, or a code.
      */
     func local(_ index: Int) -> Variable {
         if let code = self.variableCode(index) {
-            return Variable(code: code)
+            let variable = Variable(code: code)
+            if self.knownLocals.insert(variable.name).inserted {
+                self.localNames.append(variable.name)
+            }
+            return variable
         }
         let name = self.variable(index)
         if self.function.variables.indices.contains(index), self.function.variables[index].bytes != nil, self.knownLocals.insert(name).inserted {

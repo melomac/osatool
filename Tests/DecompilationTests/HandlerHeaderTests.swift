@@ -186,6 +186,45 @@ private func header(_ function: Function) throws -> String {
 }
 
 /**
+ A word that names a property is the property of `it` when it stands
+ alone. It is a variable only where a statement makes one (a
+ parameter, `repeat with name`, `on error name`) or under a line
+ `local name`, and a global only under a line `global name` of the
+ handler. So a variable or a global with a code and no such statement
+ has its line, and the property of `it` keeps `its` beside it.
+
+ The thirteen globals of the language need no line: `quote`, `pi`.
+ */
+@Test func `a variable named by a word has its local or global line`() throws {
+    func source(_ function: Function) throws -> String {
+        let tool = try Decompiler(script: CompiledScript(), options: RebuildOptions(strict: true, terms: Registry.default()))
+        return try format(Script(handlers: [tool.function(function, [])]), terms: Registry.default())
+    }
+    let none = Value.pair(Pair(empty: true))
+    func function(_ arguments: Value = none, variables: [Value] = [], literals: [Value] = [], code: [UInt8]) -> Function {
+        Function(offset: 2, name: bytes("f"), arguments: arguments, labels: none, variables: variables, literals: literals, code: code)
+    }
+    // Push1, PopVariable 0, StoreResult, PushVariable 0, Push1, MakeVector, Return, Return.
+    let local = function(variables: [code("pnam")], code: [0x6b, 0xb0, 0x4f, 0xa0, 0x6b, 0x76, 0x0f, 0x0f])
+    #expect(try source(local) == "on f()\n    local name\n    set name to 1\n    return {name}\nend f\n")
+    // The same code with a parameter: the statement `on f(name)` makes the variable.
+    let parameter = function(listPattern(code("pnam")), variables: [code("pnam")], code: [0x6b, 0xb0, 0x4f, 0xa0, 0x6b, 0x76, 0x0f, 0x0f])
+    #expect(try source(parameter) == "on f(name)\n    set name to 1\n    return {name}\nend f\n")
+    // PushGlobal 0, Push1, MakeVector, Return, Return.
+    let global = function(literals: [code("pnam")], code: [0xc0, 0x6b, 0x76, 0x0f, 0x0f])
+    #expect(try source(global) == "on f()\n    global name\n    return {name}\nend f\n")
+    let ofLanguage = function(literals: [code("quot")], code: [0xc0, 0x6b, 0x76, 0x0f, 0x0f])
+    #expect(try source(ofLanguage) == "on f()\n    return {quote}\nend f\n")
+    // PushIt, PushLiteral 0, MakeObjectAlias, GetData, PushVariable 0, GetData, Push2, MakeVector, Return, Return.
+    let both: [UInt8] = [0x2a, 0xe0, 0x2c, 0x45, 0xa0, 0x45, 0x6c, 0x76, 0x0f, 0x0f]
+    let beside = function(listPattern(code("pnam")), variables: [code("pnam")], literals: [code("pnam")], code: both)
+    #expect(try source(beside) == "on f(name)\n    return {its name, name}\nend f\n")
+    // With no variable of that word, the word alone is the property.
+    let alone = function(listPattern(bytes("x")), variables: [bytes("x")], literals: [code("pnam")], code: both)
+    #expect(try source(alone) == "on f(x)\n    return {name, x}\nend f\n")
+}
+
+/**
  A name stored as a code is compared with the other names of the
  handler like a name stored as text: a file changed by hand can give
  one code to two variables, or use the global of that word too. The

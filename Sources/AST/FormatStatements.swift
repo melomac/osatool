@@ -252,7 +252,7 @@ extension SourceFormatter {
                 barred: ["error"] + self.barring.commandArguments(node.arguments, rawOnly: false, words: errorLabels),
             )
         case let node as Declaration:
-            SourceText(syntax: node.global ? "global " : "local ") + node.names.map { self.name($0) }.joined(separator: ", ")
+            SourceText(syntax: node.global ? "global " : "local ") + node.names.map { self.variable($0, code: node.codes[$0]) }.joined(separator: ", ")
         case let node as Continue:
             "continue " + (node.call == nil ? .raw("«unresolved»") : self.expr(node.call, .statement))
         case let node as Return:

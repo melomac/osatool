@@ -710,6 +710,113 @@ end f
 on g(key kind)
     return «property kknd»
 end g
+--- local and global lines of a variable named by a word
+on f(x)
+    local name, size
+    set name to x
+    set size to name
+    return {name, size}
+end f
+
+on g(x)
+    global name, kind
+    set name to x
+    return {name, kind}
+end g
+
+on h(x)
+    local a, name
+    set name to x
+    set a to name
+    return {a, x}
+end h
+
+on k(x)
+    local name
+    set name to 1
+    repeat with name in x
+        log name
+    end repeat
+    try
+        log 2
+    on error name
+        log name
+    end try
+end k
+--- a global line for a word in the run handler
+on run
+    global name
+    set name to 5
+    return {name, 1}
+end run
+--- a local line for a word in the statements of a script
+local name, key
+set name to 5
+set key to name
+return {name, key, its name}
+--- its before a word that names a variable of the handler
+on f(name, x)
+    tell x
+        return {name, its name, name of me, name of x}
+    end tell
+end f
+
+on g(x)
+    local length
+    repeat with size in x
+        log {size, its size}
+    end repeat
+    set length to 1
+    return {length, its length}
+end g
+
+on h(x)
+    global index
+    return {index, its index}
+end h
+
+on k(name)
+    script s
+        on m()
+            return {name, its name}
+        end m
+    end script
+    return s
+end k
+--- a global line for a word around a script object made in a handler
+on f()
+    global name
+    script s
+        property p : name
+        on g()
+            return name
+        end g
+    end script
+    return {s, name}
+end f
+--- a global line for a word in a script object made in a handler
+on f()
+    script s
+        global name
+        property p : name
+
+        on g()
+            return name
+        end g
+    end script
+    return s
+end f
+--- a parameter named by a word around a script object
+on f(name)
+    script s
+        property p : name
+        property q : name
+        on g()
+            return {name, its name}
+        end g
+    end script
+    return {s, name, its name}
+end f
 --- parameters that are constants with the word of a variable
 on f(«class quot», x, {«class spac», text, yes})
     return x
