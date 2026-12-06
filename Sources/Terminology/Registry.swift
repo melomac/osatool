@@ -1064,8 +1064,15 @@ package struct Registry: Sendable {
      command only inside `tell` or `using terms from` for that
      application.
 
-     Only a dictionary read from an application counts, not one of a
-     framework. With several, the first name is returned.
+     Only a dictionary read from an application counts: the innermost
+     bundle around its file is an application. A framework is not one,
+     and neither is an Automator action or a script library inside an
+     application. With several, the first name is returned.
+
+     ```
+     /System/Applications/Mail.app/Contents/Resources/Mail.sdef                             Mail
+     /Applications/Remote Desktop.app/…/Eject All Disks.action/…/AppleScriptKit.sdef        none
+     ```
      */
     package func application(of code: EventCode) -> String? {
         guard self.scriptCommand(code) == nil else {
@@ -1078,7 +1085,7 @@ package struct Registry: Sendable {
             else {
                 return false
             }
-            return dictionary.sources.contains { $0.contains(".app/") }
+            return dictionary.sources.contains { $0.applicationBundle != nil }
         }
     }
 

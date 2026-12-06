@@ -5705,7 +5705,12 @@ statement.
     whether the source named the command by its words or by its code,
     as in `on «event emalcpma» …`. For a code, the tool prints the raw
     form with no block. It does the same when no dictionary has the
-    command, or when a label has no word.
+    command, or when a label has no word. Only the dictionary of an
+    application counts: the innermost bundle around its file is an
+    application. A dictionary of an Automator action or of a script
+    library, also inside an application, gives no name for
+    `using terms from application`: the handler `awake from nib` of an
+    action of Remote Desktop is printed as `on «event appSawFN» …`.
   * A second case is printed with the block: a command of a scripting
     addition, in a script that has a `use` line and no
     `use scripting additions`. There the word of the command compiles

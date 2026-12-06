@@ -777,6 +777,22 @@ let fixture = """
     #expect(registry.application(of: shared) == "Mail")
     #expect(registry.application(of: "zzzzyyyy") == nil)
 
+    // An Automator action and a script library inside an application are not applications.
+    let awake: EventCode = "appSawFN"
+    let help: EventCode = "cnfghelp"
+    registry.add(ScriptingDictionary(
+        name: "Eject All Disks",
+        sources: ["/Applications/Remote Desktop.app/Contents/Library/Automator/Eject All Disks.action/Contents/Resources/AppleScriptKit.sdef"],
+        commands: [awake: Command(code: awake, name: "awake from nib")],
+    ))
+    registry.add(ScriptingDictionary(
+        name: "Configuration Utility",
+        sources: ["/Applications/Apple Configurator.app/Contents/Library/Script Libraries/Configuration Utility.scptd/Contents/Resources/ScriptingDictionary.sdef"],
+        commands: [help: Command(code: help, name: "show help")],
+    ))
+    #expect(registry.application(of: awake) == nil)
+    #expect(registry.application(of: help) == nil)
+
     // Inside `tell application "Mail"`, its words need bars as names.
     #expect(!registry.isScriptWord("subject"))
     let mail = registry.scoped(to: "Mail")
