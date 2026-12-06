@@ -71,10 +71,19 @@ let package = Package(
             name: "Decompilation",
             dependencies: ["AST", "Bytecode", "ControlFlow", "FAS", "Model", "Terminology", "Extensions"],
         ),
+        // The linker copies the template for Hex Fiend into the section
+        // (__DATA_CONST,__template) of every program that holds this target:
+        // see TemplateRun.swift. The template is run by the Tcl of the system,
+        // which is linked weakly: a program starts on a system that has none.
         .target(
             name: "OSAToolbox",
             dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Passes", "Terminology", "Extensions"],
             path: "Sources/Toolbox",
+            linkerSettings: [.unsafeFlags([
+                "-Xlinker", "-sectcreate", "-Xlinker", "__DATA_CONST", "-Xlinker", "__template",
+                "-Xlinker", "\(Context.packageDirectory)/Templates/AppleScript Compiled.tcl",
+                "-Xlinker", "-weak_framework", "-Xlinker", "Tcl",
+            ])],
         ),
         .executableTarget(
             name: "osatool",

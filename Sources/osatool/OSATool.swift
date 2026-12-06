@@ -7,6 +7,7 @@ import Foundation
  ```
  osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] [--script <name>] [--color <when>] <file>
  osatool disassemble [--strict] [--json] [--script <name>] [--color <when>] <file>
+ osatool tree        [--json] [--script <name>] [--color <when>] <file>
  osatool list        <file>
  osatool learn       [--output <file>] <path> ...
  ```
@@ -36,6 +37,7 @@ struct OSATool: ParsableCommand {
         subcommands: [
             Decompile.self,
             Disassemble.self,
+            Tree.self,
             ListScripts.self,
             Learn.self,
         ],

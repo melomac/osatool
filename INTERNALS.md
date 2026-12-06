@@ -158,7 +158,8 @@ loop:
    writes for that line ([section 9](#9-checking-a-fact-yourself)). The
    listing of `osatool disassemble` shows the code of each file. The
    template for Hex Fiend, `Templates/AppleScript Compiled.tcl`, shows
-   its objects.
+   its objects, in Hex Fiend or with `osatool tree`
+   ([10.9](#109-how-tree-works)).
 3. **The framework:** We open the function that handles this part: the
    function that loads the object, that runs the instruction, or that
    compiles the statement. The function says what the bytes mean. It
@@ -5656,7 +5657,9 @@ the access level `package`. So these targets can change freely, and a
 program that uses the library sees one module.
 
 * `OSAToolbox` holds the two functions that do the work:
-  `decompile(_:options:)` and `disassemble(_:options:)`.
+  `decompile(_:options:)` and `disassemble(_:options:)`. It also runs
+  the template for Hex Fiend, for `tree`
+  ([10.9](#109-how-tree-works)).
 * `osatool` holds the ArgumentParser commands, one file for each
   command. No part of ArgumentParser is linked into a program that uses
   the library.
@@ -5721,8 +5724,12 @@ Two things to know:
   the package also puts the section `(__DATA_CONST,__sref)` in the
   program that uses the library. This was tested with `swift build` and
   with `xcodebuild`.
-* SwiftPM accepts this flag only for a package that is given by a path.
-  It does not accept the flag for a package that is given by a version.
+* The template for Hex Fiend comes with the library in the same way, in
+  the section `(__DATA_CONST,__template)`. Another flag links the Tcl
+  of the system weakly ([10.9](#109-how-tree-works)).
+* SwiftPM accepts these flags only for a package that is given by a
+  path. It does not accept them for a package that is given by a
+  version.
 
 ### 10.2 How `disassemble` works
 
@@ -6449,6 +6456,9 @@ follows it.
 `disassemble` has no limit on the size of its listing. The listing is
 about 64 times as large as the code.
 
+`tree` does not use the parser of the tool, so it has limits of its
+own: see [10.9](#109-how-tree-works).
+
 ### 10.6 Tests
 
 ```sh
@@ -6522,6 +6532,17 @@ OSATOOL_APPLE_TOOLS=1 swift test
   that it cannot read, it must end with an `Error` entry. These tests
   say that the template agrees with the stand-in commands, not with
   Hex Fiend itself. They run when the system has `/usr/bin/tclsh`.
+* **The tree:** The library runs the same template with commands of its
+  own ([10.9](#109-how-tree-works)). For every compiled script of
+  `Tests/testdata` and for the files made by hand, the tree of the
+  library must have the lines that the stand-in prints. A template of
+  the test reads numbers of every size: the two must show the same
+  text, and give the same value to Tcl. So the commands of the library
+  and the stand-in commands check each other. Other tests give small
+  templates to the library: each command, a template that stops, a
+  template that never ends, a tree of 200,000 nested sections. The
+  text form and the JSON form of a small file are compared byte by
+  byte.
 * **Samples:** Real-world samples can be malware, so they stay outside
   the repository. `OSATOOL_SAMPLES=/path/to/samples swift test` also
   runs the tool on every compiled script that it finds under that
@@ -6734,7 +6755,108 @@ otool -s __DATA_CONST __sref .build/release/osatool | head
 The linker flag is in `Package.swift`. SwiftPM calls it an unsafe flag.
 This is acceptable for a tool that is built from its own package.
 
-### 10.9 Where to look
+### 10.9 How `tree` works
+
+`osatool tree` prints what each byte of a file is. It does not use the
+parser of the tool. It runs the template for Hex Fiend,
+`Templates/AppleScript Compiled.tcl`, and prints the tree that Hex
+Fiend would show:
+
+```
+ bytes ──▶ the template, a Tcl script ──▶ tree ──▶ text or JSON
+```
+
+```
+00000000      4  Magic: Fasd
+00000004      4  Magic: UAS
+00000008      4  Version: 1.10
+0000000c      4  Second version: 1.10
+00000010  12693  Root: value block #0: class 15 (script)
+00000010      1    Kind: 14 (value block)
+00000011      2    Reference: 0
+00000013      2    Size: 4
+00000015      1    Class: 15 (script)
+00000016      8    References: 4
+00000016      2      [1] name: #-1
+000031a5      1  Padding: 00
+```
+
+A line of the tree is a section, which holds other lines, or an entry.
+The text has one line for each of them:
+
+* The line starts with the bytes of the file that it shows: the place
+  of the first one, in hexadecimal, and how many they are. A section
+  shows the bytes from the first to the last one of its lines. A line
+  that shows no byte has spaces there: a `Note`, for example.
+* Then come the name of the line and what the template says of it. The
+  lines of a section are under it, two spaces to the right.
+* An entry that the template says nothing of has its first 12 bytes.
+
+`--json` writes the same tree for a program:
+
+| Key              | What it is                                                                |
+|------------------|---------------------------------------------------------------------------|
+| `schema_version` | 1                                                                         |
+| `tree`           | the lines at the top of the tree                                          |
+| `label`          | the name of a line                                                        |
+| `value`          | what the template says of the line; left out when it says nothing         |
+| `offset`, `size` | the bytes that the line shows; left out for a line that shows no byte     |
+| `collapsed`      | `true` for a section that the template asks to show closed                |
+| `children`       | the lines of a section, also when it holds none; an entry has no such key |
+
+* **A second reader:** The template reads a file object after object,
+  as the loader of the system does. It shares no code with the parser
+  of the tool: it is Tcl, and the parser is Swift. So `tree` shows a
+  file that `decompile` and `disassemble` refuse, and it says where the
+  reading stops.
+* **The template is in the program:** The linker copies the file of the
+  template into the section `(__DATA_CONST,__template)` of the tool, as
+  it does for the built-in terminology
+  ([10.8](#108-built-in-terminology)). So the tool and Hex Fiend run the
+  same file, and the tool needs no file beside it.
+* **The commands of Hex Fiend:** Hex Fiend gives a template the commands
+  that read the file and that add lines to the tree. These commands are
+  in the application, not in a library. `Sources/Toolbox/TemplateRun.swift`
+  has them again, on the Tcl of the system, which Hex Fiend uses too.
+  They follow the source of Hex Fiend. Only the commands that the
+  template uses are there, and a few that are as simple.
+* **Tcl:** The Tcl of the system is deprecated, and a system can come
+  without it. The package links it weakly (`-weak_framework Tcl`). On
+  such a system the tool starts, `decompile` and `disassemble` work, and
+  `tree` alone stops with an error.
+* **Only this template runs:** A Tcl script can read and write files,
+  and start programs. So no option gives another template to the tool.
+  The template is given the bytes of the file, and nothing else.
+* **Limits:** A run stops after 30 seconds, and when the tree has more
+  than 2,000,000 lines. The template calls itself for each object
+  inside an object, down to 1,024 objects: it runs on the large stack
+  of the other commands. The tree is as deep. The code that prints it,
+  and that frees it, does not call itself for each section.
+* **A file that is not read to its end:** The template then ends the
+  tree with an `Error` entry. The tool prints the tree with what was
+  read, writes the error to standard error, and ends with the status 1.
+  A file that is not a compiled script has a short tree:
+
+  ```
+  00000000  4  Magic: hell
+               Error: the magic is not Fasd, near offset 4
+  ```
+
+* **A text of the file:** A name or a value can be text of the file. It
+  is written on one line. A character that is not shown as it is has a
+  mark, and so has a line feed: `«U+000A»`
+  ([5.7](#57-characters-that-hide-text)). The JSON form has the text as
+  the template wrote it: a program reads it.
+* **Colours:** In a terminal, the tree has the colours of the source
+  and of the listing. The template gives only text, so the kinds are
+  read from the text of each line (`TemplateSyntax`): the kind of an
+  object is a keyword, the name of a class is a type, a text of the
+  file is a string. The place and the number of the bytes are comments.
+* **The library:** `templateTree(_:)`, in `Sources/Toolbox`, makes the
+  tree, and `TemplateTree` writes it as text or as JSON. They have the
+  access level `package`: the tree is not part of the library yet.
+
+### 10.10 Where to look
 
 | Subject                                    | Source                                                | Tests                                               |
 |--------------------------------------------|-------------------------------------------------------|-----------------------------------------------------|
@@ -6762,6 +6884,7 @@ This is acceptable for a tool that is built from its own package.
 | the source printer                         | `Sources/AST/Format.swift` and the files beside it    | `Tests/ASTTests`                                    |
 | the `strings` pass                         | `Sources/Passes/Strings.swift`                        | `Tests/PassesTests`                                 |
 | codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |
+| the tree of a file, text and JSON          | `Sources/Toolbox/TemplateRun.swift`, `TemplateTree.swift`, `TemplateListing.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift` |
 | the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
 | the commands                               | `Sources/osatool`                                     | `Tests/ToolboxTests/CommandLineTests.swift`         |
 

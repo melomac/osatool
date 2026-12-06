@@ -24,6 +24,8 @@
 #
 #   * a length of 0 is an error;
 #   * a read past the end of the file is an error;
+#   * a real number is shown with 9 digits (float) or 17 (double), and
+#     no digit that is not needed;
 #   * a label or a value must be valid UTF-8. The Tcl of the system
 #     (8.5) keeps a NUL, and each half of a character above U+FFFF, in
 #     a form that is not UTF-8. Hex Fiend then shows nothing, so a
@@ -127,9 +129,26 @@ proc hf::number {name size big little arguments} {
     set offset $position
     binary scan [take $size "$name bytes"] [expr {$big_endian ? $big : $little}] value
     if {[llength $labels] == 1} {
-        add [lindex $labels 0] [expr {$hexadecimal ? [format 0x%X $value] : $value}] $size $offset
+        if {$hexadecimal} {
+            set shown [format 0x%X $value]
+        } elseif {$name eq "float" || $name eq "double"} {
+            set shown [real $value [expr {$name eq "float" ? 9 : 17}]]
+        } else {
+            set shown $value
+        }
+        add [lindex $labels 0] $shown $size $offset
     }
     return $value
+}
+
+# Returns a real number as Hex Fiend shows it: with %.9g or %.17g, so
+# 10000 and not 10000.0. Tcl cannot format a number that is not finite:
+# C writes it in small letters.
+proc hf::real {value digits} {
+    if {[catch {format %.${digits}g $value} shown]} {
+        return [string tolower $value]
+    }
+    return $shown
 }
 
 # The numbers: a name, a size, and the format of `binary scan` for the

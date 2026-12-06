@@ -195,7 +195,7 @@ private func name(key: String, value: String) -> [UInt8] {
 
 private let demo = (try? TestData.bytes("demo.scpt")) ?? []
 
-private let templateCases: [TemplateCase] = [
+let templateCases: [TemplateCase] = [
     // The limit of the tool: 1,024 objects, each one in the object before it.
     TemplateCase(name: "1,024 nested objects", bytes: nested(1023), shows: ["> Trailer"]),
     TemplateCase(name: "1,025 nested objects", bytes: nested(1024), error: "the objects are nested more than 1024 deep"),

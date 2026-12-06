@@ -133,11 +133,13 @@ swift build -c release
 
 The build writes the tool to `.build/release/osatool`.
 
-The tool has four commands:
+The tool has five commands:
 
 * `decompile` prints a compiled script as AppleScript source;
 * `disassemble` prints the bytecode listing of a compiled script, as
   text or as JSON;
+* `tree` prints what each byte of a compiled script is, as text or as
+  JSON: see [Hex Fiend template][];
 * `list` prints the name of each compiled script that a file or a
   folder holds;
 * `learn` reads the dictionaries of your applications: see
@@ -158,12 +160,16 @@ osatool decompile --script 'Contents/Resources/Script Libraries/Tools.scpt' Exam
 osatool disassemble example.scpt               # the bytecode listing
 osatool disassemble --json example.scpt        # the same listing, as JSON
 
+osatool tree example.scpt                      # what each byte of the file is
+osatool tree --json example.scpt               # the same tree, as JSON
+
 osatool learn /Applications                    # the words of your applications
 ```
 
-The source or the listing goes to standard output. The diagnostics go to
-standard error. In a terminal, the source and the listing are in
-colours. In a file, or for another program, they are the text alone.
+The source, the listing or the tree goes to standard output. The
+diagnostics go to standard error. In a terminal, the source, the
+listing and the tree are in colours. In a file, or for another program,
+they are the text alone.
 
 * `osatool help decompile` lists the options of a command.
 * `osatool --version` prints the version of the tool.
@@ -256,6 +262,23 @@ mkdir -p ~/Library/Application\ Support/com.ridiculousfish.HexFiend/Templates
 ln -s "$PWD/Templates/AppleScript Compiled.tcl" ~/Library/Application\ Support/com.ridiculousfish.HexFiend/Templates/
 ```
 
+`osatool tree` prints the tree of the template without Hex Fiend. The
+tool holds the template, and runs it with the Tcl of the system:
+
+```
+00000000      4  Magic: Fasd
+00000004      4  Magic: UAS
+00000008      4  Version: 1.10
+0000000c      4  Second version: 1.10
+00000010  12693  Root: value block #0: class 15 (script)
+00000010      1    Kind: 14 (value block)
+00000011      2    Reference: 0
+```
+
+A line has the place of its bytes in the file, how many they are, its
+name and what the template says of it. [INTERNALS.md][] explains the
+tree and its limits.
+
 ## Use it in another program
 
 The package also has a library, `OSAToolbox`. The library reads a
@@ -289,7 +312,7 @@ targets: [
 ]
 ```
 
-Give the package by its path, as above. SwiftPM refuses the linker flag
+Give the package by its path, as above. SwiftPM refuses the linker flags
 of the package when the package is given by a version.
 
 [INTERNALS.md][] lists the public names of the library, and explains how
@@ -342,6 +365,7 @@ that `osatool` is built on:
 [melomac/tap]: https://github.com/melomac/homebrew-tap "GitHub: melomac/homebrew-tap"
 
 [Terminology]: #terminology
+[Hex Fiend template]: #hex-fiend-template
 [Use it in another program]: #use-it-in-another-program
 [What makes this project better?]: #what-makes-this-project-better
 [INTERNALS.md]: INTERNALS.md

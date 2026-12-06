@@ -3,8 +3,8 @@ import Extensions
 import OSAToolbox
 
 /**
- When `decompile` prints the source in colours, and `disassemble` the
- listing: the value of `--color`.
+ When `decompile` prints the source in colours, `disassemble` the
+ listing, and `tree` the tree: the value of `--color`.
 
  ```
  auto     in a terminal, and not in a file or for another program
@@ -21,7 +21,7 @@ enum ColorChoice: String, ExpressibleByArgument, CaseIterable {
     case always
     case never
 
-    /** True when the source, or the listing, is printed in colours on these streams. */
+    /** True when the source, the listing or the tree is printed in colours on these streams. */
     func isOn(_ streams: Streams) -> Bool {
         switch self {
         case .always:
@@ -68,7 +68,8 @@ enum ColorChoice: String, ExpressibleByArgument, CaseIterable {
  drawn as its mark (see `Decompile.colored`).
 
  The parts of a listing have the same kinds, so the same colours: see
- `Disassembly.listing` and `Disassemble.colored`.
+ `Disassembly.listing` and `Disassemble.colored`. So have the parts of
+ a tree: see `TemplateTree.listing` and `Tree.colored`.
  */
 enum TerminalColors {
     /** Sets the terminal back to its own colours. */
