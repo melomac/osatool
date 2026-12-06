@@ -18,7 +18,8 @@ import Foundation
  ├─ jxa/                       <name>.scpt + <name>.js, JavaScript for Automation
  ├─ forks/                     a resource fork with a script, as a file, and its AppleDouble file
  ├─ fuzz/                      inputs found by the fuzzer, kept as regression tests
- └─ hexfiend/                  the commands of Hex Fiend for tclsh, to test the template
+ ├─ hexfiend/                  the commands of Hex Fiend for tclsh, to test the template
+ └─ kaitai/                    the runner of a parser of Kaitai Struct, to test the description
  ```
  */
 package enum TestData {

@@ -251,9 +251,11 @@ The tool saves what it learns in
 prints a word and where it prints a raw code, and how the built-in
 terminology is made.
 
-## Hex Fiend template
+## Templates
 
-[Hex Fiend][] is a hex editor for macOS. The [AppleScript Compiled][]
+### Hex Fiend template
+
+[Hex Fiend][] is a hex editor for macOS. The [AppleScript Compiled.tcl][]
 file is a binary template for Hex Fiend 2.15 or newer: it shows every
 object of a compiled script, byte by byte. To use the template, copy or
 link the file to the templates folder of Hex Fiend:
@@ -279,6 +281,26 @@ tool holds the template, and runs it with the Tcl of the system:
 A line has the place of its bytes in the file, how many they are, its
 name and what the template says of it. [INTERNALS.md][] explains the
 tree and its limits.
+
+### Kaitai Struct description
+
+[Kaitai Struct][] is a language that describes binary formats. The
+[applescript_compiled.ksy][] file is a description for Kaitai Struct
+0.11 or newer: it lists every object of a compiled script, in the order
+of the file. From this description, the compiler of Kaitai Struct
+generates a parser in Python, JavaScript and other languages.
+
+To see a script, give the description and the script to the
+[Kaitai Web IDE][]. To make a parser, use the compiler, which Homebrew
+has as `kaitai-struct-compiler`:
+
+```sh
+kaitai-struct-compiler -t python Templates/applescript_compiled.ksy
+```
+
+A description cannot follow the references as the system does. So it
+does not show which object holds which: the Hex Fiend template does.
+[INTERNALS.md][] compares the two files.
 
 ## Use it in another program
 
@@ -372,7 +394,8 @@ that `osatool` is built on:
 [INTERNALS.md]: INTERNALS.md
 [LICENSE]: LICENSE
 [NOTICE]: NOTICE
-[AppleScript Compiled]: Templates/AppleScript%20Compiled.tcl
+[AppleScript Compiled.tcl]: Templates/AppleScript%20Compiled.tcl
+[applescript_compiled.ksy]: Templates/applescript_compiled.ksy
 
 [applescript-disassembler]: https://github.com/Jinmo/applescript-disassembler "GitHub: Jinmo/applescript-disassembler"
 [applescript-decompiler]: https://github.com/pberba/applescript-decompiler "GitHub: pberba/applescript-decompiler"
@@ -380,5 +403,7 @@ that `osatool` is built on:
 [Pepe's write-up]: https://pberba.github.io/security/2025/12/14/decompiling-run-only-applescripts/ "Decompiling run-only AppleScripts"
 [swift-argument-parser]: https://github.com/apple/swift-argument-parser "GitHub: apple/swift-argument-parser"
 [Hex Fiend]: https://hexfiend.com/ "A fast and clever open source hex editor for macOS"
+[Kaitai Struct]: https://kaitai.io/ "Kaitai Struct: declarative binary format parsing language"
+[Kaitai Web IDE]: https://ide.kaitai.io/ "Kaitai Web IDE"
 [IDA Pro]: https://hex-rays.com/ida-pro "IDA turns any binary into readable code you can explore, debug and automate"
 [ida-mcp]: https://docs.hex-rays.com/add-ons/mcp "The official IDA MCP Server connects humans and AI agents to work on IDA databases simultaneously"

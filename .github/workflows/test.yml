@@ -49,6 +49,16 @@ jobs:
           swiftly install --assume-yes "${wanted}"
           echo "${SWIFTLY_BIN_DIR:-$HOME/.swiftly/bin}" >> "$GITHUB_PATH"
 
+      # The tests of the Kaitai Struct description run only when the system has its compiler and uv,
+      # and when uv has the module that show.py names. Without this step, they do not run here.
+      # The last command gets the module: in the tests, uv runs offline.
+      - name: Kaitai Struct
+        run: |
+          brew install kaitai-struct-compiler uv
+          kaitai-struct-compiler --version
+          uv --version
+          uv run --script Tests/testdata/kaitai/show.py --check
+
       - name: Versions
         run: |
           sw_vers

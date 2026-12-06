@@ -1046,6 +1046,69 @@ one.
   167,000 files.
 * A note says how many files could not be opened.
 
+### 1.9 The format for other tools
+
+The folder `Templates` holds the format of this section in two forms,
+for tools that are not `osatool`:
+
+* **`AppleScript Compiled.tcl`:** A template for Hex Fiend. A template
+  is a program. This one reads a file as the loader of the system
+  does, with a table of references, and it shows each object inside
+  the object that holds it. `osatool tree` runs the same file
+  ([10.9](#109-how-tree-works)).
+* **`applescript_compiled.ksy`:** A description for Kaitai Struct. The
+  compiler of Kaitai Struct makes a parser from a description, in
+  Python, in JavaScript and in other languages. The Kaitai Web IDE
+  shows a file with a description. A description is not a program: it
+  has no variable, so it cannot keep a table of references.
+
+A reader with no table can still read the objects, because the objects
+of a file follow each other. The bytes of an object are its header and
+its body. The objects that a list, a record or a block holds are not
+in its body: they come after it, each one at the place where the
+loader first needs it. The header gives the length of the body
+([1.3](#13-objects)), with the first bytes of the body for a long
+block. So a reader can go from one object to the next. For a file that
+a compiler wrote, this reader finds the objects that the loader reads,
+in the same order.
+
+Such a reader does not know which object holds which. It also cannot
+know where the root object ends. So the description gives less than
+the template, and it differs from the loader on a file that was
+changed by hand:
+
+| In the file                                                        | The template for Hex Fiend                                   | The description for Kaitai Struct                                     |
+|--------------------------------------------------------------------|--------------------------------------------------------------|-----------------------------------------------------------------------|
+| the objects                                                        | a tree, as the loader reads them                             | a flat list, in the order of the file                                 |
+| a reference to an object that was read                             | shown with what the object is                                | a number                                                              |
+| a slot of a block                                                  | shown with its name, for the classes that the template knows | a place in a list                                                     |
+| a text in UTF-16                                                   | characters                                                   | characters, when the byte string follows the text block that names it |
+| a styled text                                                      | characters                                                   | bytes: MacRoman has no name that every language of the compiler knows |
+| a character that hides text ([5.7](#57-characters-that-hide-text)) | a placeholder                                                | the character itself                                                  |
+| a name whose value is not its key ([5.3](#53-names))               | a note                                                       | the two names, with no check                                          |
+| a reference that does not match                                    | nil for the object, as the loader, and an error at the sixth | not checked                                                           |
+| bytes after the root object                                        | shown as bytes that are not an object                        | read as objects while they start as an object                         |
+| an end or a version that the system does not accept                | a note                                                       | a value: `is_compiled_script`, `is_version_accepted`                  |
+| a size that the loader refuses                                     | an `Error` entry                                             | an error of the parser                                                |
+
+The list of objects of the description ends where fewer than five
+bytes are left before the trailer, or with a byte that is not a kind.
+The bytes that are left are one field, `padding`.
+
+Nothing in a byte string says what its bytes are. A text of the script
+is a value block of class 177, whose slot 1 names a byte string, and a
+compiler writes that byte string immediately after the block. So the
+description gives a byte string as characters when the object before
+it is such a block, with the reference of the byte string in slot 1.
+It does not find the text of a block that names an object further in
+the file.
+
+The compiler of Kaitai Struct, version 0.11, makes a parser from the
+description in each of its languages except Nim: the Nim part of the
+compiler does not have the `valid` check with an expression, which the
+description uses. The tests run the parser in Python only
+([10.6](#106-tests)).
+
 ## 2. Script structure
 
 ### 2.1 Tables
@@ -4022,6 +4085,11 @@ The template for Hex Fiend follows the same rules. It shows a file
 whose trailer names `jscr` as JavaScript, with its magic or without it,
 and it adds a note for each of these reports.
 
+The description for Kaitai Struct reads the end of a file in the same
+way ([1.9](#19-the-format-for-other-tools)). It has no notes. Its value
+`is_compiled_script` is false for the first three reports, and its
+trailer gives the name of the component.
+
 ## 6. Codes and words
 
 A compiled script stores four-character codes, not words: `'pnam'`, not
@@ -5684,7 +5752,7 @@ Sources/
   Terminology/     codes → words; the section reader
   Extensions/      helpers on Swift types, MacRoman, the error type
 Terminology/       the terminology files, which are data
-Templates/         a template for Hex Fiend: it shows the objects of a compiled script
+Templates/         a template for Hex Fiend and a description for Kaitai Struct: the objects of a compiled script
 Tests/             one folder for each target, and testdata/
 Fuzz/              the libFuzzer targets
 Scripts/
@@ -6599,6 +6667,28 @@ OSATOOL_APPLE_TOOLS=1 swift test
   template that never ends, a tree of 200,000 nested sections. The
   text form and the JSON form of a small file are compared byte by
   byte.
+* **Kaitai description:** `Templates/applescript_compiled.ksy` is a
+  description, not a program. So the compiler of Kaitai Struct makes a
+  parser from it, in Python, and `uv` runs that parser with
+  `Tests/testdata/kaitai/show.py`, which prints what the parser read.
+  * The compiler must accept the description with no warning.
+  * The parser must read every byte of every compiled script of
+    `Tests/testdata`, each byte in one field. For a script that a
+    compiler wrote, the list of objects must also end at the trailer,
+    after one byte of padding at most.
+  * The parser and the template for Hex Fiend must find the same
+    objects in each script: the same kinds, references and sizes, in
+    the same order. The two files were written apart, and they read a
+    script in two ways ([1.9](#19-the-format-for-other-tools)). A
+    script with a reference that does not match is not compared.
+  * Files made by hand say what the description gives for each kind of
+    object, and what it refuses.
+  * These tests run when the system has `kaitai-struct-compiler` and
+    `uv`, and when `uv` has the module `kaitaistruct`. `make brew`
+    installs the compiler and `uv`. `show.py` names the module that it
+    needs, and `uv run --script Tests/testdata/kaitai/show.py --check`
+    gets it once. In the tests, `uv` runs offline: a test gets nothing
+    from the network.
 * **Samples:** Real-world samples can be malware, so they stay outside
   the repository. `OSATOOL_SAMPLES=/path/to/samples swift test` also
   runs the tool on every compiled script that it finds under that
@@ -6620,7 +6710,10 @@ OSATOOL_APPLE_TOOLS=1 swift test
   runs on macOS 26, and on macOS 27 with Xcode 27. Xcode 27 is a
   preview, so a failure there does not fail the run. Xcode 26 has an
   older Swift than the package needs. So on macOS 26, the workflow
-  installs the Swift of `.swift-version` with swiftly.
+  installs the Swift of `.swift-version` with swiftly. For the tests of
+  the Kaitai description, the workflow installs `kaitai-struct-compiler`
+  and `uv` with Homebrew, and gets the module `kaitaistruct` before the
+  tests.
 
 ### 10.7 Fuzzing
 
