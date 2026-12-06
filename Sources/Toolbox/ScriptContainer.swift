@@ -191,6 +191,38 @@ package struct ScriptContainer: Sendable {
         self.sort()
     }
 
+    /**
+     Looks at one file as a file of a folder is looked at: by its first
+     and last bytes, then as an AppleDouble file, a MacBinary file or a
+     resource file, then by its resource fork. The scripts have the
+     names that `init(at:)` gives them.
+
+     It is for a caller that looks at many files, like a list of the
+     files of a folder, and that must answer in a short time:
+
+     ```
+     init(at:)          reads all of the file, keeps its data, and searches the data for a script inside it
+     init(examining:)   reads the first and the last bytes of a file that is a script or holds none
+     ```
+
+     So the data is not kept (`data` is `nil`), `form` is not told, and
+     a script inside other data is not found. A script is read when it
+     is asked for (`ContainedScript.bytes`).
+
+     Nothing is thrown. A file that cannot be opened holds no script,
+     and is counted (`unreadFiles`). A folder and a link hold none: a
+     link is not followed.
+     */
+    package init(examining path: String) {
+        self.init(kind: .file, data: nil)
+        var status = stat()
+        guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+            return
+        }
+        self.examine(path, named: ".", size: Int(status.st_size))
+        self.sort()
+    }
+
     /** Finds the scripts of bytes that have no file, like standard input. */
     package init(data: [UInt8]) {
         self.init(kind: .data, data: data)
@@ -334,8 +366,15 @@ package struct ScriptContainer: Sendable {
         }
     }
 
-    /** Looks at one file of a folder: its first and last bytes, then its resource fork. */
+    /**
+     Looks at one file: its first and last bytes, then its resource
+     fork. `name` is its path from the folder that was given, or `.`
+     for a file that was given alone (`init(examining:)`): its scripts
+     then have no name of a file in front of theirs.
+     */
     private mutating func examine(_ path: String, named name: String, size: Int) {
+        let isAlone = name == "."
+        let prefix = isAlone ? "" : name + "/"
         if size >= Self.smallestScript {
             let descriptor = open(path, O_RDONLY | O_NOFOLLOW)
             guard descriptor >= 0 else {
@@ -356,20 +395,20 @@ package struct ScriptContainer: Sendable {
             }
             if let language = scriptKind(head: head, tail: tail, size: size) {
                 self.scripts.append(ContainedScript(
-                    name: name, language: ScriptLanguage(language), size: size, isMain: name == bundleScriptPath, storage: .file(path),
+                    name: name, language: ScriptLanguage(language), size: size, isMain: isAlone || name == bundleScriptPath, storage: .file(path),
                 ))
             } else if size <= Self.maximumForkSize, AppleDouble.hasMagic(head), let bytes = try? readFile(path), let double = AppleDouble(bytes) {
-                self.add(dataFork: double.dataFork, resourceFork: double.resourceFork, in: bytes, prefix: name + "/", path: path)
+                self.add(dataFork: double.dataFork, resourceFork: double.resourceFork, in: bytes, prefix: prefix, path: path)
             } else if size <= Self.maximumForkSize, MacBinary.hasHeader(head, size: size), let bytes = try? readFile(path), let binary = MacBinary(bytes) {
-                self.add(dataFork: binary.dataFork, resourceFork: binary.resourceFork, in: bytes, prefix: name + "/", path: path)
+                self.add(dataFork: binary.dataFork, resourceFork: binary.resourceFork, in: bytes, prefix: prefix, path: path)
             } else if size <= Self.maximumForkSize, ResourceFile.hasHeader(head, size: size), let bytes = try? readFile(path), let file = ResourceFile(bytes[...]) {
-                self.add(file, in: bytes, prefix: name + "/", path: path)
+                self.add(file, in: bytes, prefix: prefix, path: path)
             }
         }
         // The size of the fork is asked first: most files have none, and the fork is then not opened.
         let forkSize = getxattr(path, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW)
         if forkSize >= Self.smallestScript, forkSize <= Self.maximumForkSize, let fork = try? readFile(path + "/" + resourceForkPath), let file = ResourceFile(fork[...]) {
-            self.add(file, in: fork, prefix: name + "/" + resourceForkPath + "/", path: path + "/" + resourceForkPath)
+            self.add(file, in: fork, prefix: prefix + resourceForkPath + "/", path: path + "/" + resourceForkPath)
         }
     }
 

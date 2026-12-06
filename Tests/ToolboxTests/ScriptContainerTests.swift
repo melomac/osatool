@@ -138,6 +138,43 @@ private func lines(_ container: ScriptContainer) -> [String] {
 }
 
 /**
+ A caller that lists the files of a folder looks at each file alone,
+ and reads little of it. It finds what `init(at:)` finds, under the
+ same names, but a script inside other data.
+ */
+@Test func `one file is examined as init(at:) reads it, without its data`() throws {
+    let work = try Workspace()
+    let demo = try TestData.bytes("demo.scpt")
+    let fork = try TestData.bytes("forks/hello.rsrc")
+    try work.write(demo, to: "one.scpt")
+    try work.write([], to: "forked.scpt")
+    try work.writeFork(fork, of: "forked.scpt")
+    try work.write(demo, to: "both.scpt")
+    try work.writeFork(fork, of: "both.scpt")
+    try work.write(fork, to: "hello.rsrc")
+    try work.write(TestData.bytes("forks/hello.appledouble"), to: "._hello.scpt")
+    try work.write(TestData.bytes("forks/hello.scpt.bin"), to: "hello.scpt.bin")
+    for name in ["one.scpt", "forked.scpt", "both.scpt", "hello.rsrc", "._hello.scpt", "hello.scpt.bin"] {
+        let examined = ScriptContainer(examining: work.path(name))
+        let read = try ScriptContainer(at: work.path(name))
+        #expect(lines(examined) == lines(read), "\(name)")
+        #expect(examined.defaultScript?.name == read.defaultScript?.name, "\(name)")
+        #expect(try examined.defaultScript?.bytes() == read.defaultScript?.bytes(), "\(name)")
+        #expect(examined.data == nil)
+        #expect(examined.unreadFiles == 0)
+    }
+
+    // A text, a script inside other data, a folder, a link and a file that is not there hold no script.
+    try work.write(Array("display dialog \"Hello\"\n".utf8), to: "text.applescript")
+    try work.write(Array(repeating: 0x2a, count: 64) + demo + Array(repeating: 0x2a, count: 64), to: "inside.bin")
+    try FileManager.default.createSymbolicLink(atPath: work.path("link.scpt"), withDestinationPath: work.path("one.scpt"))
+    for name in ["text.applescript", "inside.bin", "", "link.scpt", "missing.scpt"] {
+        #expect(ScriptContainer(examining: work.path(name)).scripts.isEmpty, "\(name)")
+    }
+    #expect(try !ScriptContainer(at: work.path("inside.bin")).scripts.isEmpty)
+}
+
+/**
  A MacBinary file holds the two forks of a file of the classic Mac OS.
  `hello.scpt.bin` holds a script of AppleScript 1.0 in a resource, and
  `hello-1.0.scpt` is that script alone.
