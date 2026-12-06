@@ -48,6 +48,8 @@ struct JavaScriptLexer {
     private var takesRegex = true
     /** True after a `.` that reads a property: the name that follows is the name of that property. */
     private var followsDot = false
+    /** The end of the line where a `/` was read to the end and nothing closed it: see `regex()`. */
+    private var unclosedLineEnd = 0
 
     init(_ text: UnsafeBufferPointer<UInt8>) {
         self.text = text
@@ -193,10 +195,17 @@ struct JavaScriptLexer {
      place of the lexer starts one that is closed on its line. When
      not, nothing is read and the result is false: the `/` is an
      operator.
+
+     A line is read to its end once only. When a `/` was not closed,
+     the next `/` of the line is read up to the first `[` or `]`. From
+     there the two readings are the same, and the first one found
+     nothing. So a line of many `/` takes time in proportion to its
+     length: `[/[/[/…` would take the square of it.
      */
     private mutating func regex() -> Bool {
         var index = self.position + 1
         var inClass = false
+        let wasUnclosed = index <= self.unclosedLineEnd
         while index < self.text.count, !self.text.endsLine(at: index) {
             let byte = self.text[index]
             if byte == UInt8(ascii: "\\") {
@@ -206,10 +215,11 @@ struct JavaScriptLexer {
                 }
                 continue
             }
-            if byte == UInt8(ascii: "[") {
-                inClass = true
-            } else if byte == UInt8(ascii: "]") {
-                inClass = false
+            if byte == UInt8(ascii: "[") || byte == UInt8(ascii: "]") {
+                if wasUnclosed {
+                    return false
+                }
+                inClass = byte == UInt8(ascii: "[")
             } else if byte == UInt8(ascii: "/"), !inClass {
                 self.position = index + 1
                 while let flag = self.peek(), flag.continuesASCIIWord {
@@ -219,6 +229,7 @@ struct JavaScriptLexer {
             }
             index += 1
         }
+        self.unclosedLineEnd = index
         return false
     }
 

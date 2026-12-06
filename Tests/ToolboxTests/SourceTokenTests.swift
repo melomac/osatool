@@ -231,6 +231,28 @@ func checkTokens(_ result: DecompileResult, _ name: String) {
     #expect(javaScriptTokens("x = / 2\ny") == ["variable:x", "operator:=", "operator:/", "number:2", "variable:y"])
 }
 
+/**
+ A `/` that nothing closes on its line is an operator. The next `/` of
+ the line can still start a regular expression, and the line is read to
+ its end once only: a line of many `/` takes time in proportion to its
+ length.
+ */
+@Test(.timeLimit(.minutes(1))) func `a line of unclosed regular expressions is read once`() {
+    #expect(javaScriptTokens("/[ x /a/ + (/b/)") == [
+        "operator:/[", "variable:x", "operator:/", "variable:a", "operator:/", "operator:+", "operator:(", "string:/b/", "operator:)",
+    ])
+    #expect(javaScriptTokens("a = /[/ + /x/; b = /y/") == [
+        "variable:a", "operator:=", "operator:/[", "string:/ + /x", "operator:/;", "variable:b", "operator:=", "string:/y/",
+    ])
+    #expect(javaScriptTokens("/[ \\/ (/c/) [ (/d/") == ["operator:/[", "string:/ (/c", "operator:/)", "operator:[", "operator:(", "string:/d/"])
+    #expect(javaScriptTokens("(/]/ ; (/[ ; (/e/ ; (/]/") == ["operator:(", "string:/]/", "operator:;", "operator:(", "string:/[ ; (/e/ ; (/]/"])
+    // The next line starts again.
+    #expect(javaScriptTokens("x = /[\ny = /b/") == ["variable:x", "operator:=", "operator:/[", "variable:y", "operator:=", "string:/b/"])
+    // 400,000 bytes: with one reading of the line for each `/`, this takes minutes.
+    let many = String(repeating: "[/", count: 200_000)
+    #expect(javaScriptTokens(many) == ["operator:" + many])
+}
+
 /** A text in quotes ends with its line when it is not closed. A template can have many lines. */
 @Test func `a text of JavaScript ends with its line`() {
     #expect(javaScriptTokens("a = \"abc\nb = 1") == ["variable:a", "operator:=", "string:\"abc", "variable:b", "operator:=", "number:1"])
