@@ -371,12 +371,23 @@ package final class CurrentApplication: Expr {
     package init() {}
 }
 
+/**
+ A list. The language has two kinds, and the file tells them apart:
+
+ ```
+ {a, b}     a vector: `MakeVector` in the code, a block of class 4 as a stored value
+ [a, b]     a linked list: `MakeList` in the code, a chain of cells as a stored value
+ ```
+ */
 package final class List: Expr {
     package var hasArticle = false
     package var elements: [any Expr?]
+    /** True for the linked list, which the source writes with square brackets. */
+    package var isLinked: Bool
 
-    package init(elements: [any Expr?] = []) {
+    package init(elements: [any Expr?] = [], isLinked: Bool = false) {
         self.elements = elements
+        self.isLinked = isLinked
     }
 }
 

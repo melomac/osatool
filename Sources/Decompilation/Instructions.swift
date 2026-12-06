@@ -36,7 +36,8 @@ extension State {
         case .dup: self.duplicate()
         case .gcSwap: self.swap()
         case .pop: self.discard()
-        case .makeVector, .makeList: self.makeList()
+        case .makeVector: self.makeList()
+        case .makeList: self.makeList(isLinked: true)
         case .makeRecord: self.makeRecord()
         case let .makeObjectAlias(form): self.makeSpecifier(form)
         case let .makeComp(index): try self.makeComparison(index)
@@ -277,9 +278,22 @@ extension State {
         return self.popMany(count)
     }
 
-    func makeList() {
+    /**
+     Makes a list from a count and that many values. The instruction
+     says which kind the source has:
+
+     ```
+     {a, b}      PushVariable a, PushVariable b, Push2, MakeVector
+     [a, b]      PushVariable a, PushVariable b, Push2, MakeList
+     ```
+     */
+    func makeList(isLinked: Bool = false) {
         let elements = self.popCounted().map { $0.map(self.read) }
-        self.push(self.sharedContainer(elements) ?? List(elements: elements))
+        if isLinked {
+            self.push(List(elements: elements, isLinked: true))
+        } else {
+            self.push(self.sharedContainer(elements) ?? List(elements: elements))
+        }
     }
 
     /**

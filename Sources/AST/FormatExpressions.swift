@@ -29,7 +29,7 @@ extension SourceFormatter {
         }
         return switch expression {
         case let node as List:
-            "{" + node.elements.map { self.expr($0) }.joined(separator: ", ") + "}"
+            (node.isLinked ? "[" : "{") + node.elements.map { self.expr($0) }.joined(separator: ", ") + (node.isLinked ? "]" : "}")
         case let node as Record:
             "{" + node.fields.map { self.field($0) }.joined(separator: ", ") + "}"
         case let node as Unary:

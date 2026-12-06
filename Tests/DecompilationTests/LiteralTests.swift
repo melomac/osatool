@@ -98,6 +98,8 @@ private func aliasRecord(_ name: String) -> [UInt8] {
     let list = Value.pair(Pair(head: .integer(9), tail: .pair(Pair(head: .integer(1), tail: .pair(Pair(empty: true))))))
     let gotList = try #require(list.literal as? List)
     try #require(gotList.elements.count == 2, "list")
+    // A chain of cells is the linked list of the source: `[9, 1]`.
+    #expect(gotList.isLinked)
     try #require(
         try #require(gotList.elements[0] as? NumberLiteral).integer == 9
             && (try #require(gotList.elements[1] as? NumberLiteral)).integer == 1,
@@ -113,6 +115,31 @@ private func aliasRecord(_ name: String) -> [UInt8] {
             && (try #require(gotRecord.fields[1].value as? NumberLiteral)).integer == 7,
         "record",
     )
+}
+
+/**
+ A list in braces is a block of class 4: its count, then a block with
+ one place for each item. A script that runs makes more places than
+ items when a list grows, and a script saved after a run keeps them.
+ The count says which places hold an item.
+ */
+@Test func `a stored list ends at its count`() throws {
+    func list(count: Int64, places: [Value]) -> Value {
+        .vector(Vector(type: 4, hasType: true, children: [.null, .integer(count), .vector(Vector(type: 0, hasType: true, children: [.null] + places))]))
+    }
+    func numbers(_ value: Value) throws -> [Int64] {
+        let list = try #require(value.literal as? List)
+        #expect(!list.isLinked)
+        return try list.elements.map { try #require($0 as? NumberLiteral).integer }
+    }
+    // What the compiler writes: as many places as items.
+    #expect(try numbers(list(count: 2, places: [.integer(7), .integer(8)])) == [7, 8])
+    // What a run leaves: two items in four places.
+    #expect(try numbers(list(count: 2, places: [.integer(7), .integer(8), .null, .null])) == [7, 8])
+    #expect(try numbers(list(count: 0, places: [.null, .null])).isEmpty)
+    // A count that the places cannot hold, in a damaged file: every place is read.
+    #expect(try numbers(list(count: 9, places: [.integer(7), .integer(8)])) == [7, 8])
+    #expect(try numbers(list(count: -1, places: [.integer(7), .integer(8)])) == [7, 8])
 }
 
 @Test func `raw data and long date contracts`() throws {

@@ -234,3 +234,16 @@ end t
 on t(x)
     return {«property scnd», seconds, minutes}
 end t
+--- linked lists
+property p : [1, "two", {3}]
+property q : []
+property r : {[1], [2, 3]}
+
+on f(a, b)
+    set x to [a, b]
+    set y to []
+    set z to [a]
+    set w to [{a}, [b, 1]]
+    set v to {[a], b}
+    return [x, y, z, w, v, class of [a], (count [a, b])]
+end f

@@ -521,6 +521,37 @@ classes matter here:
 |    123 | a parameter with a type or a default value               | 0 to 3                      |
 |    177 | a text: slot 1 holds a byte string, the text in UTF-16   |                             |
 
+**Two kinds of list:** The language has two lists, and the file keeps
+them apart. A list in braces is a vector. A list in square brackets is
+a linked list:
+
+| Source   | In the code  | As a stored value                               |
+|----------|--------------|-------------------------------------------------|
+| `{a, b}` | `MakeVector` | a value block of class 4: a count and items     |
+| `[a, b]` | `MakeList`   | a list: a chain of cells, `[]` is the empty one |
+
+`osadecompile` prints each list with its own brackets, and so does the
+tool. A pattern of parameters has one form only: `on f([a, b])` and
+`on f({a, b})` compile to the same function, with a block of class 4
+([2.3](#23-parameters)).
+
+**More places than items:** The compiler writes the block of items of
+a list of class 4 with one place for each item. A script that runs
+gives a list more places than items when the list grows, and a script
+that is saved after a run keeps that block. In the scripts that were
+read, a list of 2, 7 or 8 items that a run made has a block of 16
+places:
+
+```
+ {"a", "b"}, from the compiler      class 4:  count 2,  a block of 2 places
+ {"a", "b"}, after a run            class 4:  count 2,  a block of 16 places
+```
+
+The count says which places hold an item. The other places hold `nil`,
+and they are not items of the list. The tool reads the items up to the
+count. When the count is larger than the number of places, in a damaged
+file, the tool reads every place.
+
 Class 25 and six other classes are **stored references:** a reference
 that the file holds as a value, not as code. Slot 1 holds the
 container. The next slots hold what the reference asks of the
@@ -2113,7 +2144,8 @@ is removed, and the right side then makes the value.
 | 71      | `CopyData`               |          | a b → result                     | `copy`                                     |
 | 81      | `Clone`                  |          | value → value                    | a copy of a value                          |
 | 17      | `ObjectAliasQuote`       |          | value → value                    | `a reference to …`                         |
-| 13, 118 | `MakeList`, `MakeVector` |          | items… count → value             | a list of `count` items                    |
+| 118     | `MakeVector`             |          | items… count → value             | a list of `count` items: `{a, b}`          |
+| 13      | `MakeList`               |          | items… count → value             | a linked list of `count` items: `[a, b]`   |
 | 14      | `MakeRecord`             |          | labels and values… count → value | `count` is twice the number of fields      |
 | 44–55   | `MakeObjectAlias`        |          | 1 to 4 values → value            | an object specifier: see below             |
 | 56–68   | `MakeComp`               |          | a b → value                      | a test inside `whose`                      |

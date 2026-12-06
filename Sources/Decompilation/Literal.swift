@@ -340,7 +340,8 @@ struct LiteralPath {
                 elements.append(self.literal(cell.head))
                 current = cell.tail.pair
             }
-            return List(elements: elements)
+            // A chain of cells is the linked list of the source, `[a, b]`: a list in braces is a block of class 4.
+            return List(elements: elements, isLinked: true)
         case let .binding(first):
             var fields: [RecordField] = []
             var seen = Visited()
@@ -402,9 +403,8 @@ struct LiteralPath {
             }
             // A damaged list may have no child 2: it is then read like any
             // other typed vector, below.
-            if vector.type == 4, vector.children.count > 2, let nested = vector.children[2].vector {
-                let start = nested.hasType ? 1 : 0
-                return List(elements: self.literals(nested.children.dropFirst(start)))
+            if let items = vector.listItems {
+                return List(elements: self.literals(items))
             }
             // The empty list has a count of 0 and no vector of items.
             if vector.type == 4, vector.children.count > 2, vector.children[2].isNull, vector.children[1] == .integer(0) {
@@ -702,11 +702,8 @@ struct LiteralPath {
      */
     static func parts(of value: Value) -> [(step: HeldStep, part: Value)] {
         switch value {
-        case let .vector(vector) where vector.hasType && vector.type == 4 && vector.children.count > 2:
-            guard let items = vector.children[2].vector else {
-                return []
-            }
-            return items.children.dropFirst(items.hasType ? 1 : 0).enumerated().map { (.item($0.offset + 1), $0.element) }
+        case let .vector(vector):
+            return vector.listItems?.enumerated().map { (.item($0.offset + 1), $0.element) } ?? []
         case let .binding(first):
             var found: [(step: HeldStep, part: Value)] = []
             var seen = Visited()
@@ -1431,5 +1428,36 @@ extension Code4 {
             plain.removeLast(4)
         }
         return names.contains(plain) ? nil : names[0]
+    }
+}
+
+extension Vector {
+    /**
+     The items of a stored list, or `nil` for another block. A list is
+     a block of class 4: its count at child 1, and a block with one
+     place for each item at child 2.
+
+     ```
+     {1, 2}      class 4:  count 2,  items [1, 2]
+     ```
+
+     The compiler makes as many places as items. A script that runs
+     makes more places than it needs when a list grows, and a script
+     saved after a run keeps them: `set end of x to 1`, eight times,
+     leaves a count of 8 and 16 places. The places after the count are
+     not items of the list.
+
+     A damaged list may have no count that can be read: every place is
+     then taken.
+     */
+    var listItems: ArraySlice<Value>? {
+        guard self.hasType, self.type == 4, self.children.count > 2, let places = self.children[2].vector else {
+            return nil
+        }
+        let items = places.children.dropFirst(places.hasType ? 1 : 0)
+        guard case let .integer(count) = self.children[1], count >= 0, count < Int64(items.count) else {
+            return items
+        }
+        return items.prefix(Int(count))
     }
 }
