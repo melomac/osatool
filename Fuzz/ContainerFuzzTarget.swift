@@ -9,12 +9,14 @@ import OSAToolbox
  what holds a script.
 
  `list`, `decompile` and `disassemble` are given files of every kind: a
- file with a resource fork, an AppleDouble file of an archive, a program
- with a script inside. Each input is given to every reader:
+ file with a resource fork, an AppleDouble file of an archive, a
+ MacBinary file, a program with a script inside. Each input is given to
+ every reader:
 
  ```
  input ─┬─ ResourceFile       a resource fork, or a resource file
         ├─ AppleDouble        a fork kept in a file of its own, and AppleSingle
+        ├─ MacBinary          the two forks of a file of the classic Mac OS, in one file
         ├─ scriptKind         a script, known by its first and last bytes
         ├─ findScripts        the scripts inside other data
         └─ ScriptContainer    all of them, as the commands use them
@@ -48,6 +50,7 @@ public func fuzzContainerInput(_ start: UnsafePointer<UInt8>?, _ count: Int) -> 
     autoreleasepool {
         checkResourceFile(input)
         checkAppleDouble(input)
+        checkMacBinary(input)
         checkFoundScripts(input)
         checkContainer(input)
     }
@@ -82,6 +85,19 @@ private func checkResourceFile(_ input: [UInt8]) {
         check(resource == back, "a resource file as a part gives another resource")
         _ = resource.typeText
         _ = resource.isCompressed
+    }
+}
+
+private func checkMacBinary(_ input: [UInt8]) {
+    guard let binary = MacBinary(input) else {
+        return
+    }
+    check(MacBinary.hasHeader(input.prefix(scriptHeadSize), size: input.count), "a MacBinary file is read, and its header is refused")
+    for fork in [binary.dataFork, binary.resourceFork].compactMap(\.self) {
+        check(fork.lowerBound >= MacBinary.headerSize && fork.upperBound <= input.count, "a fork of a MacBinary file is not inside the file")
+    }
+    if let data = binary.dataFork, let resources = binary.resourceFork {
+        check(data.upperBound <= resources.lowerBound, "the two forks of a MacBinary file share bytes")
     }
 }
 

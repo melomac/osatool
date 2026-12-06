@@ -910,6 +910,7 @@ name to each one:
 | a file with a resource fork             | each resource of the fork               | `..namedfork/rsrc/scpt:128`           |
 | a resource file (`applet.rsrc`)         | each resource                           | `scpt:128`                            |
 | an AppleDouble file (`._Demo.scpt`)     | each resource of the fork that it holds | `scpt:128`                            |
+| an AppleSingle file, a MacBinary file   | its data fork, and each resource        | `data`, `scpt:128`                    |
 | other data: a program, a property list  | where the bytes of a script are         | `0x1f40`: where the script starts     |
 
 `..namedfork/rsrc` is the path that the system has for the resource fork
@@ -1081,6 +1082,16 @@ The bytes of a resource fork are also found as the data of a file:
   magic `00 05 16 07`, then it has a list of parts: the Finder
   information, and the resource fork. An AppleSingle file (magic
   `00 05 16 00`) holds the data fork too.
+* **A MacBinary file:** It holds the two forks of a file of the classic
+  Mac OS, and what the Finder knew of the file, as one stream of bytes.
+  Its name often ends with `.bin`. It starts with a header of 128
+  bytes: the name of the file, its type and its creator, and the sizes
+  of the two forks. Then come the data fork and the resource fork, each
+  one in blocks of 128 bytes. The first form of the file has no magic.
+  So the tool takes bytes for such a file only when the header has
+  zeros where it must, a name of 1 to 63 bytes, and sizes that give the
+  size of the file. MacBinary II adds a check of the header, and
+  MacBinary III adds the magic `mBIN`: the tool knows the three forms.
 
 For a script that was kept in a resource fork, and then put in an
 archive, give the AppleDouble file to the tool:
@@ -1088,6 +1099,18 @@ archive, give the AppleDouble file to the tool:
 ```sh
 osatool decompile __MACOSX/._forked.scpt
 ```
+
+A script of the classic Mac OS is often kept as a MacBinary file. The
+Script Editor of System 7 wrote a script in the resource `scpt` 128 of
+its file, and the data fork is empty:
+
+```
+ $ osatool decompile hello.scpt.bin
+ note: the file is a MacBinary file: the only compiled script that the file holds is read: scpt:128
+ display dialog "Hello, World!"
+```
+
+`osadecompile` reads no MacBinary file.
 
 #### A script inside other data
 
@@ -1131,9 +1154,9 @@ base64 text in an XML property list, or in an archive that compresses.
 
 The tool looks at every file under a folder. It reads the first 4,096
 bytes and the last 12 bytes of a file, which are enough to know a
-script. It reads a file in full when the file is a resource file or an
-AppleDouble file, and it reads the resource fork of each file that has
-one.
+script. It reads a file in full when the file is a resource file, an
+AppleDouble file or a MacBinary file, and it reads the resource fork of
+each file that has one.
 
 * A link is not followed: a script is found once, at its own place.
   The folder that is given can be a link.
@@ -6486,7 +6509,7 @@ the function with that name.
 Sources/
   osatool/         the tool: the commands
   Toolbox/         the library OSAToolbox: its public interface
-  Forks/           reader of a resource file, and of an AppleDouble file
+  Forks/           reader of a resource file, of an AppleDouble file and of a MacBinary file
   FAS/             parser of the file format; reader of a JXA script; the search for a script inside other data
   Model.swift      function tables of a script
   Bytecode/        opcode table and instruction decoder
@@ -7448,9 +7471,12 @@ OSATOOL_APPLE_TOOLS=1 swift test
   `osacompile -r scpt:128` wrote, kept as a file, for AppleScript and
   for JavaScript, and the AppleDouble file that `ditto` made for it in
   an archive. A file of the repository cannot have a resource fork: git
-  keeps the data of a file only. `Tests/ForksTests` reads these files,
+  keeps the data of a file only. `hello.scpt.bin` is a run-only script
+  that AppleScript 1.0 compiled on System 7.1, as a MacBinary file, and
+  `hello-1.0.scpt` is the script that it holds, alone. No tool of today
+  makes these two again. `Tests/ForksTests` reads these files,
   and it reads them again with each byte of the header and of the map
-  changed. `Tests/ToolboxTests/ContainerFuzzTests.swift` gives 3,255
+  changed. `Tests/ToolboxTests/ContainerFuzzTests.swift` gives 3,720
   damaged copies of these files to every reader, the same copies on
   every run, and it checks the promises of the readers
   ([10.7](#107-fuzzing)). The tests of the commands write a real fork
@@ -7573,11 +7599,11 @@ There are four targets:
   and a script suite.
 * **`containers`** runs the readers of what holds a script
   ([1.8](#18-what-holds-a-script)): a resource file, an AppleDouble
-  file, and the search for scripts inside other data. The seeds are the
-  forks of the tests, and files that the script makes from them: a
-  script inside other bytes, a script after a `#!` line, an AppleSingle
-  file. This target fails on a crash. It also fails when a promise of
-  the readers is broken:
+  file, a MacBinary file, and the search for scripts inside other data.
+  The seeds are the forks of the tests, and files that the script makes
+  from them: a script inside other bytes, a script after a `#!` line,
+  an AppleSingle file. This target fails on a crash. It also fails when
+  a promise of the readers is broken:
   * a resource, a part or a script that is not inside the input;
   * a reader that gives another answer when the input is a part of a
     larger array;
@@ -7854,7 +7880,7 @@ script has its `name` and its `tree`
 | facts about the compiler, as small scripts | `Tests/testdata/probes`                               | `Tests/ToolboxTests/ProbeTests.swift`               |
 | code made at random                        | `Fuzz/BytecodeFuzzTarget.swift`                       | `Scripts/fuzz.sh bytecode`                          |
 | a JXA file                                 | `Sources/FAS/JXA.swift`                               | `Tests/FASTests`                                    |
-| a resource fork, an AppleDouble file       | `Sources/Forks`                                       | `Tests/ForksTests`                                  |
+| a resource fork, AppleDouble, MacBinary    | `Sources/Forks`                                       | `Tests/ForksTests`                                  |
 | a script inside other data                 | `Sources/FAS/Find.swift`                              | `Tests/FASTests/FindTests.swift`                    |
 | the scripts of a file or of a folder       | `Sources/Toolbox/ScriptContainer.swift`               | `Tests/ToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift` |
 | files made at random that hold a script    | `Fuzz/ContainerFuzzTarget.swift`                      | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift` |

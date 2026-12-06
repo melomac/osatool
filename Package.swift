@@ -9,7 +9,7 @@ import PackageDescription
 // Targets, from the file format up to the command line tool:
 //
 //   Extensions      helpers on Swift types, the error and diagnostic types
-//   Forks           reader of a resource file, and of an AppleDouble file that holds a resource fork
+//   Forks           reader of a resource file, and of an AppleDouble or MacBinary file that holds a resource fork
 //   FAS             parser of the compiled script format, reader of a JXA script
 //   Bytecode        opcode table and instruction decoder
 //   ControlFlow     where the code of a function leads, what is on its stack, and whether a compiler wrote it

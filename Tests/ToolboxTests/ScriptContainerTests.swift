@@ -138,6 +138,40 @@ private func lines(_ container: ScriptContainer) -> [String] {
 }
 
 /**
+ A MacBinary file holds the two forks of a file of the classic Mac OS.
+ `hello.scpt.bin` holds a script of AppleScript 1.0 in a resource, and
+ `hello-1.0.scpt` is that script alone.
+ */
+@Test func `scripts are found in a MacBinary file`() throws {
+    let work = try Workspace()
+    let bytes = try TestData.bytes("forks/hello.scpt.bin")
+    let script = try TestData.bytes("forks/hello-1.0.scpt")
+    let binary = try ScriptContainer(at: work.write(bytes, to: "hello.scpt.bin"))
+    #expect(binary.form == .macBinary)
+    #expect(lines(binary) == ["  AppleScript 212 scpt:128"])
+    #expect(try binary.defaultScript?.bytes() == script)
+    #expect(ScriptContainer(data: bytes).form == .macBinary)
+
+    // In a folder, the script is read from its file when it is asked for.
+    try work.write(bytes, to: "Old/hello.scpt.bin")
+    let folder = try ScriptContainer(at: work.path("Old"))
+    #expect(lines(folder) == ["  AppleScript 212 hello.scpt.bin/scpt:128"])
+    #expect(try folder.defaultScript?.bytes() == script)
+
+    // A script in the data fork is the one that the system reads from the file.
+    let demo = try TestData.bytes("demo.scpt")
+    var header = [UInt8](repeating: 0, count: 128)
+    header[1] = 4
+    header.replaceSubrange(2 ..< 6, with: Array("Demo".utf8))
+    header.replaceSubrange(85 ..< 87, with: [UInt8(demo.count >> 8), UInt8(demo.count & 0xff)])
+    let padded = header + demo + [UInt8](repeating: 0, count: (128 - demo.count % 128) % 128)
+    let data = try ScriptContainer(at: work.write(padded, to: "Demo.bin"))
+    #expect(data.form == .macBinary)
+    #expect(lines(data) == ["* AppleScript \(demo.count) data"])
+    #expect(try data.defaultScript?.bytes() == demo)
+}
+
+/**
  A map can give one type and one number to two resources, and it can
  name one resource twice. Each script has a name of its own, so that
  `--script` can read each of them, and a script is given once.

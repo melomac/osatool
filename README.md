@@ -8,8 +8,9 @@ AppleScript source, or as a bytecode listing.
   cannot open.
 * It reads the script of a script bundle (`.scptd`) and of an applet
   (`.app`).
-* It finds every script of a bundle, a script in a resource fork, and a
-  script inside a file of another kind.
+* It finds every script of a bundle, a script in a resource fork, in an
+  AppleDouble file or in a MacBinary file, and a script inside a file
+  of another kind.
 * It reads a script of AppleScript 1.0, which the system refuses today.
 * It prints the source text that a JavaScript for Automation (JXA)
   script holds.

@@ -73,6 +73,7 @@ package struct ContainedScript: Sendable {
  Demo.scptd, Demo.app             a folder with a main script, and other scripts beside it
  an old script or applet          a script in a resource of the resource fork
  applet.rsrc, ._Demo.scpt         a resource file, or an AppleDouble file that holds a fork
+ Demo.scpt.bin                    a MacBinary file, which holds the two forks of a file
  a program, a property list       other data with a script inside
  ```
 
@@ -84,6 +85,7 @@ package struct ContainedScript: Sendable {
  Contents/Resources/Scripts/main.scpt           a file of a folder
  scpt:128                                       a resource of a resource file: its type and its number
  scpt:128:2                                     the second resource with this type and this number
+ data                                           the data fork that an AppleSingle or a MacBinary file holds
  ..namedfork/rsrc/scpt:128                      a resource of the resource fork of the file
  Contents/MacOS/applet/..namedfork/rsrc/scpt:128   the same, for a file of a folder
  0x1f40                                         a script inside other data: where it starts
@@ -97,13 +99,13 @@ package struct ContainedScript: Sendable {
  that holds text is not a script here.
 
  **A file:** Its data is a script, or a resource file, or an AppleDouble
- file. Its resource fork is read too. When none of them gives a script,
- the data is searched for scripts (`findScripts`).
+ file, or a MacBinary file. Its resource fork is read too. When none of
+ them gives a script, the data is searched for scripts (`findScripts`).
 
  **A folder:** Every file under the folder is looked at, by its first
  and last bytes. A link is not followed, but the folder itself can be
  given as a link. A file is not searched for a script inside its data:
- only the three forms above are known there.
+ only the four forms above are known there.
  */
 package struct ScriptContainer: Sendable {
     /** What was given. */
@@ -120,6 +122,7 @@ package struct ScriptContainer: Sendable {
         case resourceFile
         case appleDouble
         case appleSingle
+        case macBinary
     }
 
     package var kind: Kind
@@ -155,7 +158,7 @@ package struct ScriptContainer: Sendable {
         return self.scripts.count == 1 && self.mainFile == nil ? self.scripts.first : nil
     }
 
-    /** A file of a folder is read in full, as a resource file or an AppleDouble file, up to this size. */
+    /** A file of a folder is read in full, as a resource file, an AppleDouble file or a MacBinary file, up to this size. */
     static let maximumForkSize = 64 << 20
 
     /** The smallest data that is looked at: a magic, a version and a trailer. */
@@ -195,7 +198,7 @@ package struct ScriptContainer: Sendable {
         self.sort()
     }
 
-    /** Reads the data of a file, when there is one: a script, a resource file or an AppleDouble file. */
+    /** Reads the data of a file, when there is one: a script, a resource file, an AppleDouble file or a MacBinary file. */
     private init(kind: Kind, data: [UInt8]?) {
         self.kind = kind
         self.data = data
@@ -208,7 +211,10 @@ package struct ScriptContainer: Sendable {
             self.scripts.append(ContainedScript(name: ".", language: ScriptLanguage(language), size: data.count, isMain: true, storage: .bytes(data[...])))
         } else if let double = AppleDouble(data) {
             self.form = double.isSingle ? .appleSingle : .appleDouble
-            self.add(double, in: data, prefix: "")
+            self.add(dataFork: double.dataFork, resourceFork: double.resourceFork, in: data, prefix: "")
+        } else if let binary = MacBinary(data) {
+            self.form = .macBinary
+            self.add(dataFork: binary.dataFork, resourceFork: binary.resourceFork, in: data, prefix: "")
         } else if let file = ResourceFile(data[...]) {
             self.form = .resourceFile
             self.add(file, in: data, prefix: "")
@@ -269,15 +275,19 @@ package struct ScriptContainer: Sendable {
         }
     }
 
-    /** Adds the scripts of an AppleDouble or AppleSingle file: its data fork, and the resources of its resource fork. */
-    private mutating func add(_ double: AppleDouble, in bytes: [UInt8], prefix: String, path: String? = nil) {
-        if let range = double.dataFork, let language = scriptKind(bytes[range]) {
+    /**
+     Adds the scripts of a file that holds the forks of another file,
+     an AppleDouble, AppleSingle or MacBinary file: its data fork, and
+     the resources of its resource fork.
+     */
+    private mutating func add(dataFork: Range<Int>?, resourceFork: Range<Int>?, in bytes: [UInt8], prefix: String, path: String? = nil) {
+        if let range = dataFork, let language = scriptKind(bytes[range]) {
             self.scripts.append(ContainedScript(
                 name: prefix + "data", language: ScriptLanguage(language), size: range.count, isMain: prefix.isEmpty,
                 storage: path.map { .part($0, range) } ?? .bytes(bytes[range]),
             ))
         }
-        if let range = double.resourceFork, let file = ResourceFile(bytes[range]) {
+        if let range = resourceFork, let file = ResourceFile(bytes[range]) {
             self.add(file, in: bytes, prefix: prefix, path: path)
         }
     }
@@ -349,7 +359,9 @@ package struct ScriptContainer: Sendable {
                     name: name, language: ScriptLanguage(language), size: size, isMain: name == bundleScriptPath, storage: .file(path),
                 ))
             } else if size <= Self.maximumForkSize, AppleDouble.hasMagic(head), let bytes = try? readFile(path), let double = AppleDouble(bytes) {
-                self.add(double, in: bytes, prefix: name + "/", path: path)
+                self.add(dataFork: double.dataFork, resourceFork: double.resourceFork, in: bytes, prefix: name + "/", path: path)
+            } else if size <= Self.maximumForkSize, MacBinary.hasHeader(head, size: size), let bytes = try? readFile(path), let binary = MacBinary(bytes) {
+                self.add(dataFork: binary.dataFork, resourceFork: binary.resourceFork, in: bytes, prefix: name + "/", path: path)
             } else if size <= Self.maximumForkSize, ResourceFile.hasHeader(head, size: size), let bytes = try? readFile(path), let file = ResourceFile(bytes[...]) {
                 self.add(file, in: bytes, prefix: name + "/", path: path)
             }

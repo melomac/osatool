@@ -178,6 +178,7 @@ extension Streams {
         case (_, .resourceFile): "the file is a resource file"
         case (_, .appleDouble): "the file is an AppleDouble file"
         case (_, .appleSingle): "the file is an AppleSingle file"
+        case (_, .macBinary): "the file is a MacBinary file"
         case (.file, _): "the data of the file is not a compiled script"
         default: "the input is not a compiled script"
         }

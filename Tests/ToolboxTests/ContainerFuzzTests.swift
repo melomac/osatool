@@ -106,6 +106,15 @@ private func brokenPromises(_ input: [UInt8]) -> [String] {
             check(entry.data.lowerBound >= 0 && entry.data.upperBound <= input.count, "a part of an AppleDouble file is not inside the file")
         }
     }
+    if let binary = MacBinary(input) {
+        check(MacBinary.hasHeader(input.prefix(scriptHeadSize), size: input.count), "a MacBinary file is read, and its header is refused")
+        for fork in [binary.dataFork, binary.resourceFork].compactMap(\.self) {
+            check(fork.lowerBound >= MacBinary.headerSize && fork.upperBound <= input.count, "a fork of a MacBinary file is not inside the file")
+        }
+        if let data = binary.dataFork, let resources = binary.resourceFork {
+            check(data.upperBound <= resources.lowerBound, "the two forks of a MacBinary file share bytes")
+        }
+    }
     // The scripts inside the data: in its order, with no byte in two of them, and each one a script.
     var end = 0
     for script in findScripts(in: input).scripts {
@@ -127,9 +136,9 @@ private func brokenPromises(_ input: [UInt8]) -> [String] {
 }
 
 /**
- The readers of a resource file, of an AppleDouble file and of the
- scripts inside other data may refuse an input, but they must not
- crash, and what they give must be inside the input.
+ The readers of a resource file, of an AppleDouble file, of a MacBinary
+ file and of the scripts inside other data may refuse an input, but
+ they must not crash, and what they give must be inside the input.
  */
 @Test func `fuzz the readers of what holds a script`() throws {
     let script = try TestData.bytes("renamed-handler.scpt")
@@ -147,6 +156,7 @@ private func brokenPromises(_ input: [UInt8]) -> [String] {
         fork,
         TestData.bytes("forks/hello-javascript.rsrc"),
         TestData.bytes("forks/hello.appledouble"),
+        TestData.bytes("forks/hello.scpt.bin"),
         single,
         resourceFile([("scpt", 128, script), ("scpt", 128, javaScript), ("scpt", -1, script), ("TEXT", 0, [1, 2, 3])]),
         Array("other data ".utf8) + script + [0x00] + javaScript + Array(" and more".utf8),
@@ -169,5 +179,5 @@ private func brokenPromises(_ input: [UInt8]) -> [String] {
             run(generator.mutate(seed))
         }
     }
-    #expect(inputs == 7 * 465)
+    #expect(inputs == 8 * 465)
 }

@@ -39,6 +39,51 @@ import TestSupport
 }
 
 /**
+ `hello.scpt.bin` is a run-only script that AppleScript 1.0 compiled on
+ System 7.1, in a MacBinary file. `osadecompile` reads no MacBinary
+ file. It refuses the script alone too (`errAECorruptData`): this
+ version wrote the name of the run handler and the parent of the script
+ in a form that the system no longer reads.
+ */
+@Test func `the commands read a script of AppleScript 1.0 from a MacBinary file`() throws {
+    let work = try Workspace()
+    let path = try work.write(TestData.bytes("forks/hello.scpt.bin"), to: "hello.scpt.bin")
+    let note = "note: the file is a MacBinary file: the only compiled script that the file holds is read: scpt:128\n"
+    let source = runTool(["decompile", "--strict", path])
+    #expect(source.code == 0)
+    #expect(source.output == "display dialog \"Hello, World!\"\n")
+    #expect(source.error == note)
+
+    let listing = runTool(["disassemble", path])
+    #expect(listing.code == 0)
+    #expect(listing.error == note)
+    #expect(listing.output == """
+    FAS 1.00
+
+    function[2] special(0x3a) arguments=nil
+      00000  e0           PushLiteral             literal-index=0     ; "Hello, World!"
+      00001  6a           Push0                   
+      00002  0c0001       MessageSend             literal-index=1     ; event("syso","dlog","askr",0x00000000,"****",0x00000000) display dialog
+      00005  0f           Return                  
+
+    """)
+
+    let tree = runTool(["tree", path])
+    #expect(tree.code == 0)
+    #expect(tree.output.contains("\n00000024    9    [3] parent: nil #-3: special value 123 (no value)\n"))
+    #expect(tree.output.contains("\n00000049    4          Special value: 58 (run handler)\n"))
+    #expect(tree.output.contains("Note: the system refuses this file: it no longer reads a special value of AppleScript 1.0\n"))
+    #expect(!tree.output.contains("Error"))
+
+    let list = runTool(["list", path])
+    #expect(list.output == "* AppleScript  212  scpt:128\n")
+    // The script alone is the same script.
+    let alone = try runTool(["decompile", work.write(TestData.bytes("forks/hello-1.0.scpt"), to: "hello.scpt")])
+    #expect(alone.output == source.output)
+    #expect(alone.error.isEmpty)
+}
+
+/**
  A file whose data is a script can have one more in its resource fork.
  The data is read, as the system does, and a note tells the other
  script: it is not passed over.
