@@ -4,27 +4,53 @@ import Terminology
 import Testing
 
 /**
- The parts of a call with labels are printed in the order the language
- asks for, whatever their order in the tree.
+ The parts of a call with labels are printed in the order of the tree,
+ which is the order of the file: the compiler keeps the order of the
+ source there, and the values are worked out in that order.
+
+ ```
+ describe of x with flag to 5        the labels `flag`, then `to`
+ describe of x to 5 with flag        the labels `to`, then `flag`
+ ```
+
+ The language has one rule: nothing comes after the `given` part. So
+ that part starts at the first value that is not `true` or `false`,
+ and a `true` or a `false` after it is written there.
  */
 @Test func `labeled call layout`() throws {
     let formatter = try contractFormatter()
-    let call = try LabeledCall(
+    func argument(_ label: String, _ value: any Expr) -> LabeledArgument {
+        LabeledArgument(label: .word(label), value: value)
+    }
+    let to = try LabeledArgument(label: .code(Code4(parsing: "to  ")), value: NumberLiteral(integer: 5))
+    let above = try LabeledArgument(label: .code(Code4(parsing: "abve")), value: NumberLiteral(integer: 6))
+    let (yes, no) = (BooleanLiteral(value: true), BooleanLiteral(value: false))
+    let call = LabeledCall(
         name: "describe",
         direct: Variable(name: "x"),
         arguments: [
-            LabeledArgument(label: .word("size"), value: NumberLiteral(integer: 2)),
-            LabeledArgument(label: .word("quiet"), value: BooleanLiteral(value: false)),
-            LabeledArgument(label: .word("flag"), value: BooleanLiteral(value: true)),
-            LabeledArgument(label: .code(Code4(parsing: "to  ")), value: NumberLiteral(integer: 5)),
-            LabeledArgument(label: .word("bold"), value: BooleanLiteral(value: true)),
-            LabeledArgument(label: .word("wide"), value: BooleanLiteral(value: true)),
+            argument("flag", yes), argument("bold", yes), to, argument("quiet", no), argument("wide", yes), above,
+            argument("size", NumberLiteral(integer: 2)), argument("last", no),
         ],
     )
     // `bold` and `size` are words of the language: as names of the user they have bars.
-    #expect(formatter.expr(call) == "(describe of x to 5 with flag, |bold| and wide without quiet given |size|:2)")
+    let text = "describe of x with flag and |bold| to 5 without quiet with wide above 6 given |size|:2, |last|:false"
+    #expect(formatter.expr(call) == "(" + text + ")")
     // Alone on a line, or after `set … to`, the parentheses are not needed.
-    #expect(formatter.expr(call, .statement) == "describe of x to 5 with flag, |bold| and wide without quiet given |size|:2")
+    #expect(formatter.expr(call, .statement) == text)
+
+    func printed(_ arguments: [LabeledArgument]) -> String {
+        formatter.expr(LabeledCall(name: "describe", direct: Variable(name: "x"), arguments: arguments), .statement).text
+    }
+    // Each order of the file has its own text.
+    #expect(printed([to, argument("flag", yes)]) == "describe of x to 5 with flag")
+    #expect(printed([argument("flag", yes), to]) == "describe of x with flag to 5")
+    #expect(printed([above, to]) == "describe of x above 6 to 5")
+    #expect(printed([argument("quiet", no), argument("flag", yes), argument("wide", yes)]) == "describe of x without quiet with flag and wide")
+    #expect(printed([argument("flag", yes), argument("size", NumberLiteral(integer: 2))]) == "describe of x with flag given |size|:2")
+    #expect(printed([argument("size", NumberLiteral(integer: 2)), argument("flag", yes)]) == "describe of x given |size|:2, flag:true")
+    // A preposition after the `given` part has no source: it is written before that part.
+    #expect(printed([argument("size", NumberLiteral(integer: 2)), argument("flag", yes), to]) == "describe of x to 5 given |size|:2, flag:true")
 }
 
 /** A value that is an operation is put in parentheses. */

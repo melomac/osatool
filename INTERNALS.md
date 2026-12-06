@@ -6128,13 +6128,17 @@ statement.
   more than once." What is in parentheses, in braces, in a text or
   between bars is not read as a label. Apple's tools print the
   parentheses of the author, which the file does not keep.
-* **Labeled arguments:** The tool prints the labeled arguments of a call
-  to a handler in the order of the language, as Apple's tools do, and
-  not in the order of the source. So the order of the source is not
-  kept, and the printed source can compile to other data. After `with`,
-  the compiler reads a comma as the start of one more label. So
+* **Labeled arguments:** The compiler keeps the labeled arguments of a
+  call to a handler in the order of the source, and the tool prints
+  them in that order
+  ([7.4](#74-how-the-source-must-be-written)). Apple's tools print the
+  prepositions first, then `with`, `without` and `given`:
+  `shout of 1 to 2 with loud` for `shout of 1 with loud to 2`. That
+  text compiles to another order of the labels in the file, and the
+  values are worked out in another order. After `with`, the compiler
+  reads a comma as the start of one more label. So
   `{shout of 1 with loud, whisper to 2}` is a list of one call, which
-  the tool prints as `{(shout of 1 to 2 with loud and whisper)}`.
+  the tool prints as `{(shout of 1 with loud and whisper to 2)}`.
 * **An empty last line:** When the last line of a block is an empty line
   or a comment, the compiler writes code for that line (`GetResult`).
   The tool prints there what the file keeps: the comment, the empty
@@ -6449,15 +6453,39 @@ code of the three was compared:
 
 #### Handlers with labeled parameters
 
-The parts of a call to a handler with labels have one order: the direct
-parameter after `of`, the prepositions, `with`, `without`, then `given`.
+A call to a handler with labels starts with the direct parameter,
+after `of`. The other parts come in the order of the file. The compiler
+keeps the order of the source there, and the code works the values out
+in that order:
 
 ```
- name of direct  above 1 under 2  with a and b  without c  given d:1
-      └ direct ┘ └ prepositions ┘ └ true ─────┘ └ false ─┘ └ others ─┘
+ name of direct  above 1  with a and b  under 2  without c  given d:1, e:false
+      └ direct ┘ └ a preposition, or names with `true` or `false` ┘ └ any value ┘
 ```
 
-The first line of the handler has the same order:
+The language has one rule for the order: nothing comes after the
+`given` part. The compiler was asked for 24 orders of prepositions,
+`with`, `without` and `given`. It refuses a preposition or a `with`
+after `given` ("A to:2 can’t go after this f()."), and it takes every
+other order. `given loud:true` and `with loud` are stored the same. So
+the tool starts the `given` part at the first value that is neither
+`true` nor `false` and has no preposition, and it writes a `true` or a
+`false` after that value in the same part:
+
+```
+ loud, to            shout of 1 with loud to 2
+ to, loud            shout of 1 to 2 with loud
+ mid, loud           shout of 1 given mid:f(), loud:true
+ loud, mid           shout of 1 with loud given mid:f()
+```
+
+Before this rule the tool printed the prepositions first, then `with`,
+`without` and `given`, as Apple's tools do. Nine of the 19 orders that
+compile then compiled back to another file. Now each one compiles back
+to the same file. A preposition after the `given` part has no source:
+the tool writes it before that part.
+
+The first line of the handler has one order:
 `on name of direct above x given flag:f`. A parameter with no label,
 beside labeled ones, is the direct parameter. A value that is an
 operation has parentheses, so that it cannot be read as a part of the

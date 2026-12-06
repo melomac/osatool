@@ -425,12 +425,21 @@ extension SourceFormatter {
      Prints a call to a user handler with labeled parameters, without
      parentheses around it.
 
-     The parts come in the order the language asks for:
+     The parameters come in the order of the file, which is the order
+     of the source: the compiler keeps it, and it works the values out
+     in that order.
 
      ```
-     name of direct  above 1 under 2  with a and b  without c  given d:1, e:2
-          └ direct ┘ └ prepositions ┘ └ true ─────┘ └ false ─┘ └ other values ┘
+     name of direct  above 1  with a and b  under 2  without c  given d:1, e:false
+          └ direct ┘ └ a preposition, or names with `true` or `false` ┘ └ any value ┘
      ```
+
+     The language has one rule for the order: nothing comes after the
+     `given` part. So that part starts at the first value that is
+     neither `true` nor `false` and has no preposition, and a `true`
+     or a `false` after it is written there: `given d:1, e:false`. A
+     preposition after it has no source. It is written before the
+     `given` part, which compiles to another file.
 
      A value that is an operation is put in parentheses, so that it
      cannot be read as part of the next label.
@@ -446,31 +455,38 @@ extension SourceFormatter {
         if node.direct != nil {
             call.append("of " + inside.expr(node.direct, .term))
         }
-        var enabled: [SourceText] = []
-        var disabled: [SourceText] = []
+        func preposition(_ argument: LabeledArgument) -> String? {
+            if case let .code(code) = argument.label {
+                return handlerPrepositions[code]
+            }
+            return nil
+        }
+        let start = node.arguments.firstIndex { preposition($0) == nil && !($0.value is BooleanLiteral) } ?? node.arguments.count
+        var flags: [SourceText] = []
+        var enabled = true
+        func endFlags() {
+            if !flags.isEmpty {
+                call.append((enabled ? "with " : "without ") + flags.wordList)
+                flags = []
+            }
+        }
         var given: [SourceText] = []
-        for argument in node.arguments {
-            if case let .code(code) = argument.label, let word = handlerPrepositions[code] {
+        for (index, argument) in node.arguments.enumerated() {
+            if let word = preposition(argument) {
+                endFlags()
                 call.append(SourceText(word, .parameter) + " " + inside.expr(argument.value, .term))
-                continue
-            }
-            let label = self.givenLabel(argument.label)
-            if let boolean = argument.value as? BooleanLiteral {
-                if boolean.value {
-                    enabled.append(label)
-                } else {
-                    disabled.append(label)
+            } else if index >= start {
+                given.append(self.givenLabel(argument.label) + ":" + inside.expr(argument.value, .term))
+            } else if let boolean = argument.value as? BooleanLiteral {
+                // The names with one value that follow each other share one word: `with a and b`.
+                if boolean.value != enabled {
+                    endFlags()
                 }
-            } else {
-                given.append(label + ":" + inside.expr(argument.value, .term))
+                enabled = boolean.value
+                flags.append(self.givenLabel(argument.label))
             }
         }
-        if !enabled.isEmpty {
-            call.append("with " + enabled.wordList)
-        }
-        if !disabled.isEmpty {
-            call.append("without " + disabled.wordList)
-        }
+        endFlags()
         if !given.isEmpty {
             call.append("given " + given.joined(separator: ", "))
         }

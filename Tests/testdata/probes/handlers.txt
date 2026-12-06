@@ -790,3 +790,21 @@ on run
     display dialog "x"
 
 end run
+--- labeled arguments in the order of the source
+on shout of x to y above z given loud:b, soft:c, mid:d
+    return x
+end shout
+
+on f()
+    return 1
+end f
+
+on t()
+    set a to shout of 1 with loud to f()
+    set b to shout of 1 to f() with loud
+    set c to shout of 1 without soft with loud above 3 to 2
+    set d to shout of 1 above 3 with loud and soft to 2
+    set e to shout of 1 with loud given mid:f()
+    set g to shout of 1 given mid:f(), loud:true, soft:false
+    return {a, b, c, d, e, g}
+end t
