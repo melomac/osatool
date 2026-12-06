@@ -603,11 +603,27 @@ final class Decompiler {
      such a block leaves nothing in the code, and in `on run` it leaves
      its mark (see `State.usingTerms`). So the mark there says that the
      source has the line.
+
+     The same holds for an empty last line. Before `end run` it is the
+     last line of a block, and the compiler writes code for it. After
+     the statements of a script it is no line of a block, and it has no
+     code. The compiler was asked:
+
+     ```
+     on run                       f()
+         f()
+                                                  an empty line in both
+     end run
+
+     …, StoreResult, GetResult, Return            …, Return
+     ```
      */
     func canBeStatements(_ handler: Handler, at entry: Entry, of table: ScriptTable) -> Bool {
         let definesObject = handler.body.contains { ($0 as? Expression)?.value is ScriptObject }
         let hasBlock = handler.body.contains { $0 is UsingTerms }
+        let endsWithEmptyLine = (handler.body.last as? Blank)?.hasCode == true
         return handler.isRunHandler && handler.parameters.isEmpty && entry.offset == table.entries.last?.offset && !definesObject && !hasBlock
+            && !endsWithEmptyLine
     }
 
     /**

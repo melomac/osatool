@@ -5418,6 +5418,11 @@ prints the `on run` line for every other run handler:
 
 * a run handler that is not the last declaration;
 * a run handler with parameters: `on run argv`, `on run {a, b}`;
+* a run handler whose last line is an empty line or a comment. Before
+  `end run`, that line is the last line of a block, and the compiler
+  writes `StoreResult` and `GetResult` for it ([4.1](#41-blocks)).
+  After the statements of a script, the same line has no code. So
+  this code at the end of a run handler shows the `on run` line;
 * a run handler that defines a script object by a statement outside
   every block. Among the declarations of a script,
   `script s` … `end script` is an entry of the table, which no statement

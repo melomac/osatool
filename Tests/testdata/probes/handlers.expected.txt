@@ -807,3 +807,17 @@ on h()
     set q to x
     return q
 end h
+--- a run handler with an empty last line
+on f()
+    return 1
+end f
+
+on run
+    f()
+
+end run
+--- a run handler with an empty last line and nothing else
+on run
+    display dialog "x"
+
+end run
