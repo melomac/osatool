@@ -6064,6 +6064,9 @@ statement.
   writes a real number as Apple's tools write it. From 0.01 to
   9999.99…, the number is plain: `1.0`, `100.0`, `0.25`. Outside this
   range, it has an exponent: `1.0E+4`, `1.2345678E+4`, `1.0E-3`.
+* **Zero with a sign:** The tool prints `-0.0` as the file has it
+  ([7.4](#74-how-the-source-must-be-written)). Apple's tools print
+  `0.0`, which is another number in the file.
 
 #### Words and raw codes
 
@@ -7478,13 +7481,14 @@ declares for its code.
   kinds that Apple's formatter does not have: `number` and `operator`,
   and `note`, `raw`, `mark`, `hidden`.
 * **The test:** `Tests/ToolboxTests/AppleStyleTests.swift` compares the
-  two for every probe ([10.6](#106-tests)). It compiles each probe with
-  OSAKit and never runs it. Then it reads the style of each word in the
-  source that Apple's formatter writes, and the kind of the same word
-  in the source of the tool. Like the other tests that use Apple's
-  tools, it runs only with `OSATOOL_APPLE_TOOLS`. Apple's formatter
-  gives a font and a colour, not the name of a style, so two styles
-  that look the same in the settings of Script Editor are taken as one.
+  two for every probe and for the showcase ([10.6](#106-tests)). It
+  compiles each one with OSAKit and never runs it. Then it reads the
+  style of each word in the source that Apple's formatter writes, and
+  the kind of the same word in the source of the tool. Like the other
+  tests that use Apple's tools, it runs only with
+  `OSATOOL_APPLE_TOOLS`. Apple's formatter gives a font and a colour,
+  not the name of a style, so two styles that look the same in the
+  settings of Script Editor are taken as one.
 
 The source of a JXA script is text that the tool did not write. A small
 lexer reads it, without the grammar of the language
@@ -7853,6 +7857,31 @@ OSATOOL_APPLE_TOOLS=1 swift test
   as the same script as the text without the forms. And each probe is
   compiled as an editable script too: the text that the tool prints
   with the forms of that source must compile to the same script.
+* **Showcase:** `Tests/testdata/showcase.scpt` is one script that has
+  most forms of the language, with a comment on each form that needs
+  care. It is made to try the tool, and to show what the tool prints.
+  * It is kept with its source, `showcase.applescript`, and it is
+    compiled as an editable script. The source is written as the tool
+    prints, so the tool must give it back line for line.
+  * The snapshots hold its listing, its source with `--pass strings`,
+    and its source with `--code-only`.
+  * It has a word of every kind that a token can have, except `note`
+    and `mark`: only a file that was changed by hand has these two.
+  * With `OSATOOL_APPLE_TOOLS`, three more tests use it. Apple's
+    compiler must make the same script again from the source. Apple's
+    formatter must give each word the style of its kind. And
+    `osadecompile` must print the same text, except thirteen lines.
+    These lines are cases of
+    [7.3](#73-what-is-known-to-differ-from-apples-tools): two real
+    numbers, a tab and a line end in a text, the order of the labels
+    of a call, three names that need bars, and six words that do not
+    compile back to their code.
+  * It has `tell` blocks for the Finder, System Events and TextEdit. It
+    has no date: the compiler reads the text of a date with the
+    settings of the Mac, and this source must compile on every Mac.
+  * When it runs, it only returns a text.
+  * `OSATOOL_APPLE_TOOLS=1 Scripts/update-showcase.sh` compiles it
+    again.
 * **Forks:** `Tests/testdata/forks` holds a resource fork that
   `osacompile -r scpt:128` wrote, kept as a file, for AppleScript and
   for JavaScript, and the AppleDouble file that `ditto` made for it in
@@ -7930,16 +7959,17 @@ OSATOOL_APPLE_TOOLS=1 swift test
   runs the tool on every compiled script that it finds under that
   folder.
 * **Apple's tools:** `OSATOOL_APPLE_TOOLS=1 swift test` also uses
-  Apple's tools to check the source of every fixture and of every probe
-  (see [7.1](#71-two-checks)). These tests do not run by default,
-  because `osacompile` can start an application to read its dictionary.
-  The probes have `tell` blocks for the Finder, System Events, Mail,
-  Safari, Terminal, TextEdit, Automator and Script Editor. Without this
-  variable, nothing calls `osacompile`. No script is ever run. For
-  these tests, Apple's tools get the locale `en_US_POSIX`, so the text
-  of a date does not depend on the settings of the Mac. One of these
-  tests compiles the probes inside the test, with OSAKit, and compares
-  the styles of Apple's formatter with the kinds of the tokens
+  Apple's tools to check the source of every fixture, of every probe
+  and of the showcase (see [7.1](#71-two-checks)). These tests do not
+  run by default, because `osacompile` can start an application to read
+  its dictionary. The probes have `tell` blocks for the Finder, System
+  Events, Mail, Safari, Terminal, TextEdit, Automator and Script
+  Editor. Without this variable, nothing calls `osacompile`. No script
+  is ever run. For these tests, Apple's tools get the locale
+  `en_US_POSIX`, so the text of a date does not depend on the settings
+  of the Mac. One of these tests compiles the probes and the showcase
+  inside the test, with OSAKit, and compares the styles of Apple's
+  formatter with the kinds of the tokens
   ([10.3](#103-how-decompile-works)).
 * **GitHub:** [`.github/workflows/test.yml`][GitHub test] builds the
   package and runs `swift test` on GitHub, with neither variable set. It

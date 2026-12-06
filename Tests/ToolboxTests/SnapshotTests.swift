@@ -9,7 +9,7 @@ import TestSupport
  to write them again when a change is wanted.
  */
 
-let snapshotInputs: [String] = TestData.compiledFixtures.map { "compiled/\($0)" } + ["demo", "seccon"]
+let snapshotInputs: [String] = TestData.compiledFixtures.map { "compiled/\($0)" } + ["demo", "seccon", "showcase"]
 
 func snapshotName(_ input: String) -> String {
     String(input.split(separator: "/").last!)

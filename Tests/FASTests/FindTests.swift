@@ -37,7 +37,7 @@ import TestSupport
  The answer is the same as for the whole data.
  */
 @Test func `the first and the last bytes of a file are enough`() throws {
-    for name in ["demo.scpt", "seccon.scpt", "jxa/hello.scpt", "jxa/unicode.scpt"] {
+    for name in ["demo.scpt", "showcase.scpt", "seccon.scpt", "jxa/hello.scpt", "jxa/unicode.scpt", "showcase.applescript"] {
         let bytes = try TestData.bytes(name)
         let head = Array(bytes.prefix(scriptHeadSize))
         let tail = Array(bytes.suffix(scriptTailSize))
@@ -79,6 +79,8 @@ import TestSupport
     #expect(findScripts(in: before).scripts.isEmpty)
     #expect(findScripts(in: Array(appleScript.dropLast(4))).scripts.isEmpty)
     #expect(findScripts(in: appleScript.suffix(12) + appleScript.prefix(40)).scripts.isEmpty)
+    // The words of a text about the format are not a script.
+    #expect(try findScripts(in: TestData.bytes("showcase.applescript")).scripts.isEmpty)
 }
 
 /**

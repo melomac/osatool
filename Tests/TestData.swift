@@ -9,6 +9,7 @@ import Foundation
  ```
  Tests/testdata
  ├─ demo.scpt, seccon.scpt     two complete samples
+ ├─ showcase.scpt              a script made to show what the tool prints, and its source
  ├─ compiled/                  <name>.scpt + <name>.expected.applescript
  ├─ oracle/                    <name>.applescript, the source of each fixture
  ├─ snapshots/                 expected listings and sources, see its README

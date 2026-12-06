@@ -94,10 +94,10 @@ private func forcedDifferences(_ script: [UInt8]) throws -> [String] {
     return found
 }
 
-/** The compiled scripts of `testdata` that have a source: the fixtures of each folder, and `demo.scpt`. */
+/** The compiled scripts of `testdata` that have a source: the fixtures of each folder, and the showcase. */
 private let formFixtures: [String] = ["compiled", "backrefs", "comments", "the"].flatMap { folder in
     ((try? TestData.names(in: folder, suffix: ".scpt")) ?? []).map { "\(folder)/\($0).scpt" }
-} + ["demo.scpt"]
+} + ["showcase.scpt", "demo.scpt"]
 
 @Test(.enabled(if: appleToolsEnabled), arguments: formFixtures)
 func `a form of the stored source does not change the code of a fixture`(fixture: String) throws {

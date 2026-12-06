@@ -1,0 +1,1810 @@
+FAS 1.10
+
+function[18] "wordsOfEachKind" arguments=vector(type=4,len=2)
+  00000  e0           PushLiteral             literal-index=0     ; "Hello, "
+  00001  a0           PushVariable            variable-index=0    ; "someone"
+  00002  25           Concatenate             
+  00003  e1           PushLiteral             literal-index=1     ; constant(0x62746e73) 'btns' buttons
+  00004  e2           PushLiteral             literal-index=2     ; "No"
+  00005  e3           PushLiteral             literal-index=3     ; "Yes"
+  00006  6c           Push2                   
+  00007  76           MakeVector              
+  00008  e4           PushLiteral             literal-index=4     ; constant(0x64666c74) 'dflt' default button
+  00009  6c           Push2                   
+  0000a  e5           PushLiteral             literal-index=5     ; constant(0x64697370) 'disp' with icon
+  0000b  e6           PushLiteral             literal-index=6     ; constant(0x7374696300000001)
+  0000c  e7           PushLiteral             literal-index=7     ; constant(0x67697675) 'givu' giving up after
+  0000d  e8           PushLiteral             literal-index=8     ; 30
+  0000e  e9           PushLiteral             literal-index=9     ; 8
+  0000f  0c000a       MessageSend             literal-index=10    ; event("syso","dlog","askr",0x00000000,"TEXT",0x00000000) display dialog
+  00012  45           GetData                 
+  00013  b1           PopVariable             variable-index=1    ; "answer"
+  00014  4f           StoreResult             
+  00015  a1           PushVariable            variable-index=1    ; "answer"
+  00016  eb           PushLiteral             literal-index=11    ; constant(0x62686974) 'bhit' button returned
+  00017  2c           MakeObjectAlias                             ; property
+  00018  ec           PushLiteral             literal-index=12    ; "Yes"
+  00019  00           Equal                   
+  0001a  090008       And                     branch-target=0x23
+  0001d  a1           PushVariable            variable-index=1    ; "answer"
+  0001e  ed           PushLiteral             literal-index=13    ; constant(0x67617675) 'gavu' gave up
+  0001f  2c           MakeObjectAlias                             ; property
+  00020  0b           Not                     
+  00021  ee           PushLiteral             literal-index=14    ; constant(0x626f6f6c) 'bool' boolean
+  00022  26           Coerce                  
+  00023  1d000d       TestIf                  branch-target=0x31
+  00026  a0           PushVariable            variable-index=0    ; "someone"
+  00027  ef           PushLiteral             literal-index=15    ; constant(0x6c656e67) 'leng' length
+  00028  2c           MakeObjectAlias                             ; property
+  00029  610010       PushLiteralExtended     literal-index=16    ; constant(0x63747874) 'ctxt' text
+  0002c  26           Coerce                  
+  0002d  0f           Return                  
+  0002e  590003       Jump                    branch-target=0x32
+  00031  68           PushUndefined           
+  00032  4f           StoreResult             
+  00033  29           PushMe                  
+  00034  a0           PushVariable            variable-index=0    ; "someone"
+  00035  6b           Push1                   
+  00036  2b0011       PositionalMessageSend   literal-index=17    ; "greet"
+  00039  0f           Return                  
+  0003a  0f           Return                  
+
+function[19] "greet" arguments=vector(type=4,len=2)
+  00000  29           PushMe                  
+  00001  120009       Tell                    signed-word=9
+  00004  e0           PushLiteral             literal-index=0     ; "Hello, "
+  00005  a0           PushVariable            variable-index=0    ; "someone"
+  00006  25           Concatenate             
+  00007  6a           Push0                   
+  00008  0c0001       MessageSend             literal-index=1     ; event("ascr","cmnt","****",0x00000000,"****",0x00009000) log
+  0000b  55           EndTell                 
+  0000c  4f           StoreResult             
+  0000d  a0           PushVariable            variable-index=0    ; "someone"
+  0000e  e2           PushLiteral             literal-index=2     ; ""
+  0000f  00           Equal                   
+  00010  1d0007       TestIf                  branch-target=0x18
+  00013  e3           PushLiteral             literal-index=3     ; constant(0x6d736e67) 'msng' missing value
+  00014  0f           Return                  
+  00015  590003       Jump                    branch-target=0x19
+  00018  68           PushUndefined           
+  00019  4f           StoreResult             
+  0001a  a0           PushVariable            variable-index=0    ; "someone"
+  0001b  45           GetData                 
+  0001c  b1           PopVariable             variable-index=1    ; "r"
+  0001d  4f           StoreResult             
+  0001e  a1           PushVariable            variable-index=1    ; "r"
+  0001f  4f           StoreResult             
+  00020  a1           PushVariable            variable-index=1    ; "r"
+  00021  e4           PushLiteral             literal-index=4     ; "you"
+  00022  00           Equal                   
+  00023  1d0016       TestIf                  branch-target=0x3a
+  00026  170010       LinkRepeat              branch-target=0x37
+  00029  6c           Push2                   
+  0002a  6b           Push1                   
+  0002b  68           PushUndefined           
+  0002c  18           RepeatNTimes            
+  0002d  a1           PushVariable            variable-index=1    ; "r"
+  0002e  6a           Push0                   
+  0002f  0c0001       MessageSend             literal-index=1     ; event("ascr","cmnt","****",0x00000000,"****",0x00009000) log
+  00032  5b           Dup                     
+  00033  4f           StoreResult             
+  00034  59fff7       Jump                    branch-target=0x2c
+  00037  590003       Jump                    branch-target=0x3b
+  0003a  68           PushUndefined           
+  0003b  4f           StoreResult             
+  0003c  a0           PushVariable            variable-index=0    ; "someone"
+  0003d  0f           Return                  
+  0003e  0f           Return                  
+
+function[20] "wordsOfTheAuthor" arguments=vector(type=4,len=2)
+  00000  a0           PushVariable            variable-index=0    ; "x"
+  00001  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00002  6b           Push1                   
+  00003  2f           MakeObjectAlias                             ; index
+  00004  45           GetData                 
+  00005  b3           PopVariable             variable-index=3    ; "r"
+  00006  4f           StoreResult             
+  00007  a0           PushVariable            variable-index=0    ; "x"
+  00008  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00009  69           PushMinus1              
+  0000a  2f           MakeObjectAlias                             ; index
+  0000b  45           GetData                 
+  0000c  b3           PopVariable             variable-index=3    ; "r"
+  0000d  4f           StoreResult             
+  0000e  a0           PushVariable            variable-index=0    ; "x"
+  0000f  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00010  6c           Push2                   
+  00011  2f           MakeObjectAlias                             ; index
+  00012  45           GetData                 
+  00013  b3           PopVariable             variable-index=3    ; "r"
+  00014  4f           StoreResult             
+  00015  a0           PushVariable            variable-index=0    ; "x"
+  00016  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00017  2d           MakeObjectAlias                             ; every
+  00018  45           GetData                 
+  00019  b3           PopVariable             variable-index=3    ; "r"
+  0001a  4f           StoreResult             
+  0001b  a0           PushVariable            variable-index=0    ; "x"
+  0001c  e1           PushLiteral             literal-index=1     ; constant(0x6c656e67) 'leng' length
+  0001d  2c           MakeObjectAlias                             ; property
+  0001e  45           GetData                 
+  0001f  b3           PopVariable             variable-index=3    ; "r"
+  00020  4f           StoreResult             
+  00021  29           PushMe                  
+  00022  e2           PushLiteral             literal-index=2     ; "greeting"
+  00023  2c           MakeObjectAlias                             ; property
+  00024  45           GetData                 
+  00025  b3           PopVariable             variable-index=3    ; "r"
+  00026  4f           StoreResult             
+  00027  a0           PushVariable            variable-index=0    ; "x"
+  00028  e3           PushLiteral             literal-index=3     ; constant(0x72657374) 'rest' rest
+  00029  2c           MakeObjectAlias                             ; property
+  0002a  45           GetData                 
+  0002b  b3           PopVariable             variable-index=3    ; "r"
+  0002c  4f           StoreResult             
+  0002d  a1           PushVariable            variable-index=1    ; "a"
+  0002e  a2           PushVariable            variable-index=2    ; "b"
+  0002f  00           Equal                   
+  00030  45           GetData                 
+  00031  b3           PopVariable             variable-index=3    ; "r"
+  00032  4f           StoreResult             
+  00033  a1           PushVariable            variable-index=1    ; "a"
+  00034  a2           PushVariable            variable-index=2    ; "b"
+  00035  01           NotEqual                
+  00036  45           GetData                 
+  00037  b3           PopVariable             variable-index=3    ; "r"
+  00038  4f           StoreResult             
+  00039  a1           PushVariable            variable-index=1    ; "a"
+  0003a  a2           PushVariable            variable-index=2    ; "b"
+  0003b  04           LessThan                
+  0003c  45           GetData                 
+  0003d  b3           PopVariable             variable-index=3    ; "r"
+  0003e  4f           StoreResult             
+  0003f  a1           PushVariable            variable-index=1    ; "a"
+  00040  a2           PushVariable            variable-index=2    ; "b"
+  00041  02           GreaterThan             
+  00042  45           GetData                 
+  00043  b3           PopVariable             variable-index=3    ; "r"
+  00044  4f           StoreResult             
+  00045  a1           PushVariable            variable-index=1    ; "a"
+  00046  a2           PushVariable            variable-index=2    ; "b"
+  00047  03           GreaterThanOrEqual      
+  00048  45           GetData                 
+  00049  b3           PopVariable             variable-index=3    ; "r"
+  0004a  4f           StoreResult             
+  0004b  a1           PushVariable            variable-index=1    ; "a"
+  0004c  a2           PushVariable            variable-index=2    ; "b"
+  0004d  06           StartsWith              
+  0004e  45           GetData                 
+  0004f  b3           PopVariable             variable-index=3    ; "r"
+  00050  4f           StoreResult             
+  00051  a0           PushVariable            variable-index=0    ; "x"
+  00052  a1           PushVariable            variable-index=1    ; "a"
+  00053  08           Contains                
+  00054  45           GetData                 
+  00055  b3           PopVariable             variable-index=3    ; "r"
+  00056  4f           StoreResult             
+  00057  a0           PushVariable            variable-index=0    ; "x"
+  00058  a1           PushVariable            variable-index=1    ; "a"
+  00059  08           Contains                
+  0005a  0b           Not                     
+  0005b  45           GetData                 
+  0005c  b3           PopVariable             variable-index=3    ; "r"
+  0005d  4f           StoreResult             
+  0005e  a3           PushVariable            variable-index=3    ; "r"
+  0005f  0f           Return                  
+  00060  0f           Return                  
+
+function[21] "operators" arguments=vector(type=4,len=2)
+  00000  a0           PushVariable            variable-index=0    ; "a"
+  00001  a1           PushVariable            variable-index=1    ; "b"
+  00002  a2           PushVariable            variable-index=2    ; "c"
+  00003  6c           Push2                   
+  00004  24           Power                   
+  00005  20           Multiply                
+  00006  1e           Add                     
+  00007  45           GetData                 
+  00008  b4           PopVariable             variable-index=4    ; "r"
+  00009  4f           StoreResult             
+  0000a  a0           PushVariable            variable-index=0    ; "a"
+  0000b  a1           PushVariable            variable-index=1    ; "b"
+  0000c  1e           Add                     
+  0000d  a2           PushVariable            variable-index=2    ; "c"
+  0000e  20           Multiply                
+  0000f  45           GetData                 
+  00010  b4           PopVariable             variable-index=4    ; "r"
+  00011  4f           StoreResult             
+  00012  a0           PushVariable            variable-index=0    ; "a"
+  00013  a1           PushVariable            variable-index=1    ; "b"
+  00014  a2           PushVariable            variable-index=2    ; "c"
+  00015  24           Power                   
+  00016  24           Power                   
+  00017  45           GetData                 
+  00018  b4           PopVariable             variable-index=4    ; "r"
+  00019  4f           StoreResult             
+  0001a  a0           PushVariable            variable-index=0    ; "a"
+  0001b  2a           PushIt                  
+  0001c  a1           PushVariable            variable-index=1    ; "b"
+  0001d  6b           Push1                   
+  0001e  2b0000       PositionalMessageSend   literal-index=0     ; "greet"
+  00021  20           Multiply                
+  00022  45           GetData                 
+  00023  b4           PopVariable             variable-index=4    ; "r"
+  00024  4f           StoreResult             
+  00025  a3           PushVariable            variable-index=3    ; "x"
+  00026  e1           PushLiteral             literal-index=1     ; constant(0x636f626a) 'cobj' item
+  00027  6d           Push3                   
+  00028  2f           MakeObjectAlias                             ; index
+  00029  27           Negate                  
+  0002a  45           GetData                 
+  0002b  b4           PopVariable             variable-index=4    ; "r"
+  0002c  4f           StoreResult             
+  0002d  a0           PushVariable            variable-index=0    ; "a"
+  0002e  27           Negate                  
+  0002f  27           Negate                  
+  00030  45           GetData                 
+  00031  b4           PopVariable             variable-index=4    ; "r"
+  00032  4f           StoreResult             
+  00033  a3           PushVariable            variable-index=3    ; "x"
+  00034  e2           PushLiteral             literal-index=2     ; constant(0x6c656e67) 'leng' length
+  00035  2c           MakeObjectAlias                             ; property
+  00036  6b           Push1                   
+  00037  1e           Add                     
+  00038  45           GetData                 
+  00039  b4           PopVariable             variable-index=4    ; "r"
+  0003a  4f           StoreResult             
+  0003b  a0           PushVariable            variable-index=0    ; "a"
+  0003c  a1           PushVariable            variable-index=1    ; "b"
+  0003d  00           Equal                   
+  0003e  0b           Not                     
+  0003f  45           GetData                 
+  00040  b4           PopVariable             variable-index=4    ; "r"
+  00041  4f           StoreResult             
+  00042  a0           PushVariable            variable-index=0    ; "a"
+  00043  a1           PushVariable            variable-index=1    ; "b"
+  00044  00           Equal                   
+  00045  a2           PushVariable            variable-index=2    ; "c"
+  00046  00           Equal                   
+  00047  45           GetData                 
+  00048  b4           PopVariable             variable-index=4    ; "r"
+  00049  4f           StoreResult             
+  0004a  a0           PushVariable            variable-index=0    ; "a"
+  0004b  a1           PushVariable            variable-index=1    ; "b"
+  0004c  e3           PushLiteral             literal-index=3     ; constant(0x63747874) 'ctxt' text
+  0004d  26           Coerce                  
+  0004e  00           Equal                   
+  0004f  45           GetData                 
+  00050  b4           PopVariable             variable-index=4    ; "r"
+  00051  4f           StoreResult             
+  00052  a3           PushVariable            variable-index=3    ; "x"
+  00053  a0           PushVariable            variable-index=0    ; "a"
+  00054  e3           PushLiteral             literal-index=3     ; constant(0x63747874) 'ctxt' text
+  00055  26           Coerce                  
+  00056  08           Contains                
+  00057  45           GetData                 
+  00058  b4           PopVariable             variable-index=4    ; "r"
+  00059  4f           StoreResult             
+  0005a  a0           PushVariable            variable-index=0    ; "a"
+  0005b  a1           PushVariable            variable-index=1    ; "b"
+  0005c  03           GreaterThanOrEqual      
+  0005d  090007       And                     branch-target=0x65
+  00060  a1           PushVariable            variable-index=1    ; "b"
+  00061  a2           PushVariable            variable-index=2    ; "c"
+  00062  01           NotEqual                
+  00063  e4           PushLiteral             literal-index=4     ; constant(0x626f6f6c) 'bool' boolean
+  00064  26           Coerce                  
+  00065  0a000a       Or                      branch-target=0x70
+  00068  a3           PushVariable            variable-index=3    ; "x"
+  00069  a0           PushVariable            variable-index=0    ; "a"
+  0006a  6b           Push1                   
+  0006b  76           MakeVector              
+  0006c  06           StartsWith              
+  0006d  0b           Not                     
+  0006e  e4           PushLiteral             literal-index=4     ; constant(0x626f6f6c) 'bool' boolean
+  0006f  26           Coerce                  
+  00070  45           GetData                 
+  00071  b4           PopVariable             variable-index=4    ; "r"
+  00072  4f           StoreResult             
+  00073  a0           PushVariable            variable-index=0    ; "a"
+  00074  a1           PushVariable            variable-index=1    ; "b"
+  00075  22           Quotient                
+  00076  a0           PushVariable            variable-index=0    ; "a"
+  00077  a1           PushVariable            variable-index=1    ; "b"
+  00078  23           Remainder               
+  00079  1e           Add                     
+  0007a  45           GetData                 
+  0007b  b4           PopVariable             variable-index=4    ; "r"
+  0007c  4f           StoreResult             
+  0007d  a0           PushVariable            variable-index=0    ; "a"
+  0007e  a1           PushVariable            variable-index=1    ; "b"
+  0007f  25           Concatenate             
+  00080  a2           PushVariable            variable-index=2    ; "c"
+  00081  25           Concatenate             
+  00082  e3           PushLiteral             literal-index=3     ; constant(0x63747874) 'ctxt' text
+  00083  26           Coerce                  
+  00084  45           GetData                 
+  00085  b4           PopVariable             variable-index=4    ; "r"
+  00086  4f           StoreResult             
+  00087  a3           PushVariable            variable-index=3    ; "x"
+  00088  e1           PushLiteral             literal-index=1     ; constant(0x636f626a) 'cobj' item
+  00089  6b           Push1                   
+  0008a  2f           MakeObjectAlias                             ; index
+  0008b  11           ObjectAliasQuote        
+  0008c  a1           PushVariable            variable-index=1    ; "b"
+  0008d  25           Concatenate             
+  0008e  45           GetData                 
+  0008f  b4           PopVariable             variable-index=4    ; "r"
+  00090  4f           StoreResult             
+  00091  a4           PushVariable            variable-index=4    ; "r"
+  00092  0f           Return                  
+  00093  0f           Return                  
+
+function[22] "specifiers" arguments=vector(type=4,len=2)
+  00000  a0           PushVariable            variable-index=0    ; "x"
+  00001  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00002  6b           Push1                   
+  00003  2f           MakeObjectAlias                             ; index
+  00004  45           GetData                 
+  00005  b3           PopVariable             variable-index=3    ; "r"
+  00006  4f           StoreResult             
+  00007  a0           PushVariable            variable-index=0    ; "x"
+  00008  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00009  69           PushMinus1              
+  0000a  2f           MakeObjectAlias                             ; index
+  0000b  45           GetData                 
+  0000c  b3           PopVariable             variable-index=3    ; "r"
+  0000d  4f           StoreResult             
+  0000e  a0           PushVariable            variable-index=0    ; "x"
+  0000f  5b           Dup                     
+  00010  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00011  5c           GCSwap                  
+  00012  5b           Dup                     
+  00013  5a           Pop                     
+  00014  6c           Push2                   
+  00015  5c           GCSwap                  
+  00016  5a           Pop                     
+  00017  e1           PushLiteral             literal-index=1     ; 4
+  00018  32           MakeObjectAlias                             ; range
+  00019  45           GetData                 
+  0001a  b3           PopVariable             variable-index=3    ; "r"
+  0001b  4f           StoreResult             
+  0001c  a0           PushVariable            variable-index=0    ; "x"
+  0001d  5b           Dup                     
+  0001e  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  0001f  5c           GCSwap                  
+  00020  5b           Dup                     
+  00021  5a           Pop                     
+  00022  a1           PushVariable            variable-index=1    ; "i"
+  00023  6b           Push1                   
+  00024  1e           Add                     
+  00025  5c           GCSwap                  
+  00026  5a           Pop                     
+  00027  a0           PushVariable            variable-index=0    ; "x"
+  00028  6a           Push0                   
+  00029  0c0002       MessageSend             literal-index=2     ; event("core","cnte","****",0x00000000,"****",0x00001000) count
+  0002c  32           MakeObjectAlias                             ; range
+  0002d  45           GetData                 
+  0002e  b3           PopVariable             variable-index=3    ; "r"
+  0002f  4f           StoreResult             
+  00030  a0           PushVariable            variable-index=0    ; "x"
+  00031  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00032  a2           PushVariable            variable-index=2    ; "order"
+  00033  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00034  a1           PushVariable            variable-index=1    ; "i"
+  00035  2f           MakeObjectAlias                             ; index
+  00036  45           GetData                 
+  00037  2f           MakeObjectAlias                             ; index
+  00038  45           GetData                 
+  00039  b3           PopVariable             variable-index=3    ; "r"
+  0003a  4f           StoreResult             
+  0003b  a0           PushVariable            variable-index=0    ; "x"
+  0003c  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  0003d  37           MakeObjectAlias                             ; middle
+  0003e  45           GetData                 
+  0003f  b3           PopVariable             variable-index=3    ; "r"
+  00040  4f           StoreResult             
+  00041  a0           PushVariable            variable-index=0    ; "x"
+  00042  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00043  2e           MakeObjectAlias                             ; some
+  00044  45           GetData                 
+  00045  b3           PopVariable             variable-index=3    ; "r"
+  00046  4f           StoreResult             
+  00047  a0           PushVariable            variable-index=0    ; "x"
+  00048  e3           PushLiteral             literal-index=3     ; constant(0x6c6f6e67) 'long' integer
+  00049  2d           MakeObjectAlias                             ; every
+  0004a  45           GetData                 
+  0004b  b3           PopVariable             variable-index=3    ; "r"
+  0004c  4f           StoreResult             
+  0004d  a0           PushVariable            variable-index=0    ; "x"
+  0004e  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  0004f  2d           MakeObjectAlias                             ; every
+  00050  e4           PushLiteral             literal-index=4     ; vector(type=19,len=0) it
+  00051  5b           Dup                     
+  00052  5a           Pop                     
+  00053  e5           PushLiteral             literal-index=5     ; constant(0x70636c73) 'pcls' class
+  00054  5c           GCSwap                  
+  00055  5a           Pop                     
+  00056  e3           PushLiteral             literal-index=3     ; constant(0x6c6f6e67) 'long' integer
+  00057  38           MakeComp                                    ; Equal
+  00058  31           MakeObjectAlias                             ; whose
+  00059  e6           PushLiteral             literal-index=6     ; constant(0x63747874) 'ctxt' text
+  0005a  26           Coerce                  
+  0005b  45           GetData                 
+  0005c  b3           PopVariable             variable-index=3    ; "r"
+  0005d  4f           StoreResult             
+  0005e  e7           PushLiteral             literal-index=7     ; "showcase"
+  0005f  5b           Dup                     
+  00060  e6           PushLiteral             literal-index=6     ; constant(0x63747874) 'ctxt' text
+  00061  5c           GCSwap                  
+  00062  5b           Dup                     
+  00063  5a           Pop                     
+  00064  6c           Push2                   
+  00065  5c           GCSwap                  
+  00066  5a           Pop                     
+  00067  e8           PushLiteral             literal-index=8     ; -2
+  00068  32           MakeObjectAlias                             ; range
+  00069  45           GetData                 
+  0006a  b3           PopVariable             variable-index=3    ; "r"
+  0006b  4f           StoreResult             
+  0006c  e9           PushLiteral             literal-index=9     ; "one two three four five"
+  0006d  5b           Dup                     
+  0006e  e6           PushLiteral             literal-index=6     ; constant(0x63747874) 'ctxt' text
+  0006f  5c           GCSwap                  
+  00070  5b           Dup                     
+  00071  ea           PushLiteral             literal-index=10    ; constant(0x63776f72) 'cwor' word
+  00072  6c           Push2                   
+  00073  2f           MakeObjectAlias                             ; index
+  00074  5c           GCSwap                  
+  00075  ea           PushLiteral             literal-index=10    ; constant(0x63776f72) 'cwor' word
+  00076  e1           PushLiteral             literal-index=1     ; 4
+  00077  2f           MakeObjectAlias                             ; index
+  00078  32           MakeObjectAlias                             ; range
+  00079  45           GetData                 
+  0007a  b3           PopVariable             variable-index=3    ; "r"
+  0007b  4f           StoreResult             
+  0007c  29           PushMe                  
+  0007d  eb           PushLiteral             literal-index=11    ; constant(0x63686120) 'cha ' character
+  0007e  ec           PushLiteral             literal-index=12    ; 65
+  0007f  ed           PushLiteral             literal-index=13    ; constant(0x6b66726d49442020) 'kfrmID  '
+  00080  30           MakeObjectAlias                             ; key
+  00081  45           GetData                 
+  00082  b3           PopVariable             variable-index=3    ; "r"
+  00083  4f           StoreResult             
+  00084  a0           PushVariable            variable-index=0    ; "x"
+  00085  ee           PushLiteral             literal-index=14    ; constant(0x72767365) 'rvse' reverse
+  00086  2c           MakeObjectAlias                             ; property
+  00087  ef           PushLiteral             literal-index=15    ; constant(0x72657374) 'rest' rest
+  00088  2c           MakeObjectAlias                             ; property
+  00089  45           GetData                 
+  0008a  b3           PopVariable             variable-index=3    ; "r"
+  0008b  4f           StoreResult             
+  0008c  a0           PushVariable            variable-index=0    ; "x"
+  0008d  5b           Dup                     
+  0008e  610010       PushLiteralExtended     literal-index=16    ; constant(0x6c656e67) 'leng' length
+  00091  2c           MakeObjectAlias                             ; property
+  00092  5c           GCSwap                  
+  00093  5b           Dup                     
+  00094  e5           PushLiteral             literal-index=5     ; constant(0x70636c73) 'pcls' class
+  00095  2c           MakeObjectAlias                             ; property
+  00096  5c           GCSwap                  
+  00097  5a           Pop                     
+  00098  6c           Push2                   
+  00099  76           MakeVector              
+  0009a  45           GetData                 
+  0009b  b3           PopVariable             variable-index=3    ; "r"
+  0009c  4f           StoreResult             
+  0009d  620001000a   PushParentVariable      parent-depth=1, variable-index=10   ; "settings"
+  000a2  610011       PushLiteralExtended     literal-index=17    ; constant(0x706e616d) 'pnam' name
+  000a5  2c           MakeObjectAlias                             ; property
+  000a6  620001000a   PushParentVariable      parent-depth=1, variable-index=10   ; "settings"
+  000ab  610012       PushLiteralExtended     literal-index=18    ; "my label"
+  000ae  2c           MakeObjectAlias                             ; property
+  000af  6c           Push2                   
+  000b0  76           MakeVector              
+  000b1  45           GetData                 
+  000b2  b3           PopVariable             variable-index=3    ; "r"
+  000b3  4f           StoreResult             
+  000b4  2a           PushIt                  
+  000b5  610013       PushLiteralExtended     literal-index=19    ; constant(0x6b6f636c) 'kocl'
+  000b8  a0           PushVariable            variable-index=0    ; "x"
+  000b9  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  000ba  2c           MakeObjectAlias                             ; property
+  000bb  6c           Push2                   
+  000bc  0c0002       MessageSend             literal-index=2     ; event("core","cnte","****",0x00000000,"****",0x00001000) count
+  000bf  45           GetData                 
+  000c0  b3           PopVariable             variable-index=3    ; "r"
+  000c1  4f           StoreResult             
+  000c2  a0           PushVariable            variable-index=0    ; "x"
+  000c3  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  000c4  2d           MakeObjectAlias                             ; every
+  000c5  610014       PushLiteralExtended     literal-index=20    ; constant(0x6e6d6272) 'nmbr' number
+  000c8  2c           MakeObjectAlias                             ; property
+  000c9  45           GetData                 
+  000ca  b3           PopVariable             variable-index=3    ; "r"
+  000cb  4f           StoreResult             
+  000cc  a0           PushVariable            variable-index=0    ; "x"
+  000cd  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  000ce  a1           PushVariable            variable-index=1    ; "i"
+  000cf  2f           MakeObjectAlias                             ; index
+  000d0  11           ObjectAliasQuote        
+  000d1  45           GetData                 
+  000d2  b3           PopVariable             variable-index=3    ; "r"
+  000d3  4f           StoreResult             
+  000d4  6a           Push0                   
+  000d5  a3           PushVariable            variable-index=3    ; "r"
+  000d6  610015       PushLiteralExtended     literal-index=21    ; constant(0x70636e74) 'pcnt' contents
+  000d9  2c           MakeObjectAlias                             ; property
+  000da  46           SetData                 
+  000db  4f           StoreResult             
+  000dc  2a           PushIt                  
+  000dd  a0           PushVariable            variable-index=0    ; "x"
+  000de  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  000df  a1           PushVariable            variable-index=1    ; "i"
+  000e0  2f           MakeObjectAlias                             ; index
+  000e1  45           GetData                 
+  000e2  6b           Push1                   
+  000e3  2b0016       PositionalMessageSend   literal-index=22    ; "greet"
+  000e6  45           GetData                 
+  000e7  b3           PopVariable             variable-index=3    ; "r"
+  000e8  4f           StoreResult             
+  000e9  a1           PushVariable            variable-index=1    ; "i"
+  000ea  a3           PushVariable            variable-index=3    ; "r"
+  000eb  6c           Push2                   
+  000ec  76           MakeVector              
+  000ed  45           GetData                 
+  000ee  5b           Dup                     
+  000ef  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  000f0  6b           Push1                   
+  000f1  2f           MakeObjectAlias                             ; index
+  000f2  45           GetData                 
+  000f3  b3           PopVariable             variable-index=3    ; "r"
+  000f4  5a           Pop                     
+  000f5  5b           Dup                     
+  000f6  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  000f7  6c           Push2                   
+  000f8  2f           MakeObjectAlias                             ; index
+  000f9  45           GetData                 
+  000fa  b1           PopVariable             variable-index=1    ; "i"
+  000fb  5a           Pop                     
+  000fc  4f           StoreResult             
+  000fd  a0           PushVariable            variable-index=0    ; "x"
+  000fe  45           GetData                 
+  000ff  51           Clone                   
+  00100  b4           PopVariable             variable-index=4    ; "twin"
+  00101  4f           StoreResult             
+  00102  a0           PushVariable            variable-index=0    ; "x"
+  00103  45           GetData                 
+  00104  5b           Dup                     
+  00105  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00106  6b           Push1                   
+  00107  2f           MakeObjectAlias                             ; index
+  00108  620001000a   PushParentVariable      parent-depth=1, variable-index=10   ; "settings"
+  0010d  610011       PushLiteralExtended     literal-index=17    ; constant(0x706e616d) 'pnam' name
+  00110  2c           MakeObjectAlias                             ; property
+  00111  47           CopyData                
+  00112  5a           Pop                     
+  00113  5b           Dup                     
+  00114  e0           PushLiteral             literal-index=0     ; constant(0x636f626a) 'cobj' item
+  00115  6c           Push2                   
+  00116  2f           MakeObjectAlias                             ; index
+  00117  45           GetData                 
+  00118  51           Clone                   
+  00119  b4           PopVariable             variable-index=4    ; "twin"
+  0011a  5a           Pop                     
+  0011b  4f           StoreResult             
+  0011c  a3           PushVariable            variable-index=3    ; "r"
+  0011d  a1           PushVariable            variable-index=1    ; "i"
+  0011e  a4           PushVariable            variable-index=4    ; "twin"
+  0011f  6d           Push3                   
+  00120  76           MakeVector              
+  00121  0f           Return                  
+  00122  0f           Return                  
+
+function[23] "blocks" arguments=vector(type=4,len=2)
+  00000  6a           Push0                   
+  00001  45           GetData                 
+  00002  b2           PopVariable             variable-index=2    ; "total"
+  00003  4f           StoreResult             
+  00004  17002d       LinkRepeat              branch-target=0x32
+  00007  6b           Push1                   
+  00008  a0           PushVariable            variable-index=0    ; "limit"
+  00009  6c           Push2                   
+  0000a  68           PushUndefined           
+  0000b  1c0003       RepeatInRange           variable-index=3    ; "i"
+  0000e  a3           PushVariable            variable-index=3    ; "i"
+  0000f  6d           Push3                   
+  00010  23           Remainder               
+  00011  6a           Push0                   
+  00012  00           Equal                   
+  00013  1d000a       TestIf                  branch-target=0x1e
+  00016  a2           PushVariable            variable-index=2    ; "total"
+  00017  a3           PushVariable            variable-index=3    ; "i"
+  00018  1e           Add                     
+  00019  45           GetData                 
+  0001a  b2           PopVariable             variable-index=2    ; "total"
+  0001b  590011       Jump                    branch-target=0x2d
+  0001e  a3           PushVariable            variable-index=3    ; "i"
+  0001f  e0           PushLiteral             literal-index=0     ; 100
+  00020  02           GreaterThan             
+  00021  1d0006       TestIf                  branch-target=0x28
+  00024  16           Exit                    
+  00025  590007       Jump                    branch-target=0x2d
+  00028  a2           PushVariable            variable-index=2    ; "total"
+  00029  6b           Push1                   
+  0002a  1f           Subtract                
+  0002b  45           GetData                 
+  0002c  b2           PopVariable             variable-index=2    ; "total"
+  0002d  5b           Dup                     
+  0002e  4f           StoreResult             
+  0002f  59ffdb       Jump                    branch-target=0xb
+  00032  4f           StoreResult             
+  00033  170022       LinkRepeat              branch-target=0x56
+  00036  a1           PushVariable            variable-index=1    ; "names"
+  00037  5b           Dup                     
+  00038  e1           PushLiteral             literal-index=1     ; constant(0x6b6f636c) 'kocl'
+  00039  e2           PushLiteral             literal-index=2     ; constant(0x636f626a) 'cobj' item
+  0003a  6c           Push2                   
+  0003b  0c0003       MessageSend             literal-index=3     ; event("core","cnte","****",0x00000000,"****",0x00001000) count
+  0003e  6b           Push1                   
+  0003f  68           PushUndefined           
+  00040  1b0004       RepeatInCollection      variable-index=4    ; "n"
+  00043  a4           PushVariable            variable-index=4    ; "n"
+  00044  e4           PushLiteral             literal-index=4     ; constant(0x70636e74) 'pcnt' contents
+  00045  2c           MakeObjectAlias                             ; property
+  00046  e5           PushLiteral             literal-index=5     ; ""
+  00047  00           Equal                   
+  00048  1d0007       TestIf                  branch-target=0x50
+  0004b  a2           PushVariable            variable-index=2    ; "total"
+  0004c  0f           Return                  
+  0004d  590003       Jump                    branch-target=0x51
+  00050  68           PushUndefined           
+  00051  5b           Dup                     
+  00052  4f           StoreResult             
+  00053  59ffec       Jump                    branch-target=0x40
+  00056  4f           StoreResult             
+  00057  170011       LinkRepeat              branch-target=0x69
+  0005a  68           PushUndefined           
+  0005b  a2           PushVariable            variable-index=2    ; "total"
+  0005c  e6           PushLiteral             literal-index=6     ; 10
+  0005d  02           GreaterThan             
+  0005e  19           RepeatWhile             
+  0005f  a2           PushVariable            variable-index=2    ; "total"
+  00060  6c           Push2                   
+  00061  22           Quotient                
+  00062  45           GetData                 
+  00063  b2           PopVariable             variable-index=2    ; "total"
+  00064  5b           Dup                     
+  00065  4f           StoreResult             
+  00066  59fff4       Jump                    branch-target=0x5b
+  00069  4f           StoreResult             
+  0006a  170011       LinkRepeat              branch-target=0x7c
+  0006d  68           PushUndefined           
+  0006e  a2           PushVariable            variable-index=2    ; "total"
+  0006f  6a           Push0                   
+  00070  04           LessThan                
+  00071  1a           RepeatUntil             
+  00072  a2           PushVariable            variable-index=2    ; "total"
+  00073  6b           Push1                   
+  00074  1f           Subtract                
+  00075  45           GetData                 
+  00076  b2           PopVariable             variable-index=2    ; "total"
+  00077  5b           Dup                     
+  00078  4f           StoreResult             
+  00079  59fff4       Jump                    branch-target=0x6e
+  0007c  4f           StoreResult             
+  0007d  170010       LinkRepeat              branch-target=0x8e
+  00080  6d           Push3                   
+  00081  6b           Push1                   
+  00082  68           PushUndefined           
+  00083  18           RepeatNTimes            
+  00084  a2           PushVariable            variable-index=2    ; "total"
+  00085  6b           Push1                   
+  00086  1e           Add                     
+  00087  45           GetData                 
+  00088  b2           PopVariable             variable-index=2    ; "total"
+  00089  5b           Dup                     
+  0008a  4f           StoreResult             
+  0008b  59fff7       Jump                    branch-target=0x83
+  0008e  4f           StoreResult             
+  0008f  17001c       LinkRepeat              branch-target=0xac
+  00092  68           PushUndefined           
+  00093  5a           Pop                     
+  00094  a2           PushVariable            variable-index=2    ; "total"
+  00095  e7           PushLiteral             literal-index=7     ; 5
+  00096  02           GreaterThan             
+  00097  1d0006       TestIf                  branch-target=0x9e
+  0009a  16           Exit                    
+  0009b  590003       Jump                    branch-target=0x9f
+  0009e  68           PushUndefined           
+  0009f  4f           StoreResult             
+  000a0  a2           PushVariable            variable-index=2    ; "total"
+  000a1  6b           Push1                   
+  000a2  1e           Add                     
+  000a3  45           GetData                 
+  000a4  b2           PopVariable             variable-index=2    ; "total"
+  000a5  4f           StoreResult             
+  000a6  50           GetResult               
+  000a7  5b           Dup                     
+  000a8  4f           StoreResult             
+  000a9  59ffe9       Jump                    branch-target=0x93
+  000ac  4f           StoreResult             
+  000ad  14000d       ErrorHandler            branch-target=0xbb
+  000b0  29           PushMe                  
+  000b1  e8           PushLiteral             literal-index=8     ; constant(0x6572726e) 'errn' number
+  000b2  e9           PushLiteral             literal-index=9     ; 1000
+  000b3  ea           PushLiteral             literal-index=10    ; constant(0x65726f62) 'erob' from
+  000b4  a2           PushVariable            variable-index=2    ; "total"
+  000b5  eb           PushLiteral             literal-index=11    ; 4
+  000b6  ec           PushLiteral             literal-index=12    ; "Too large"
+  000b7  15           Error                   
+  000b8  570012       EndErrorHandler         branch-target=0xcb
+  000bb  58000d000e   HandleError             literal-index=13, literal-index=14  ; "message", binding(constant(0x6572726e),...)
+  000c0  a5           PushVariable            variable-index=5    ; "message"
+  000c1  a6           PushVariable            variable-index=6    ; "code"
+  000c2  a7           PushVariable            variable-index=7    ; "offender"
+  000c3  a8           PushVariable            variable-index=8    ; "parts"
+  000c4  a9           PushVariable            variable-index=9    ; "expected"
+  000c5  e7           PushLiteral             literal-index=7     ; 5
+  000c6  76           MakeVector              
+  000c7  6a           Push0                   
+  000c8  0c000f       MessageSend             literal-index=15    ; event("ascr","cmnt","****",0x00000000,"****",0x00009000) log
+  000cb  4f           StoreResult             
+  000cc  14000c       ErrorHandler            branch-target=0xd9
+  000cf  610010       PushLiteralExtended     literal-index=16    ; "Go on?"
+  000d2  6a           Push0                   
+  000d3  0c0011       MessageSend             literal-index=17    ; event("syso","dlog","askr",0x00000000,"TEXT",0x00000000) display dialog
+  000d6  57000b       EndErrorHandler         branch-target=0xe2
+  000d9  5800120013   HandleError             literal-index=18, literal-index=19  ; nil, binding(constant(0x6572726e),...)
+  000de  610014       PushLiteralExtended     literal-index=20    ; constant(0x6d736e67) 'msng' missing value
+  000e1  0f           Return                  
+  000e2  4f           StoreResult             
+  000e3  610015       PushLiteralExtended     literal-index=21    ; pair(constant(0x636f6e7363617365),...)
+  000e6  610016       PushLiteralExtended     literal-index=22    ; pair(constant(0x636f6e7377686974),...)
+  000e9  13000c       Consider                branch-target=0xf6
+  000ec  610017       PushLiteralExtended     literal-index=23    ; "a b"
+  000ef  610018       PushLiteralExtended     literal-index=24    ; "ab"
+  000f2  00           Equal                   
+  000f3  45           GetData                 
+  000f4  ba           PopVariable             variable-index=10   ; "same"
+  000f5  56           EndConsider             
+  000f6  4f           StoreResult             
+  000f7  610019       PushLiteralExtended     literal-index=25    ; 30
+  000fa  6e           BeginTimeout            
+  000fb  61001a       PushLiteralExtended     literal-index=26    ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
+  000fe  12000d       Tell                    signed-word=13
+  00101  2a           PushIt                  
+  00102  61001b       PushLiteralExtended     literal-index=27    ; constant(0x6465736b) 'desk' desktop
+  00105  2c           MakeObjectAlias                             ; property
+  00106  6a           Push0                   
+  00107  0c001c       MessageSend             literal-index=28    ; event("core","doex","null",0xffff8000,"obj ",0x00000000) exists
+  0010a  45           GetData                 
+  0010b  ba           PopVariable             variable-index=10   ; "same"
+  0010c  55           EndTell                 
+  0010d  6f           EndTimeout              
+  0010e  4f           StoreResult             
+  0010f  a2           PushVariable            variable-index=2    ; "total"
+  00110  0f           Return                  
+  00111  0f           Return                  
+
+function[24] "shout" arguments="message"
+  00000  a4           PushVariable            variable-index=4    ; "repeated"
+  00001  1d0009       TestIf                  branch-target=0xb
+  00004  a0           PushVariable            variable-index=0    ; "message"
+  00005  a0           PushVariable            variable-index=0    ; "message"
+  00006  25           Concatenate             
+  00007  0f           Return                  
+  00008  590003       Jump                    branch-target=0xc
+  0000b  68           PushUndefined           
+  0000c  4f           StoreResult             
+  0000d  a0           PushVariable            variable-index=0    ; "message"
+  0000e  a1           PushVariable            variable-index=1    ; "low"
+  0000f  a2           PushVariable            variable-index=2    ; "high"
+  00010  a3           PushVariable            variable-index=3    ; "level"
+  00011  e0           PushLiteral             literal-index=0     ; 4
+  00012  76           MakeVector              
+  00013  0f           Return                  
+  00014  0f           Return                  
+
+function[25] "area" arguments=vector(type=4,len=2)
+  00000  a0           PushVariable            variable-index=0    ; "w"
+  00001  a1           PushVariable            variable-index=1    ; "h"
+  00002  20           Multiply                
+  00003  a2           PushVariable            variable-index=2    ; "x"
+  00004  a3           PushVariable            variable-index=3    ; "y"
+  00005  1e           Add                     
+  00006  6c           Push2                   
+  00007  76           MakeVector              
+  00008  0f           Return                  
+  00009  0f           Return                  
+
+function[26] "typed" arguments=vector(type=4,len=2)
+  00000  a0           PushVariable            variable-index=0    ; "x"
+  00001  a1           PushVariable            variable-index=1    ; "y"
+  00002  6c           Push2                   
+  00003  76           MakeVector              
+  00004  0f           Return                  
+  00005  0f           Return                  
+
+function[27] "fullName" arguments=[]
+  00000  a0           PushVariable            variable-index=0    ; "f"
+  00001  a1           PushVariable            variable-index=1    ; "l"
+  00002  6c           Push2                   
+  00003  76           MakeVector              
+  00004  0f           Return                  
+  00005  0f           Return                  
+
+function[28] "exactly" arguments=vector(type=4,len=2)
+  00000  a0           PushVariable            variable-index=0    ; "b"
+  00001  0f           Return                  
+  00002  0f           Return                  
+
+function[29] "labels" arguments=[]
+  00000  e0           PushLiteral             literal-index=0     ; "hello"
+  00001  e1           PushLiteral             literal-index=1     ; constant(0x61627665) 'abve' above
+  00002  6b           Push1                   
+  00003  e2           PushLiteral             literal-index=2     ; constant(0x756e6472) 'undr' under
+  00004  e3           PushLiteral             literal-index=3     ; 9
+  00005  e4           PushLiteral             literal-index=4     ; "echo"
+  00006  65           PushTrue                
+  00007  e5           PushLiteral             literal-index=5     ; constant(0x7074737a) 'ptsz' size
+  00008  6d           Push3                   
+  00009  e6           PushLiteral             literal-index=6     ; 8
+  0000a  0c0007       MessageSend             literal-index=7     ; "shout"
+  0000d  45           GetData                 
+  0000e  b0           PopVariable             variable-index=0    ; "r"
+  0000f  4f           StoreResult             
+  00010  a0           PushVariable            variable-index=0    ; "r"
+  00011  e8           PushLiteral             literal-index=8     ; "!"
+  00012  25           Concatenate             
+  00013  e4           PushLiteral             literal-index=4     ; "echo"
+  00014  66           PushFalse               
+  00015  e1           PushLiteral             literal-index=1     ; constant(0x61627665) 'abve' above
+  00016  6b           Push1                   
+  00017  6b           Push1                   
+  00018  1e           Add                     
+  00019  e2           PushLiteral             literal-index=2     ; constant(0x756e6472) 'undr' under
+  0001a  e3           PushLiteral             literal-index=3     ; 9
+  0001b  e5           PushLiteral             literal-index=5     ; constant(0x7074737a) 'ptsz' size
+  0001c  6d           Push3                   
+  0001d  e6           PushLiteral             literal-index=6     ; 8
+  0001e  0c0007       MessageSend             literal-index=7     ; "shout"
+  00021  45           GetData                 
+  00022  b0           PopVariable             variable-index=0    ; "r"
+  00023  4f           StoreResult             
+  00024  2a           PushIt                  
+  00025  e9           PushLiteral             literal-index=9     ; "width"
+  00026  6c           Push2                   
+  00027  ea           PushLiteral             literal-index=10    ; "height"
+  00028  6d           Push3                   
+  00029  eb           PushLiteral             literal-index=11    ; 4
+  0002a  0e           MakeRecord              
+  0002b  6a           Push0                   
+  0002c  6a           Push0                   
+  0002d  6c           Push2                   
+  0002e  76           MakeVector              
+  0002f  6c           Push2                   
+  00030  2b000c       PositionalMessageSend   literal-index=12    ; "area"
+  00033  0f           Return                  
+  00034  0f           Return                  
+
+function[30] "names" arguments=vector(type=4,len=2)
+  00000  e0           PushLiteral             literal-index=0     ; "osatool"
+  00001  45           GetData                 
+  00002  b1           PopVariable             variable-index=1    ; "my name"
+  00003  4f           StoreResult             
+  00004  6c           Push2                   
+  00005  45           GetData                 
+  00006  b2           PopVariable             variable-index=2    ; "count"
+  00007  4f           StoreResult             
+  00008  6b           Push1                   
+  00009  6c           Push2                   
+  0000a  6d           Push3                   
+  0000b  6d           Push3                   
+  0000c  76           MakeVector              
+  0000d  45           GetData                 
+  0000e  5b           Dup                     
+  0000f  e1           PushLiteral             literal-index=1     ; constant(0x636f626a) 'cobj' item
+  00010  6b           Push1                   
+  00011  2f           MakeObjectAlias                             ; index
+  00012  45           GetData                 
+  00013  b3           PopVariable             variable-index=3    ; "st"
+  00014  5a           Pop                     
+  00015  5b           Dup                     
+  00016  e1           PushLiteral             literal-index=1     ; constant(0x636f626a) 'cobj' item
+  00017  6c           Push2                   
+  00018  2f           MakeObjectAlias                             ; index
+  00019  45           GetData                 
+  0001a  b4           PopVariable             variable-index=4    ; "relative"
+  0001b  5a           Pop                     
+  0001c  5b           Dup                     
+  0001d  e1           PushLiteral             literal-index=1     ; constant(0x636f626a) 'cobj' item
+  0001e  6d           Push3                   
+  0001f  2f           MakeObjectAlias                             ; index
+  00020  45           GetData                 
+  00021  b5           PopVariable             variable-index=5    ; "volume"
+  00022  5a           Pop                     
+  00023  4f           StoreResult             
+  00024  e2           PushLiteral             literal-index=2     ; "Ready?"
+  00025  45           GetData                 
+  00026  b6           PopVariable             variable-index=6    ; "start"
+  00027  4f           StoreResult             
+  00028  a6           PushVariable            variable-index=6    ; "start"
+  00029  e3           PushLiteral             literal-index=3     ; constant(0x64697370) 'disp' with icon
+  0002a  e4           PushLiteral             literal-index=4     ; constant(0x7374696300000001)
+  0002b  6c           Push2                   
+  0002c  0c0005       MessageSend             literal-index=5     ; event("syso","dlog","askr",0x00000000,"TEXT",0x00000000) display dialog
+  0002f  4f           StoreResult             
+  00030  e6           PushLiteral             literal-index=6     ; "Go"
+  00031  6b           Push1                   
+  00032  76           MakeVector              
+  00033  45           GetData                 
+  00034  b7           PopVariable             variable-index=7    ; "buttons"
+  00035  4f           StoreResult             
+  00036  a6           PushVariable            variable-index=6    ; "start"
+  00037  e7           PushLiteral             literal-index=7     ; constant(0x62746e73) 'btns' buttons
+  00038  a7           PushVariable            variable-index=7    ; "buttons"
+  00039  6c           Push2                   
+  0003a  0c0005       MessageSend             literal-index=5     ; event("syso","dlog","askr",0x00000000,"TEXT",0x00000000) display dialog
+  0003d  4f           StoreResult             
+  0003e  a0           PushVariable            variable-index=0    ; "x"
+  0003f  45           GetData                 
+  00040  b8           PopVariable             variable-index=8    ; "nearest"
+  00041  4f           StoreResult             
+  00042  a8           PushVariable            variable-index=8    ; "nearest"
+  00043  45           GetData                 
+  00044  b9           PopVariable             variable-index=9    ; "closest"
+  00045  4f           StoreResult             
+  00046  a0           PushVariable            variable-index=0    ; "x"
+  00047  e8           PushLiteral             literal-index=8     ; event("core","clon","****",0x00000000,"****",0x00009000) duplicate
+  00048  2c           MakeObjectAlias                             ; property
+  00049  47           CopyData                
+  0004a  4f           StoreResult             
+  0004b  a0           PushVariable            variable-index=0    ; "x"
+  0004c  e8           PushLiteral             literal-index=8     ; event("core","clon","****",0x00000000,"****",0x00009000) duplicate
+  0004d  2c           MakeObjectAlias                             ; property
+  0004e  46           SetData                 
+  0004f  4f           StoreResult             
+  00050  a1           PushVariable            variable-index=1    ; "my name"
+  00051  a2           PushVariable            variable-index=2    ; "count"
+  00052  a6           PushVariable            variable-index=6    ; "start"
+  00053  a7           PushVariable            variable-index=7    ; "buttons"
+  00054  a8           PushVariable            variable-index=8    ; "nearest"
+  00055  a9           PushVariable            variable-index=9    ; "closest"
+  00056  e9           PushLiteral             literal-index=9     ; 6
+  00057  76           MakeVector              
+  00058  0f           Return                  
+  00059  0f           Return                  
+
+function[31] "wordsAsVariables" arguments=vector(type=4,len=2)
+  00000  a0           PushVariable            variable-index=0
+  00001  45           GetData                 
+  00002  b2           PopVariable             variable-index=2
+  00003  4f           StoreResult             
+  00004  a2           PushVariable            variable-index=2
+  00005  c0           PushGlobal              literal-index=0     ; constant(0x70696478) 'pidx' index
+  00006  00           Equal                   
+  00007  1d0008       TestIf                  branch-target=0x10
+  0000a  a1           PushVariable            variable-index=1
+  0000b  45           GetData                 
+  0000c  0f           Return                  
+  0000d  590003       Jump                    branch-target=0x11
+  00010  68           PushUndefined           
+  00011  4f           StoreResult             
+  00012  a0           PushVariable            variable-index=0
+  00013  45           GetData                 
+  00014  2a           PushIt                  
+  00015  e1           PushLiteral             literal-index=1     ; constant(0x706e616d) 'pnam' name
+  00016  2c           MakeObjectAlias                             ; property
+  00017  45           GetData                 
+  00018  a2           PushVariable            variable-index=2
+  00019  45           GetData                 
+  0001a  c0           PushGlobal              literal-index=0     ; constant(0x70696478) 'pidx' index
+  0001b  45           GetData                 
+  0001c  a1           PushVariable            variable-index=1
+  0001d  45           GetData                 
+  0001e  e2           PushLiteral             literal-index=2     ; 5
+  0001f  76           MakeVector              
+  00020  0f           Return                  
+  00021  0f           Return                  
+
+function[32] "joined" arguments=vector(type=4,len=2)
+  00000  2a           PushIt                  
+  00001  e0           PushLiteral             literal-index=0     ; constant(0x7478646c) 'txdl' text item delimiters
+  00002  2c           MakeObjectAlias                             ; property
+  00003  45           GetData                 
+  00004  b2           PopVariable             variable-index=2    ; "saved"
+  00005  4f           StoreResult             
+  00006  a1           PushVariable            variable-index=1    ; "separator"
+  00007  2a           PushIt                  
+  00008  e0           PushLiteral             literal-index=0     ; constant(0x7478646c) 'txdl' text item delimiters
+  00009  2c           MakeObjectAlias                             ; property
+  0000a  46           SetData                 
+  0000b  4f           StoreResult             
+  0000c  a0           PushVariable            variable-index=0    ; "parts"
+  0000d  e1           PushLiteral             literal-index=1     ; constant(0x63747874) 'ctxt' text
+  0000e  26           Coerce                  
+  0000f  45           GetData                 
+  00010  b3           PopVariable             variable-index=3    ; "r"
+  00011  4f           StoreResult             
+  00012  a2           PushVariable            variable-index=2    ; "saved"
+  00013  2a           PushIt                  
+  00014  e0           PushLiteral             literal-index=0     ; constant(0x7478646c) 'txdl' text item delimiters
+  00015  2c           MakeObjectAlias                             ; property
+  00016  46           SetData                 
+  00017  4f           StoreResult             
+  00018  a3           PushVariable            variable-index=3    ; "r"
+  00019  0f           Return                  
+  0001a  0f           Return                  
+
+function[33] "pieces" arguments=[]
+  00000  e0           PushLiteral             literal-index=0     ; "ec"
+  00001  45           GetData                 
+  00002  b0           PopVariable             variable-index=0    ; "a"
+  00003  4f           StoreResult             
+  00004  a0           PushVariable            variable-index=0    ; "a"
+  00005  e1           PushLiteral             literal-index=1     ; "ho "
+  00006  25           Concatenate             
+  00007  e2           PushLiteral             literal-index=2     ; constant(0x6d69736363757261) 'misccura' current application
+  00008  120007       Tell                    signed-word=7
+  0000b  e3           PushLiteral             literal-index=3     ; 45
+  0000c  6a           Push0                   
+  0000d  0c0004       MessageSend             literal-index=4     ; event("syso","ntoc","TEXT",0x00001000,"shor",0x00000000) ASCII character
+  00010  55           EndTell                 
+  00011  25           Concatenate             
+  00012  e5           PushLiteral             literal-index=5     ; "n "
+  00013  25           Concatenate             
+  00014  c6           PushGlobal              literal-index=6     ; constant(0x71756f74) 'quot' quote
+  00015  25           Concatenate             
+  00016  e7           PushLiteral             literal-index=7     ; "osa"
+  00017  25           Concatenate             
+  00018  e8           PushLiteral             literal-index=8     ; "tool"
+  00019  25           Concatenate             
+  0001a  c6           PushGlobal              literal-index=6     ; constant(0x71756f74) 'quot' quote
+  0001b  25           Concatenate             
+  0001c  45           GetData                 
+  0001d  b1           PopVariable             variable-index=1    ; "b"
+  0001e  4f           StoreResult             
+  0001f  29           PushMe                  
+  00020  e9           PushLiteral             literal-index=9     ; constant(0x63686120) 'cha ' character
+  00021  ea           PushLiteral             literal-index=10    ; 111
+  00022  eb           PushLiteral             literal-index=11    ; constant(0x6b66726d49442020) 'kfrmID  '
+  00023  30           MakeObjectAlias                             ; key
+  00024  ec           PushLiteral             literal-index=12    ; "k"
+  00025  25           Concatenate             
+  00026  45           GetData                 
+  00027  b2           PopVariable             variable-index=2    ; "c"
+  00028  4f           StoreResult             
+  00029  2a           PushIt                  
+  0002a  ed           PushLiteral             literal-index=13    ; constant(0x54455854) 'TEXT' string
+  0002b  ee           PushLiteral             literal-index=14    ; 104
+  0002c  ef           PushLiteral             literal-index=15    ; 105
+  0002d  6c           Push2                   
+  0002e  76           MakeVector              
+  0002f  eb           PushLiteral             literal-index=11    ; constant(0x6b66726d49442020) 'kfrmID  '
+  00030  30           MakeObjectAlias                             ; key
+  00031  45           GetData                 
+  00032  b3           PopVariable             variable-index=3    ; "d"
+  00033  4f           StoreResult             
+  00034  a1           PushVariable            variable-index=1    ; "b"
+  00035  6a           Push0                   
+  00036  0c0010       MessageSend             literal-index=16    ; event("syso","exec","TEXT",0xffff8000,"TEXT",0x00000000) do shell script
+  00039  a2           PushVariable            variable-index=2    ; "c"
+  0003a  a3           PushVariable            variable-index=3    ; "d"
+  0003b  6d           Push3                   
+  0003c  76           MakeVector              
+  0003d  0f           Return                  
+  0003e  0f           Return                  
+
+function[34] "hiddenCharacters" arguments=[]
+  00000  e0           PushLiteral             literal-index=0     ; "Bonjour\u202f!"
+  00001  e1           PushLiteral             literal-index=1     ; "cu\u200drl"
+  00002  6c           Push2                   
+  00003  76           MakeVector              
+  00004  0f           Return                  
+  00005  0f           Return                  
+
+function[35] "finder" arguments=vector(type=4,len=2)
+  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
+  00001  1200b8       Tell                    signed-word=184
+  00004  2a           PushIt                  
+  00005  e1           PushLiteral             literal-index=1     ; constant(0x6465736b) 'desk' desktop
+  00006  2c           MakeObjectAlias                             ; property
+  00007  e2           PushLiteral             literal-index=2     ; constant(0x66696c65) 'file' file
+  00008  2d           MakeObjectAlias                             ; every
+  00009  e3           PushLiteral             literal-index=3     ; vector(type=19,len=0) it
+  0000a  5b           Dup                     
+  0000b  e4           PushLiteral             literal-index=4     ; constant(0x7074737a) 'ptsz' size
+  0000c  2c           MakeObjectAlias                             ; property
+  0000d  5c           GCSwap                  
+  0000e  5a           Pop                     
+  0000f  e5           PushLiteral             literal-index=5     ; 1024
+  00010  3a           MakeComp                                    ; GreaterThan
+  00011  31           MakeObjectAlias                             ; whose
+  00012  e6           PushLiteral             literal-index=6     ; constant(0x706e616d) 'pnam' name
+  00013  2c           MakeObjectAlias                             ; property
+  00014  45           GetData                 
+  00015  b1           PopVariable             variable-index=1    ; "bigFiles"
+  00016  4f           StoreResult             
+  00017  2a           PushIt                  
+  00018  e7           PushLiteral             literal-index=7     ; constant(0x686f6d65) 'home' home directory
+  00019  2c           MakeObjectAlias                             ; property
+  0001a  e8           PushLiteral             literal-index=8     ; constant(0x63666f6c) 'cfol'
+  0001b  2d           MakeObjectAlias                             ; every
+  0001c  e3           PushLiteral             literal-index=3     ; vector(type=19,len=0) it
+  0001d  5b           Dup                     
+  0001e  e6           PushLiteral             literal-index=6     ; constant(0x706e616d) 'pnam' name
+  0001f  2c           MakeObjectAlias                             ; property
+  00020  5c           GCSwap                  
+  00021  5a           Pop                     
+  00022  e9           PushLiteral             literal-index=9     ; "D"
+  00023  3e           MakeComp                                    ; StartsWith
+  00024  31           MakeObjectAlias                             ; whose
+  00025  6a           Push0                   
+  00026  0c000a       MessageSend             literal-index=10    ; event("core","cnte","****",0x00000000,"****",0x00001000) count
+  00029  45           GetData                 
+  0002a  b2           PopVariable             variable-index=2    ; "n"
+  0002b  4f           StoreResult             
+  0002c  2a           PushIt                  
+  0002d  e7           PushLiteral             literal-index=7     ; constant(0x686f6d65) 'home' home directory
+  0002e  2c           MakeObjectAlias                             ; property
+  0002f  e8           PushLiteral             literal-index=8     ; constant(0x63666f6c) 'cfol'
+  00030  eb           PushLiteral             literal-index=11    ; "Documents"
+  00031  2f           MakeObjectAlias                             ; index
+  00032  6a           Push0                   
+  00033  0c000c       MessageSend             literal-index=12    ; event("core","doex","null",0xffff8000,"obj ",0x00000000) exists
+  00036  1d0036       TestIf                  branch-target=0x6d
+  00039  2a           PushIt                  
+  0003a  ed           PushLiteral             literal-index=13    ; constant(0x6b6f636c) 'kocl'
+  0003b  ee           PushLiteral             literal-index=14    ; constant(0x62726f77) 'brow'
+  0003c  ef           PushLiteral             literal-index=15    ; constant(0x746f2020) 'to  ' to
+  0003d  2a           PushIt                  
+  0003e  e7           PushLiteral             literal-index=7     ; constant(0x686f6d65) 'home' home directory
+  0003f  2c           MakeObjectAlias                             ; property
+  00040  e8           PushLiteral             literal-index=8     ; constant(0x63666f6c) 'cfol'
+  00041  610010       PushLiteralExtended     literal-index=16    ; "Documents"
+  00044  2f           MakeObjectAlias                             ; index
+  00045  610011       PushLiteralExtended     literal-index=17    ; 4
+  00048  0c0012       MessageSend             literal-index=18    ; event("core","crel","****",0x00000000,"null",0x00009000) make
+  0004b  45           GetData                 
+  0004c  b3           PopVariable             variable-index=3    ; "w"
+  0004d  4f           StoreResult             
+  0004e  6a           Push0                   
+  0004f  6a           Push0                   
+  00050  610013       PushLiteralExtended     literal-index=19    ; 800
+  00053  610014       PushLiteralExtended     literal-index=20    ; 600
+  00056  610011       PushLiteralExtended     literal-index=17    ; 4
+  00059  76           MakeVector              
+  0005a  a3           PushVariable            variable-index=3    ; "w"
+  0005b  610015       PushLiteralExtended     literal-index=21    ; constant(0x70626e64) 'pbnd' bounds
+  0005e  2c           MakeObjectAlias                             ; property
+  0005f  46           SetData                 
+  00060  4f           StoreResult             
+  00061  610016       PushLiteralExtended     literal-index=22    ; constant(0x656376776c737677) 'ecvwlsvw'
+  00064  a3           PushVariable            variable-index=3    ; "w"
+  00065  610017       PushLiteralExtended     literal-index=23    ; constant(0x70766577) 'pvew'
+  00068  2c           MakeObjectAlias                             ; property
+  00069  46           SetData                 
+  0006a  590003       Jump                    branch-target=0x6e
+  0006d  68           PushUndefined           
+  0006e  4f           StoreResult             
+  0006f  2a           PushIt                  
+  00070  610018       PushLiteralExtended     literal-index=24    ; constant(0x6377696e) 'cwin' window
+  00073  610019       PushLiteralExtended     literal-index=25    ; 7
+  00076  61001a       PushLiteralExtended     literal-index=26    ; constant(0x6b66726d49442020) 'kfrmID  '
+  00079  30           MakeObjectAlias                             ; key
+  0007a  2a           PushIt                  
+  0007b  610018       PushLiteralExtended     literal-index=24    ; constant(0x6377696e) 'cwin' window
+  0007e  6b           Push1                   
+  0007f  2f           MakeObjectAlias                             ; index
+  00080  610018       PushLiteralExtended     literal-index=24    ; constant(0x6377696e) 'cwin' window
+  00083  34           MakeObjectAlias                             ; after
+  00084  2a           PushIt                  
+  00085  e7           PushLiteral             literal-index=7     ; constant(0x686f6d65) 'home' home directory
+  00086  2c           MakeObjectAlias                             ; property
+  00087  e8           PushLiteral             literal-index=8     ; constant(0x63666f6c) 'cfol'
+  00088  a0           PushVariable            variable-index=0    ; "title"
+  00089  2f           MakeObjectAlias                             ; index
+  0008a  2a           PushIt                  
+  0008b  e7           PushLiteral             literal-index=7     ; constant(0x686f6d65) 'home' home directory
+  0008c  2c           MakeObjectAlias                             ; property
+  0008d  e8           PushLiteral             literal-index=8     ; constant(0x63666f6c) 'cfol'
+  0008e  a0           PushVariable            variable-index=0    ; "title"
+  0008f  61001b       PushLiteralExtended     literal-index=27    ; constant(0x6b66726d6e616d65) 'kfrmname'
+  00092  30           MakeObjectAlias                             ; key
+  00093  610011       PushLiteralExtended     literal-index=17    ; 4
+  00096  76           MakeVector              
+  00097  45           GetData                 
+  00098  b4           PopVariable             variable-index=4    ; "others"
+  00099  4f           StoreResult             
+  0009a  a1           PushVariable            variable-index=1    ; "bigFiles"
+  0009b  a2           PushVariable            variable-index=2    ; "n"
+  0009c  a4           PushVariable            variable-index=4    ; "others"
+  0009d  2a           PushIt                  
+  0009e  e1           PushLiteral             literal-index=1     ; constant(0x6465736b) 'desk' desktop
+  0009f  2c           MakeObjectAlias                             ; property
+  000a0  5b           Dup                     
+  000a1  61001c       PushLiteralExtended     literal-index=28    ; constant(0x636f626a) 'cobj' item
+  000a4  5c           GCSwap                  
+  000a5  5b           Dup                     
+  000a6  5a           Pop                     
+  000a7  6b           Push1                   
+  000a8  5c           GCSwap                  
+  000a9  5a           Pop                     
+  000aa  6c           Push2                   
+  000ab  32           MakeObjectAlias                             ; range
+  000ac  45           GetData                 
+  000ad  2a           PushIt                  
+  000ae  61001d       PushLiteralExtended     literal-index=29    ; constant(0x7364736b) 'sdsk'
+  000b1  2c           MakeObjectAlias                             ; property
+  000b2  e6           PushLiteral             literal-index=6     ; constant(0x706e616d) 'pnam' name
+  000b3  2c           MakeObjectAlias                             ; property
+  000b4  45           GetData                 
+  000b5  61001e       PushLiteralExtended     literal-index=30    ; 5
+  000b8  76           MakeVector              
+  000b9  0f           Return                  
+  000ba  55           EndTell                 
+  000bb  0f           Return                  
+
+function[36] "systemEvents" arguments=[]
+  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",00000000015c000200010c4d6163696e746f736820484400...) application "System Events"
+  00001  12002d       Tell                    signed-word=45
+  00004  2a           PushIt                  
+  00005  e1           PushLiteral             literal-index=1     ; constant(0x70726373) 'prcs'
+  00006  6b           Push1                   
+  00007  2f           MakeObjectAlias                             ; index
+  00008  e2           PushLiteral             literal-index=2     ; vector(type=19,len=0) it
+  00009  5b           Dup                     
+  0000a  e3           PushLiteral             literal-index=3     ; constant(0x70697366) 'pisf' frontmost
+  0000b  2c           MakeObjectAlias                             ; property
+  0000c  5c           GCSwap                  
+  0000d  5a           Pop                     
+  0000e  65           PushTrue                
+  0000f  38           MakeComp                                    ; Equal
+  00010  31           MakeObjectAlias                             ; whose
+  00011  120014       Tell                    signed-word=20
+  00014  e4           PushLiteral             literal-index=4     ; "s"
+  00015  e5           PushLiteral             literal-index=5     ; constant(0x6661616c) 'faal'
+  00016  e6           PushLiteral             literal-index=6     ; constant(0x654d64734b636d64) 'eMdsKcmd' command down
+  00017  e7           PushLiteral             literal-index=7     ; constant(0x654d64734b736674) 'eMdsKsft' shift down
+  00018  6c           Push2                   
+  00019  76           MakeVector              
+  0001a  6c           Push2                   
+  0001b  0c0008       MessageSend             literal-index=8     ; event("prcs","kprs","null",0xffff8000,"ctxt",0x00000000) keystroke
+  0001e  4f           StoreResult             
+  0001f  2a           PushIt                  
+  00020  e9           PushLiteral             literal-index=9     ; constant(0x6377696e) 'cwin' window
+  00021  2d           MakeObjectAlias                             ; every
+  00022  ea           PushLiteral             literal-index=10    ; constant(0x706e616d) 'pnam' name
+  00023  2c           MakeObjectAlias                             ; property
+  00024  45           GetData                 
+  00025  b0           PopVariable             variable-index=0    ; "titles"
+  00026  55           EndTell                 
+  00027  4f           StoreResult             
+  00028  2a           PushIt                  
+  00029  eb           PushLiteral             literal-index=11    ; constant(0x61707270) 'aprp'
+  0002a  2c           MakeObjectAlias                             ; property
+  0002b  ec           PushLiteral             literal-index=12    ; constant(0x74686d65) 'thme'
+  0002c  2c           MakeObjectAlias                             ; property
+  0002d  45           GetData                 
+  0002e  b1           PopVariable             variable-index=1    ; "isDark"
+  0002f  55           EndTell                 
+  00030  4f           StoreResult             
+  00031  a0           PushVariable            variable-index=0    ; "titles"
+  00032  a1           PushVariable            variable-index=1    ; "isDark"
+  00033  6c           Push2                   
+  00034  76           MakeVector              
+  00035  0f           Return                  
+  00036  0f           Return                  
+
+function[37] "textEdit" arguments=[]
+  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",000000000138000200010c4d6163696e746f736820484400...) application "TextEdit"
+  00001  e1           PushLiteral             literal-index=1     ; constant(0x7072756e) 'prun' running
+  00002  2c           MakeObjectAlias                             ; property
+  00003  65           PushTrue                
+  00004  01           NotEqual                
+  00005  1d0007       TestIf                  branch-target=0xd
+  00008  e2           PushLiteral             literal-index=2     ; constant(0x6d736e67) 'msng' missing value
+  00009  0f           Return                  
+  0000a  590003       Jump                    branch-target=0xe
+  0000d  68           PushUndefined           
+  0000e  4f           StoreResult             
+  0000f  e0           PushLiteral             literal-index=0     ; descriptor("alis",000000000138000200010c4d6163696e746f736820484400...) application "TextEdit"
+  00010  12004e       Tell                    signed-word=78
+  00013  2a           PushIt                  
+  00014  e3           PushLiteral             literal-index=3     ; constant(0x646f6375) 'docu' document
+  00015  6b           Push1                   
+  00016  2f           MakeObjectAlias                             ; index
+  00017  e4           PushLiteral             literal-index=4     ; constant(0x63747874) 'ctxt' text
+  00018  2d           MakeObjectAlias                             ; every
+  00019  e5           PushLiteral             literal-index=5     ; constant(0x63776f72) 'cwor' word
+  0001a  6b           Push1                   
+  0001b  2f           MakeObjectAlias                             ; index
+  0001c  e6           PushLiteral             literal-index=6     ; constant(0x636f6c72) 'colr' color
+  0001d  2c           MakeObjectAlias                             ; property
+  0001e  45           GetData                 
+  0001f  b0           PopVariable             variable-index=0    ; "a"
+  00020  4f           StoreResult             
+  00021  2a           PushIt                  
+  00022  e3           PushLiteral             literal-index=3     ; constant(0x646f6375) 'docu' document
+  00023  6b           Push1                   
+  00024  2f           MakeObjectAlias                             ; index
+  00025  e4           PushLiteral             literal-index=4     ; constant(0x63747874) 'ctxt' text
+  00026  2d           MakeObjectAlias                             ; every
+  00027  e5           PushLiteral             literal-index=5     ; constant(0x63776f72) 'cwor' word
+  00028  6b           Push1                   
+  00029  2f           MakeObjectAlias                             ; index
+  0002a  120007       Tell                    signed-word=7
+  0002d  2a           PushIt                  
+  0002e  e6           PushLiteral             literal-index=6     ; constant(0x636f6c72) 'colr' color
+  0002f  2c           MakeObjectAlias                             ; property
+  00030  45           GetData                 
+  00031  b1           PopVariable             variable-index=1    ; "b"
+  00032  55           EndTell                 
+  00033  4f           StoreResult             
+  00034  2a           PushIt                  
+  00035  e3           PushLiteral             literal-index=3     ; constant(0x646f6375) 'docu' document
+  00036  6b           Push1                   
+  00037  2f           MakeObjectAlias                             ; index
+  00038  e6           PushLiteral             literal-index=6     ; constant(0x636f6c72) 'colr' color
+  00039  2d           MakeObjectAlias                             ; every
+  0003a  2a           PushIt                  
+  0003b  e3           PushLiteral             literal-index=3     ; constant(0x646f6375) 'docu' document
+  0003c  6b           Push1                   
+  0003d  2f           MakeObjectAlias                             ; index
+  0003e  5b           Dup                     
+  0003f  e6           PushLiteral             literal-index=6     ; constant(0x636f6c72) 'colr' color
+  00040  5c           GCSwap                  
+  00041  5b           Dup                     
+  00042  5a           Pop                     
+  00043  6b           Push1                   
+  00044  5c           GCSwap                  
+  00045  5a           Pop                     
+  00046  6c           Push2                   
+  00047  32           MakeObjectAlias                             ; range
+  00048  6c           Push2                   
+  00049  76           MakeVector              
+  0004a  45           GetData                 
+  0004b  b2           PopVariable             variable-index=2    ; "c"
+  0004c  4f           StoreResult             
+  0004d  a0           PushVariable            variable-index=0    ; "a"
+  0004e  a1           PushVariable            variable-index=1    ; "b"
+  0004f  a2           PushVariable            variable-index=2    ; "c"
+  00050  2a           PushIt                  
+  00051  5b           Dup                     
+  00052  e3           PushLiteral             literal-index=3     ; constant(0x646f6375) 'docu' document
+  00053  5c           GCSwap                  
+  00054  5b           Dup                     
+  00055  5a           Pop                     
+  00056  6b           Push1                   
+  00057  5c           GCSwap                  
+  00058  5a           Pop                     
+  00059  6c           Push2                   
+  0005a  32           MakeObjectAlias                             ; range
+  0005b  45           GetData                 
+  0005c  e7           PushLiteral             literal-index=7     ; 4
+  0005d  76           MakeVector              
+  0005e  0f           Return                  
+  0005f  55           EndTell                 
+  00060  0f           Return                  
+
+function[38] "wordsOf" arguments=vector(type=4,len=2)
+  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
+  00001  5a           Pop                     
+  00002  2a           PushIt                  
+  00003  e1           PushLiteral             literal-index=1     ; constant(0x66767467) 'fvtg'
+  00004  2c           MakeObjectAlias                             ; property
+  00005  120009       Tell                    signed-word=9
+  00008  2a           PushIt                  
+  00009  e2           PushLiteral             literal-index=2     ; constant(0x62726f77) 'brow'
+  0000a  2d           MakeObjectAlias                             ; every
+  0000b  e3           PushLiteral             literal-index=3     ; constant(0x706e616d) 'pnam' name
+  0000c  2c           MakeObjectAlias                             ; property
+  0000d  45           GetData                 
+  0000e  b1           PopVariable             variable-index=1    ; "n"
+  0000f  55           EndTell                 
+  00010  4f           StoreResult             
+  00011  29           PushMe                  
+  00012  e4           PushLiteral             literal-index=4     ; constant(0x63617070) 'capp' application
+  00013  e5           PushLiteral             literal-index=5     ; "com.apple.finder"
+  00014  e6           PushLiteral             literal-index=6     ; constant(0x6b66726d49442020) 'kfrmID  '
+  00015  30           MakeObjectAlias                             ; key
+  00016  120009       Tell                    signed-word=9
+  00019  2a           PushIt                  
+  0001a  e7           PushLiteral             literal-index=7     ; constant(0x7364736b) 'sdsk'
+  0001b  2c           MakeObjectAlias                             ; property
+  0001c  e3           PushLiteral             literal-index=3     ; constant(0x706e616d) 'pnam' name
+  0001d  2c           MakeObjectAlias                             ; property
+  0001e  45           GetData                 
+  0001f  b2           PopVariable             variable-index=2    ; "m"
+  00020  55           EndTell                 
+  00021  4f           StoreResult             
+  00022  67           PushEmpty               
+  00023  e8           PushLiteral             literal-index=8     ; pair(constant(0x636f6e73726d7465),...)
+  00024  13000d       Consider                branch-target=0x32
+  00027  e0           PushLiteral             literal-index=0     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
+  00028  120007       Tell                    signed-word=7
+  0002b  2a           PushIt                  
+  0002c  6a           Push0                   
+  0002d  0c0009       MessageSend             literal-index=9     ; event("misc","actv","null",0xffff8000,"obj ",0xffff8000) activate
+  00030  55           EndTell                 
+  00031  56           EndConsider             
+  00032  4f           StoreResult             
+  00033  a1           PushVariable            variable-index=1    ; "n"
+  00034  a2           PushVariable            variable-index=2    ; "m"
+  00035  6c           Push2                   
+  00036  76           MakeVector              
+  00037  0f           Return                  
+  00038  0f           Return                  
+
+function[39] "rawCodes" arguments=vector(type=4,len=2)
+  00000  6c           Push2                   
+  00001  e0           PushLiteral             literal-index=0     ; constant(0x6b66696c) 'kfil'
+  00002  a0           PushVariable            variable-index=0    ; "v"
+  00003  e1           PushLiteral             literal-index=1     ; constant(0x706e616d) 'pnam' name
+  00004  a0           PushVariable            variable-index=0    ; "v"
+  00005  e2           PushLiteral             literal-index=2     ; 4
+  00006  0c0003       MessageSend             literal-index=3     ; event("abcd","efgh","****",0x00000000,"****",0x00009000)
+  00009  4f           StoreResult             
+  0000a  2a           PushIt                  
+  0000b  e4           PushLiteral             literal-index=4     ; constant(0x666c6167) 'flag'
+  0000c  65           PushTrue                
+  0000d  e5           PushLiteral             literal-index=5     ; constant(0x6e6f7065) 'nope'
+  0000e  66           PushFalse               
+  0000f  e2           PushLiteral             literal-index=2     ; 4
+  00010  0c0003       MessageSend             literal-index=3     ; event("abcd","efgh","****",0x00000000,"****",0x00009000)
+  00013  4f           StoreResult             
+  00014  a0           PushVariable            variable-index=0    ; "v"
+  00015  e6           PushLiteral             literal-index=6     ; constant(0x64617461) 'data' with data
+  00016  6c           Push2                   
+  00017  6c           Push2                   
+  00018  0c0007       MessageSend             literal-index=7     ; event("core","setd","null",0x00008000,"****",0x00001000) set
+  0001b  4f           StoreResult             
+  0001c  a0           PushVariable            variable-index=0    ; "v"
+  0001d  e1           PushLiteral             literal-index=1     ; constant(0x706e616d) 'pnam' name
+  0001e  26           Coerce                  
+  0001f  45           GetData                 
+  00020  b1           PopVariable             variable-index=1    ; "r"
+  00021  4f           StoreResult             
+  00022  a0           PushVariable            variable-index=0    ; "v"
+  00023  e8           PushLiteral             literal-index=8     ; constant(0x63747874) 'ctxt' text
+  00024  e9           PushLiteral             literal-index=9     ; 5
+  00025  ea           PushLiteral             literal-index=10    ; constant(0x6b66726d49442020) 'kfrmID  '
+  00026  30           MakeObjectAlias                             ; key
+  00027  45           GetData                 
+  00028  b1           PopVariable             variable-index=1    ; "r"
+  00029  4f           StoreResult             
+  0002a  eb           PushLiteral             literal-index=11    ; constant(0x2a2a2a2a79657320) '****yes '
+  0002b  45           GetData                 
+  0002c  b1           PopVariable             variable-index=1    ; "r"
+  0002d  4f           StoreResult             
+  0002e  a0           PushVariable            variable-index=0    ; "v"
+  0002f  ec           PushLiteral             literal-index=12    ; constant(0x70414c4c) 'pALL'
+  00030  2c           MakeObjectAlias                             ; property
+  00031  45           GetData                 
+  00032  b1           PopVariable             variable-index=1    ; "r"
+  00033  4f           StoreResult             
+  00034  a1           PushVariable            variable-index=1    ; "r"
+  00035  ed           PushLiteral             literal-index=13    ; constant(0x61626364) 'abcd'
+  00036  ee           PushLiteral             literal-index=14    ; constant(0x2a2a2a2a7778797a) '****wxyz'
+  00037  ef           PushLiteral             literal-index=15    ; constant(0x616263646e6f2020) 'abcdno  '
+  00038  5f0010       PushGlobalExtended      literal-index=16    ; constant(0x72657420) 'ret ' return
+  0003b  45           GetData                 
+  0003c  e9           PushLiteral             literal-index=9     ; 5
+  0003d  76           MakeVector              
+  0003e  0f           Return                  
+  0003f  0f           Return                  
+
+function[40] "additions" arguments=vector(type=4,len=2)
+  00000  e0           PushLiteral             literal-index=0     ; "a"
+  00001  e1           PushLiteral             literal-index=1     ; "b"
+  00002  6c           Push2                   
+  00003  76           MakeVector              
+  00004  e2           PushLiteral             literal-index=2     ; constant(0x70726d70) 'prmp' with prompt
+  00005  e3           PushLiteral             literal-index=3     ; "Which one?"
+  00006  e4           PushLiteral             literal-index=4     ; constant(0x696e534c) 'inSL' default items
+  00007  e5           PushLiteral             literal-index=5     ; "a"
+  00008  6b           Push1                   
+  00009  76           MakeVector              
+  0000a  e6           PushLiteral             literal-index=6     ; constant(0x6d6c736c) 'mlsl' multiple selections allowed
+  0000b  65           PushTrue                
+  0000c  e7           PushLiteral             literal-index=7     ; constant(0x656d704c) 'empL' empty selection allowed
+  0000d  66           PushFalse               
+  0000e  e8           PushLiteral             literal-index=8     ; 8
+  0000f  0c0009       MessageSend             literal-index=9     ; event("gtqp","chlt","ns  ",0x00004000,"ns  ",0x00004000) choose from list
+  00012  45           GetData                 
+  00013  b1           PopVariable             variable-index=1    ; "picked"
+  00014  4f           StoreResult             
+  00015  ea           PushLiteral             literal-index=10    ; constant(0x6166646d6465736b) 'afdmdesk' desktop folder
+  00016  eb           PushLiteral             literal-index=11    ; constant(0x66726f6d) 'from' from
+  00017  ec           PushLiteral             literal-index=12    ; constant(0x666c646d666c6475) 'fldmfldu' user domain
+  00018  ed           PushLiteral             literal-index=13    ; constant(0x72747970) 'rtyp' as
+  00019  ee           PushLiteral             literal-index=14    ; constant(0x63747874) 'ctxt' text
+  0001a  ef           PushLiteral             literal-index=15    ; 4
+  0001b  0c0010       MessageSend             literal-index=16    ; event("ears","ffdr","alis",0x00000000,"afdr",0x00002000) path to
+  0001e  45           GetData                 
+  0001f  b2           PopVariable             variable-index=2    ; "desk"
+  00020  4f           StoreResult             
+  00021  610011       PushLiteralExtended     literal-index=17    ; constant(0x6d69736363757261) 'misccura' current application
+  00024  120013       Tell                    signed-word=19
+  00027  2a           PushIt                  
+  00028  610012       PushLiteralExtended     literal-index=18    ; constant(0x70736f66) 'psof' of
+  0002b  610013       PushLiteralExtended     literal-index=19    ; "an"
+  0002e  610014       PushLiteralExtended     literal-index=20    ; constant(0x7073696e) 'psin' in
+  00031  610015       PushLiteralExtended     literal-index=21    ; "banana"
+  00034  ef           PushLiteral             literal-index=15    ; 4
+  00035  0c0016       MessageSend             literal-index=22    ; event("syso","offs","long",0x00000000,"null",0xffff8000) offset
+  00038  55           EndTell                 
+  00039  45           GetData                 
+  0003a  b3           PopVariable             variable-index=3    ; "n"
+  0003b  4f           StoreResult             
+  0003c  610011       PushLiteralExtended     literal-index=17    ; constant(0x6d69736363757261) 'misccura' current application
+  0003f  120019       Tell                    signed-word=25
+  00042  2a           PushIt                  
+  00043  610012       PushLiteralExtended     literal-index=18    ; constant(0x70736f66) 'psof' of
+  00046  610017       PushLiteralExtended     literal-index=23    ; "o"
+  00049  610014       PushLiteralExtended     literal-index=20    ; constant(0x7073696e) 'psin' in
+  0004c  620001000a   PushParentVariable      parent-depth=1, variable-index=10   ; "settings"
+  00051  610018       PushLiteralExtended     literal-index=24    ; constant(0x706e616d) 'pnam' name
+  00054  2c           MakeObjectAlias                             ; property
+  00055  ef           PushLiteral             literal-index=15    ; 4
+  00056  0c0016       MessageSend             literal-index=22    ; event("syso","offs","long",0x00000000,"null",0xffff8000) offset
+  00059  55           EndTell                 
+  0005a  45           GetData                 
+  0005b  b3           PopVariable             variable-index=3    ; "n"
+  0005c  4f           StoreResult             
+  0005d  610011       PushLiteralExtended     literal-index=17    ; constant(0x6d69736363757261) 'misccura' current application
+  00060  12000b       Tell                    signed-word=11
+  00063  a3           PushVariable            variable-index=3    ; "n"
+  00064  610019       PushLiteralExtended     literal-index=25    ; 64
+  00067  1e           Add                     
+  00068  6a           Push0                   
+  00069  0c001a       MessageSend             literal-index=26    ; event("syso","ntoc","TEXT",0x00001000,"shor",0x00000000) ASCII character
+  0006c  55           EndTell                 
+  0006d  45           GetData                 
+  0006e  b4           PopVariable             variable-index=4    ; "letter"
+  0006f  4f           StoreResult             
+  00070  610011       PushLiteralExtended     literal-index=17    ; constant(0x6d69736363757261) 'misccura' current application
+  00073  12000f       Tell                    signed-word=15
+  00076  61001b       PushLiteralExtended     literal-index=27    ; 2.5
+  00079  61001c       PushLiteralExtended     literal-index=28    ; constant(0x64697265) 'dire' rounding
+  0007c  61001d       PushLiteralExtended     literal-index=29    ; constant(0x6f6c6965726e6455) 'olierndU' up
+  0007f  6c           Push2                   
+  00080  0c001e       MessageSend             literal-index=30    ; event("syso","rond","long",0x00000000,"doub",0x00002000) round
+  00083  55           EndTell                 
+  00084  45           GetData                 
+  00085  b5           PopVariable             variable-index=5    ; "r"
+  00086  4f           StoreResult             
+  00087  610011       PushLiteralExtended     literal-index=17    ; constant(0x6d69736363757261) 'misccura' current application
+  0008a  12000f       Tell                    signed-word=15
+  0008d  2a           PushIt                  
+  0008e  eb           PushLiteral             literal-index=11    ; constant(0x66726f6d) 'from' from
+  0008f  6b           Push1                   
+  00090  61001f       PushLiteralExtended     literal-index=31    ; constant(0x746f2020) 'to  ' to
+  00093  610020       PushLiteralExtended     literal-index=32    ; 6
+  00096  ef           PushLiteral             literal-index=15    ; 4
+  00097  0c0021       MessageSend             literal-index=33    ; event("syso","rand","nmbr",0x00000000,"nmbr",0xffffa000) random number
+  0009a  55           EndTell                 
+  0009b  45           GetData                 
+  0009c  b6           PopVariable             variable-index=6    ; "six"
+  0009d  4f           StoreResult             
+  0009e  610022       PushLiteralExtended     literal-index=34    ; "Done"
+  000a1  610023       PushLiteralExtended     literal-index=35    ; constant(0x61707072) 'appr' with title
+  000a4  610024       PushLiteralExtended     literal-index=36    ; "osatool"
+  000a7  610025       PushLiteralExtended     literal-index=37    ; constant(0x73756274) 'subt' subtitle
+  000aa  610026       PushLiteralExtended     literal-index=38    ; "showcase"
+  000ad  ef           PushLiteral             literal-index=15    ; 4
+  000ae  0c0027       MessageSend             literal-index=39    ; event("syso","notf","null",0xffff8000,"TEXT",0xffff8000) display notification
+  000b1  4f           StoreResult             
+  000b2  610028       PushLiteralExtended     literal-index=40    ; "date"
+  000b5  ee           PushLiteral             literal-index=14    ; constant(0x63747874) 'ctxt' text
+  000b6  26           Coerce                  
+  000b7  6a           Push0                   
+  000b8  0c0029       MessageSend             literal-index=41    ; event("syso","exec","TEXT",0xffff8000,"TEXT",0x00000000) do shell script
+  000bb  45           GetData                 
+  000bc  b7           PopVariable             variable-index=7    ; "t"
+  000bd  4f           StoreResult             
+  000be  a7           PushVariable            variable-index=7    ; "t"
+  000bf  61002a       PushLiteralExtended     literal-index=42    ; constant(0x7265666e) 'refn' to
+  000c2  a0           PushVariable            variable-index=0    ; "f"
+  000c3  61002b       PushLiteralExtended     literal-index=43    ; constant(0x616c6973) 'alis' alias
+  000c6  26           Coerce                  
+  000c7  6c           Push2                   
+  000c8  0c002c       MessageSend             literal-index=44    ; event("rdwr","writ","null",0xffff8000,"****",0x00000000) write
+  000cb  4f           StoreResult             
+  000cc  a1           PushVariable            variable-index=1    ; "picked"
+  000cd  a2           PushVariable            variable-index=2    ; "desk"
+  000ce  a3           PushVariable            variable-index=3    ; "n"
+  000cf  a4           PushVariable            variable-index=4    ; "letter"
+  000d0  a5           PushVariable            variable-index=5    ; "r"
+  000d1  a6           PushVariable            variable-index=6    ; "six"
+  000d2  2a           PushIt                  
+  000d3  6a           Push0                   
+  000d4  0c002d       MessageSend             literal-index=45    ; event("misc","curd","ldt ",0x00001000,"null",0xffff8000) current date
+  000d7  6c           Push2                   
+  000d8  5f002e       PushGlobalExtended      literal-index=46    ; constant(0x64617973) 'days' days
+  000db  20           Multiply                
+  000dc  1e           Add                     
+  000dd  61002f       PushLiteralExtended     literal-index=47    ; 7
+  000e0  76           MakeVector              
+  000e1  0f           Return                  
+  000e2  0f           Return                  
+
+function[41] "tableView_objectValueForTableColumn_row_" arguments=vector(type=4,len=2)
+  00000  e0           PushLiteral             literal-index=0     ; constant(0x6d69736363757261) 'misccura' current application
+  00001  e1           PushLiteral             literal-index=1     ; "NSString"
+  00002  2c           MakeObjectAlias                             ; property
+  00003  e2           PushLiteral             literal-index=2     ; "a b"
+  00004  6b           Push1                   
+  00005  2b0003       PositionalMessageSend   literal-index=3     ; "stringWithString_"
+  00008  45           GetData                 
+  00009  b3           PopVariable             variable-index=3    ; "phrase"
+  0000a  4f           StoreResult             
+  0000b  a3           PushVariable            variable-index=3    ; "phrase"
+  0000c  e4           PushLiteral             literal-index=4     ; " "
+  0000d  6b           Push1                   
+  0000e  2b0005       PositionalMessageSend   literal-index=5     ; "componentsSeparatedByString_"
+  00011  45           GetData                 
+  00012  b4           PopVariable             variable-index=4    ; "parts"
+  00013  4f           StoreResult             
+  00014  e0           PushLiteral             literal-index=0     ; constant(0x6d69736363757261) 'misccura' current application
+  00015  e1           PushLiteral             literal-index=1     ; "NSString"
+  00016  2c           MakeObjectAlias                             ; property
+  00017  e6           PushLiteral             literal-index=6     ; "%@ %@"
+  00018  a3           PushVariable            variable-index=3    ; "phrase"
+  00019  a2           PushVariable            variable-index=2    ; "r"
+  0001a  6d           Push3                   
+  0001b  2b0007       PositionalMessageSend   literal-index=7     ; "stringWithFormat_"
+  0001e  45           GetData                 
+  0001f  b5           PopVariable             variable-index=5    ; "both"
+  00020  4f           StoreResult             
+  00021  17001b       LinkRepeat              branch-target=0x3d
+  00024  a4           PushVariable            variable-index=4    ; "parts"
+  00025  5b           Dup                     
+  00026  e8           PushLiteral             literal-index=8     ; constant(0x6b6f636c) 'kocl'
+  00027  e9           PushLiteral             literal-index=9     ; constant(0x636f626a) 'cobj' item
+  00028  6c           Push2                   
+  00029  0c000a       MessageSend             literal-index=10    ; event("core","cnte","****",0x00000000,"****",0x00001000) count
+  0002c  6b           Push1                   
+  0002d  68           PushUndefined           
+  0002e  1b0006       RepeatInCollection      variable-index=6    ; "part"
+  00031  a0           PushVariable            variable-index=0    ; "table"
+  00032  a6           PushVariable            variable-index=6    ; "part"
+  00033  eb           PushLiteral             literal-index=11    ; constant(0x6d736e67) 'msng' missing value
+  00034  6c           Push2                   
+  00035  2b000c       PositionalMessageSend   literal-index=12    ; "addObject_error_"
+  00038  5b           Dup                     
+  00039  4f           StoreResult             
+  0003a  59fff3       Jump                    branch-target=0x2e
+  0003d  4f           StoreResult             
+  0003e  a4           PushVariable            variable-index=4    ; "parts"
+  0003f  a2           PushVariable            variable-index=2    ; "r"
+  00040  6b           Push1                   
+  00041  1f           Subtract                
+  00042  6b           Push1                   
+  00043  2b000d       PositionalMessageSend   literal-index=13    ; "objectAtIndex_"
+  00046  ee           PushLiteral             literal-index=14    ; constant(0x63747874) 'ctxt' text
+  00047  26           Coerce                  
+  00048  0f           Return                  
+  00049  0f           Return                  
+
+function[42] "counted" arguments=[]
+  00000  2a           PushIt                  
+  00001  6a           Push0                   
+  00002  0c0000       MessageSend             literal-index=0     ; event("misc","curd","ldt ",0x00001000,"null",0xffff8000) current date
+  00005  45           GetData                 
+  00006  d1           PopGlobal               literal-index=1     ; "lastCall"
+  00007  4f           StoreResult             
+  00008  620001000f   PushParentVariable      parent-depth=1, variable-index=15   ; "calls"
+  0000d  6b           Push1                   
+  0000e  1e           Add                     
+  0000f  45           GetData                 
+  00010  630001000f   PopParentVariable       parent-depth=1, variable-index=15   ; "calls"
+  00015  4f           StoreResult             
+  00016  620001000f   PushParentVariable      parent-depth=1, variable-index=15   ; "calls"
+  0001b  0f           Return                  
+  0001c  0f           Return                  
+
+function[43] event("aevt","odoc","null",0x00008000,"alis",0x00001000) arguments="droppedItems"
+  00000  17001b       LinkRepeat              branch-target=0x1c
+  00003  a0           PushVariable            variable-index=0    ; "droppedItems"
+  00004  5b           Dup                     
+  00005  e0           PushLiteral             literal-index=0     ; constant(0x6b6f636c) 'kocl'
+  00006  e1           PushLiteral             literal-index=1     ; constant(0x636f626a) 'cobj' item
+  00007  6c           Push2                   
+  00008  0c0002       MessageSend             literal-index=2     ; event("core","cnte","****",0x00000000,"****",0x00001000) count
+  0000b  6b           Push1                   
+  0000c  68           PushUndefined           
+  0000d  1b0001       RepeatInCollection      variable-index=1    ; "anItem"
+  00010  a1           PushVariable            variable-index=1    ; "anItem"
+  00011  e3           PushLiteral             literal-index=3     ; constant(0x70737870) 'psxp' POSIX path
+  00012  2c           MakeObjectAlias                             ; property
+  00013  6a           Push0                   
+  00014  0c0004       MessageSend             literal-index=4     ; event("ascr","cmnt","****",0x00000000,"****",0x00009000) log
+  00017  5b           Dup                     
+  00018  4f           StoreResult             
+  00019  59fff3       Jump                    branch-target=0xd
+  0001c  0f           Return                  
+
+function[44] event("misc","idle","nmbr",0x00000000,"null",0xffff9000) arguments=nil
+  00000  e0           PushLiteral             literal-index=0     ; 60
+  00001  0f           Return                  
+  00002  0f           Return                  
+
+function[45] event("aevt","quit","null",0xffff8000,"null",0xffff9000) arguments=nil
+  00000  29           PushMe                  
+  00001  6a           Push0                   
+  00002  64           PushNext                
+  00003  2a           PushIt                  
+  00004  100000       Continue                literal-index=0     ; event("aevt","quit","null",0xffff8000,"null",0xffff9000) quit
+  00007  0f           Return                  
+
+function[49] "newTally" arguments=vector(type=4,len=2)
+  00000  e0           PushLiteral             literal-index=0     ; "tally"
+  00001  e1           PushLiteral             literal-index=1     ; statement(type=0,span=0:0)
+  00002  4b0002       DefineActor             literal-index=2     ; vector(type=17,len=7) handler
+  00005  53           EndDefineActor          
+  00006  b1           PopVariable             variable-index=1    ; "tally"
+  00007  4f           StoreResult             
+  00008  a1           PushVariable            variable-index=1    ; "tally"
+  00009  0f           Return                  
+  0000a  0f           Return                  
+
+function[2] event("ascr","init","****",0x00000000,"****",0x00009000) arguments=nil path=function[49].literal[2]
+  00000  6200010000   PushParentVariable      parent-depth=1, variable-index=0    ; "initial"
+  00005  6c           Push2                   
+  00006  20           Multiply                
+  00007  b0           PopVariable             variable-index=0    ; "sum"
+  00008  4f           StoreResult             
+  00009  4c0001       DefineProcedure         literal-index=1     ; vector(type=16,len=7) handler
+  0000c  0f           Return                  
+
+function[1] "add" arguments=vector(type=4,len=2) path=function[49].literal[2].literal[1]
+  00000  6200010000   PushParentVariable      parent-depth=1, variable-index=0    ; "sum"
+  00005  a0           PushVariable            variable-index=0    ; "n"
+  00006  1e           Add                     
+  00007  45           GetData                 
+  00008  6300010000   PopParentVariable       parent-depth=1, variable-index=0    ; "sum"
+  0000d  4f           StoreResult             
+  0000e  6200010000   PushParentVariable      parent-depth=1, variable-index=0    ; "sum"
+  00013  0f           Return                  
+  00014  0f           Return                  
+
+function[51] event("aevt","oapp","null",0x00008000,"****",0x00009000) arguments=nil
+  00000  620001002d   PushParentVariable      parent-depth=1, variable-index=45   ; "Square"
+  00005  6a           Push0                   
+  00006  2b0000       PositionalMessageSend   literal-index=0     ; "describe"
+  00009  0f           Return                  
+  0000a  0f           Return                  
+
+function[3] "describe" arguments=[] owner="Shape" path=root[46].vector[4][3]
+  00000  e0           PushLiteral             literal-index=0     ; "a shape with "
+  00001  29           PushMe                  
+  00002  e1           PushLiteral             literal-index=1     ; "sides"
+  00003  2c           MakeObjectAlias                             ; property
+  00004  25           Concatenate             
+  00005  e2           PushLiteral             literal-index=2     ; " sides"
+  00006  25           Concatenate             
+  00007  0f           Return                  
+  00008  0f           Return                  
+
+function[4] "describe" arguments=[] owner="Square" path=root[47].vector[4][4]
+  00000  e0           PushLiteral             literal-index=0     ; "a square: "
+  00001  29           PushMe                  
+  00002  6a           Push0                   
+  00003  64           PushNext                
+  00004  2a           PushIt                  
+  00005  100001       Continue                literal-index=1     ; "describe"
+  00008  25           Concatenate             
+  00009  0f           Return                  
+  0000a  0f           Return                  
+
+function[2] "add" arguments=vector(type=4,len=2) owner="Step" path=root[50].vector[4][2].vector[4][2]
+  00000  c0           PushGlobal              literal-index=0     ; "total"
+  00001  a0           PushVariable            variable-index=0    ; "n"
+  00002  1e           Add                     
+  00003  45           GetData                 
+  00004  d0           PopGlobal               literal-index=0     ; "total"
+  00005  4f           StoreResult             
+  00006  c0           PushGlobal              literal-index=0     ; "total"
+  00007  0f           Return                  
+  00008  0f           Return                  

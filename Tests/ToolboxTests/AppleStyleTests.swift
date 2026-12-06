@@ -4,14 +4,16 @@ import Foundation
 import OSAKit
 import OSAToolbox
 import Testing
+import TestSupport
 
 /**
  The kinds of the tokens, judged by Apple's formatter.
 
  Script Editor draws each word of a script in one of 18 styles. The
  tool gives a kind to each word of the source it prints. This test
- reads the two for every probe of `testdata/probes`, and says where a
- word has a kind that its style does not allow:
+ reads the two for every probe of `testdata/probes` and for the
+ showcase (`testdata/showcase.applescript`), and says where a word has
+ a kind that its style does not allow:
 
  ```
  probe ── OSAKit compiles it ──┬──▶ the formatted source ──▶ a style for each word
@@ -178,8 +180,8 @@ private let knownStyleDifferences: [String: String] = [:]
  `knownStyleDifferences`.
 
  The test fails too when it could not judge: when the compiler refuses
- too many probes, when too few words are in pairs, or when too many
- styles look the same on this Mac.
+ too many probes or the showcase, when too few words are in pairs, or
+ when too many styles look the same on this Mac.
  */
 @MainActor
 @Test(.enabled(if: appleToolsEnabled))
@@ -191,7 +193,8 @@ func `a word has the kind of its style in Apple's formatter`() throws {
     var refused: [String] = []
     var counts = (apple: 0, pairs: 0)
     var wrong: [String: Set<String>] = [:]
-    for probe in probes {
+    let showcase = try Probe(name: "the showcase", source: TestData.text("showcase.applescript"))
+    for probe in probes + [showcase] {
         guard let (apple, tool) = try forms(probe.source, language: language, styles: styles).map({ (words($0.apple), words($0.tool)) }) else {
             refused.append(probe.name)
             continue
@@ -236,6 +239,7 @@ func `a word has the kind of its style in Apple's formatter`() throws {
         Issue.record("\(what): this difference is not there any more")
     }
     #expect(refused.count * 20 <= probes.count, "the compiler refuses \(refused.count) probes of \(probes.count): \(refused.prefix(12))")
+    #expect(!refused.contains(showcase.name), "the compiler refuses the showcase")
     #expect(counts.pairs * 10 >= counts.apple * 9, "\(counts.pairs) words in pairs, of \(counts.apple)")
     #expect(counts.pairs > 10000, "\(counts.pairs) words in pairs")
 }

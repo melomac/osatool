@@ -175,6 +175,9 @@ listing and the tree are in colours. In a file, or for another program,
 they are the text alone.
 
 * `osatool help decompile` lists the options of a command.
+* `Tests/testdata/showcase.scpt` is a script made to try the tool. It
+  has most forms of the language, and the comments of
+  [its source][showcase] say what to look at.
 * `osatool --version` prints the version of the tool.
 * [INTERNALS.md][] explains what the tool prints in each case, its
   limits, and what a file that was changed by hand can do.
@@ -398,6 +401,7 @@ that `osatool` is built on:
 [NOTICE]: NOTICE
 [AppleScript Compiled.tcl]: Templates/AppleScript%20Compiled.tcl
 [applescript_compiled.ksy]: Templates/applescript_compiled.ksy
+[showcase]: Tests/testdata/showcase.applescript
 
 [applescript-disassembler]: https://github.com/Jinmo/applescript-disassembler "GitHub: Jinmo/applescript-disassembler"
 [applescript-decompiler]: https://github.com/pberba/applescript-decompiler "GitHub: pberba/applescript-decompiler"

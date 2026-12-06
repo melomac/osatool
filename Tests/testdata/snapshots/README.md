@@ -2,13 +2,14 @@
 
 The expected output of the tool for every sample script:
 
-| File                           | Command                              |
-| ------------------------------ | ------------------------------------ |
-| `<name>.disasm.txt`            | `disassemble <name>.scpt`            |
-| `<name>.disasm.json`           | `disassemble --json <name>.scpt`     |
-| `<name>.applescript`           | `decompile <name>.scpt`              |
-| `<name>.strings.applescript`   | `decompile --pass strings`           |
-| `seccon.wrapped.applescript`   | `decompile --no-unwrap seccon.scpt`  |
+| File                             | Command                               |
+| -------------------------------- | ------------------------------------- |
+| `<name>.disasm.txt`              | `disassemble <name>.scpt`             |
+| `<name>.disasm.json`             | `disassemble --json <name>.scpt`      |
+| `<name>.applescript`             | `decompile <name>.scpt`               |
+| `<name>.strings.applescript`     | `decompile --pass strings`            |
+| `seccon.wrapped.applescript`     | `decompile --no-unwrap seccon.scpt`   |
+| `showcase.code-only.applescript` | `decompile --code-only showcase.scpt` |
 
 `Tests/ToolboxTests/SnapshotTests.swift` checks that the tool
 still prints exactly these bytes. The files were first written by
@@ -21,7 +22,9 @@ its operands, and what is kept of it when the code is cut off.
 again when the tests run with `OSATOOL_WRITE_OPCODES` set.
 
 The decompiled source of the fixtures in `compiled/` is not repeated
-here: `compiled/<name>.expected.applescript` already holds it.
+here: `compiled/<name>.expected.applescript` already holds it. The
+decompiled source of the showcase is not repeated either: it is the
+source of the showcase itself, `Tests/testdata/showcase.applescript`.
 
 When a change to the output is wanted, write the files again and review
 the difference:

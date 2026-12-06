@@ -162,7 +162,7 @@ func `the library shows the tree of the stand-in for a file made by hand`(_ test
 }
 
 /** Every byte of a sample is in one entry of the tree, and the bytes of a section are those of its lines. */
-@Test(arguments: ["demo.scpt", "seccon.scpt"])
+@Test(arguments: ["demo.scpt", "seccon.scpt", "showcase.scpt"])
 func `the entries of the tree are all of the file`(path: String) throws {
     let input = try TestData.bytes(path)
     let tree = try templateTree(input)
@@ -512,6 +512,22 @@ private let textTree = """
 }
 
 // MARK: - The kinds of a line
+
+@Test func `the pieces of a line are all of its text`() throws {
+    let input = try TestData.bytes("showcase.scpt")
+    var rest = try templateTree(input).nodes
+    var kinds: Set<SourceToken.Kind> = []
+    while let node = rest.popLast() {
+        rest.append(contentsOf: node.children)
+        let label = TemplateSyntax.label(node.label)
+        #expect(label.map(\.text).joined() == node.label)
+        let value = TemplateSyntax.value(node.value ?? "", label: node.label)
+        #expect(value.map(\.text).joined() == node.value ?? "")
+        kinds.formUnion(label.map(\.kind))
+        kinds.formUnion(value.map(\.kind))
+    }
+    #expect(kinds.isSuperset(of: [.plain, .keyword, .operator, .string, .number, .type, .property, .variable, .raw]))
+}
 
 @Test func `the kinds of the pieces of a line`() {
     func kinds(_ pieces: [TemplateSyntax.Piece]) -> [String] {
