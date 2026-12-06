@@ -104,22 +104,21 @@ package enum KeywordCode: Hashable, Sendable {
 
     /**
      Creates the code held by a stored constant: one number, with the
-     first character in the highest byte.
-
-     A number that fits in four bytes is a four-character code. A larger
-     number takes the bytes it needs, up to eight:
+     first character in the highest byte, and the count of its bytes.
 
      ```
-     0x0000_0000_706e_616d   →  four    'pnam'
-     0x7361_766f_7965_7320   →  eight   'savo' 'yes '
-     0x0000_0041_4243_4445   →  other   41 42 43 44 45
+     0x706e_616d             4 bytes  →  four    'pnam'
+     0x7361_766f_7965_7320   8 bytes  →  eight   'savo' 'yes '
+     0x0000_0000_7965_7320   8 bytes  →  eight   00 00 00 00 'yes '
+     0x41_4243_4445          5 bytes  →  other   41 42 43 44 45
      ```
+
+     The count comes from the file. The number alone does not tell
+     eight bytes that start with a zero byte from a shorter code. A
+     count above eight gives the eight bytes that the number holds.
      */
-    package init(packed value: UInt64) {
-        var width = 4
-        while width < 8, value >> (8 * UInt64(width)) != 0 {
-            width += 1
-        }
+    package init(packed value: UInt64, count: Int) {
+        let width = min(max(count, 0), 8)
         let bytes = (0 ..< width).map { UInt8(truncatingIfNeeded: value >> (8 * UInt64(width - 1 - $0))) }
         self = KeywordCode(bytes: bytes) ?? .four(Code4())
     }

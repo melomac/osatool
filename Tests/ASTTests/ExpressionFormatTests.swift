@@ -109,17 +109,23 @@ import Testing
 }
 
 /**
- A stored constant is one number. A number that fits in four bytes is a
- four-character code; a larger one takes the bytes it needs.
+ A stored constant is one number and the count of its bytes: four bytes
+ are one code, and eight bytes are two codes.
  */
 @Test func `keyword codes from packed constants`() {
-    #expect(KeywordCode(packed: 0x706e_616d) == .four("pnam"))
-    #expect(KeywordCode(packed: 0) == .four(Code4()))
-    #expect(KeywordCode(packed: 0x7361_766f_7965_7320) == .eight("savoyes "))
-    #expect(KeywordCode(packed: 0x41_4243_4445) == .other([0x41, 0x42, 0x43, 0x44, 0x45]))
-    #expect(KeywordCode(packed: 0x0041_4243_4445_4647) == .other([0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47]))
-    // Eight bytes whose first four are zero cannot be told from four bytes.
-    #expect(KeywordCode(packed: 0x0000_0000_7965_7320) == .four("yes "))
+    #expect(KeywordCode(packed: 0x706e_616d, count: 4) == .four("pnam"))
+    #expect(KeywordCode(packed: 0, count: 4) == .four(Code4()))
+    #expect(KeywordCode(packed: 0x7361_766f_7965_7320, count: 8) == .eight("savoyes "))
+    // Eight bytes that start with zero bytes are two codes, not a shorter code.
+    #expect(KeywordCode(packed: 0x0000_0000_7965_7320, count: 8) == .eight(EventCode(first: Code4(), second: "yes ")))
+    #expect(KeywordCode(packed: 0x41_4243_4445, count: 8) == .eight(EventCode(rawValue: 0x41_4243_4445)))
+    #expect(KeywordCode(packed: 0x7965_7320, count: 8) != KeywordCode(packed: 0x7965_7320, count: 4))
+    // Another count is a damaged code: a data block of the class of constants can have any size.
+    #expect(KeywordCode(packed: 0x41_4243_4445, count: 5) == .other([0x41, 0x42, 0x43, 0x44, 0x45]))
+    #expect(KeywordCode(packed: 0x41, count: 1) == .other([0x41]))
+    #expect(KeywordCode(packed: 0, count: 0) == .four(Code4()))
+    // The number holds eight bytes at most.
+    #expect(KeywordCode(packed: 0x7361_766f_7965_7320, count: 12) == .eight("savoyes "))
 }
 
 @Test func `keyword codes from bytes`() {

@@ -45,7 +45,7 @@ extension Value {
             }
         case let .object(.constant(code)):
             // Only a code can be a word: no other value is converted for a name.
-            if let keyword = KeywordCode(packed: code).literal as? Keyword, keyword.fallback.isPlainIdentifier {
+            if let keyword = code.keywordCode.literal as? Keyword, keyword.fallback.isPlainIdentifier {
                 return keyword.fallback
             }
         default:
@@ -297,7 +297,7 @@ struct LiteralPath {
                 return MissingLiteral()
             }
         case let .constant(code):
-            return KeywordCode(packed: code).literal
+            return code.keywordCode.literal
         case let .bytes(data):
             return self.text(data, String(decoding: data, as: UTF8.self))
         case let .unicodeText(text):
@@ -1464,5 +1464,12 @@ extension Vector {
             return items
         }
         return items.prefix(Int(count))
+    }
+}
+
+package extension StoredCode {
+    /** The code as the printer takes it, with the count of bytes that the file gives it: see `KeywordCode.init(packed:count:)`. */
+    var keywordCode: KeywordCode {
+        KeywordCode(packed: self.value, count: self.count)
     }
 }

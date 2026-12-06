@@ -1,6 +1,7 @@
 import Extensions
 import FAS
 import Testing
+import TestSupport
 
 /** Small values are equal by content; containers only when they are the same object. */
 @Test func `value equality`() {
@@ -25,6 +26,28 @@ import Testing
     #expect(Value.rawData(block) == .rawData(RawData([1, 2])))
     #expect(Value.rawData(block) != .rawData(RawData([1, 3])))
     #expect(block !== RawData([1, 2]))
+}
+
+/**
+ A code is a number and the count of its bytes. Eight bytes that start
+ with four zero bytes hold the number of a code of four bytes, and they
+ are another value: the outline of a file tells the two apart.
+ */
+@Test func `a stored code keeps the count of its bytes`() throws {
+    let narrow = StoredCode(0x7965_7320, count: 4)
+    let wide = StoredCode(0x7965_7320, count: 8)
+    #expect(narrow != wide && Value.constant(narrow) != .constant(wide))
+    #expect(narrow.hex == "79657320" && wide.hex == "0000000079657320")
+    #expect(StoredCode("yes " as Code4) == narrow && StoredCode(EventCode(first: Code4(), second: "yes ")) == wide)
+    // A number written in the code has four bytes when it fits in them.
+    #expect((0x7965_7320 as StoredCode) == narrow && (0x7361_766f_7965_7320 as StoredCode).count == 8)
+
+    // The fixture `return «constant testABCD»`, with four zero bytes in place of `test`.
+    var data = try TestData.bytes("compiled/enumeration_unknown.scpt")
+    let place = try #require(data.indices.first { data[$0...].starts(with: Array("testABCD".utf8)) })
+    data.replaceSubrange(place ..< place + 4, with: [0, 0, 0, 0])
+    let outline = try parse(data, options: ParseOptions()).outline(comparable: true)
+    #expect(outline.contains("constant 0000000041424344"))
 }
 
 @Test func `reading one case`() {

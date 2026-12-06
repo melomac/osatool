@@ -541,7 +541,7 @@ extension Value {
  */
 enum DeclarationName: Hashable {
     case word([UInt8])
-    case code(UInt64)
+    case code(StoredCode)
     case event(UInt32, UInt32)
     /**
      A `use` line. It has no name of its own, so the lines are told

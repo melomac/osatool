@@ -86,7 +86,7 @@ private extension Value {
         case let .integer(value): "integer \(value)"
         case let .real(value): "real \(value.bitPattern.hex(width: 16))"
         case let .special(value): "special \(value)"
-        case let .constant(value): "constant \(value.hex(width: 16))"
+        case let .constant(code): "constant \(code.hex)"
         case .secondActor: "second actor"
         case let .bytes(bytes): "bytes \(bytes.quoted)"
         case let .unicodeText(text): "unicode text \(text.text.hex) style \(text.style.hex)"

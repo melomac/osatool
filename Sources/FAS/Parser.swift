@@ -693,12 +693,12 @@ final class Parser {
             if size != 8 {
                 throw ScriptError("code identifier size \(size), want 8")
             }
-            return try .object(.constant(self.u64()))
+            return try .object(.constant(StoredCode(self.u64(), count: 8)))
         case 10, 47:
             if size != 4 {
                 throw ScriptError("code identifier size \(size), want 4")
             }
-            return try .object(.constant(UInt64(self.u32())))
+            return try .object(.constant(StoredCode(UInt64(self.u32()), count: 4)))
         case 46:
             if size != 24 {
                 throw ScriptError("event identifier size \(size), want 24")
@@ -884,7 +884,7 @@ extension Value {
         case 6:
             .integer(Int64(bitPattern: bigEndian()))
         case 11:
-            .constant(bigEndian())
+            .constant(StoredCode(bigEndian(), count: bytes.count))
         case 13:
             .rawData(RawData(bytes))
         case 0:

@@ -253,7 +253,7 @@ func carrying(_ script: [UInt8], in outer: [UInt8]) throws -> [UInt8] {
  */
 @Test func `a tell inside an expression is told where no compiler adds one`() throws {
     func code4(_ text: String) -> Value {
-        .object(.constant(text.utf8.reduce(0) { $0 << 8 | UInt64($1) }))
+        .object(.constant(StoredCode(text.utf8.reduce(0) { $0 << 8 | UInt64($1) }, count: text.utf8.count)))
     }
     // `1 + (tell current application … 2 … end tell)`:
     // Push1, PushLiteral 0, Tell, Push2, EndTell, Add, StoreResult, GetResult, Return.

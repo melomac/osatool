@@ -75,5 +75,5 @@ func eventIdentifier(_ eventClass: String, _ eventID: String) -> Value {
 
 /** Returns a stored four-character code. */
 func code(_ text: String) -> Value {
-    .object(.constant(UInt64(Code4(bytes: text.utf8).rawValue)))
+    .object(.constant(StoredCode(Code4(bytes: text.utf8))))
 }

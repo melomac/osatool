@@ -167,7 +167,7 @@ import Testing
  */
 @Test func `the on error line is read from its chain`() throws {
     func link(_ code: Code4, _ value: Value, _ next: Value = .null) -> Value {
-        .binding(Binding(key: .object(.constant(UInt64(code.rawValue))), value: value, next: next))
+        .binding(Binding(key: .object(.constant(StoredCode(code))), value: value, next: next))
     }
     let chain = link("errn", bytes("n"), link("erob", bytes("f"), link("errt", bytes("c"), link("ptlr", bytes("p")))))
     let s = try contractState(bytes("messageText"), chain, link("errn", .integer(-128)), .binding(Binding(value: bytes("legacy"))))

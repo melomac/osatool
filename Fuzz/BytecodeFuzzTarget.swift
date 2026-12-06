@@ -153,9 +153,9 @@ private func functionVector(_ name: String, variables: [Value] = [], literals: [
     ])
 }
 
-/** A code of four characters, as a literal. */
+/** A code of four or eight characters, as a literal. */
 private func constant(_ code: String) -> Value {
-    .object(.constant(code.utf8.reduce(0) { $0 << 8 | UInt64($1) }))
+    .object(.constant(StoredCode(code.utf8.reduce(0) { $0 << 8 | UInt64($1) }, count: code.utf8.count)))
 }
 
 /**

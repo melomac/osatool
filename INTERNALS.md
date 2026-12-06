@@ -887,10 +887,10 @@ characters of the code to MacRoman (`rawcode_t::rawcode_t`, with
 space, a line end, a control character and `»` too. A character that
 MacRoman does not have is the byte `?`, and a code with a character
 too few or too many is refused. The compiler was asked, compile only,
-for each of the 256 bytes in a class, in a property, in a constant, in
-the two halves of an event and in the type of a data literal. Each byte
-is read as itself. So the raw form that the tool prints compiles back
-to the code:
+for each of the 256 bytes in a class, in a property, in the two halves
+of a constant, in the two halves of an event and in the type of a data
+literal. Each byte is read as itself. So the raw form that the tool
+prints compiles back to the code:
 
 ```
  61 c8 62 63    «class a»bc»
@@ -924,6 +924,32 @@ note: 1 code has a control byte (0x00ce0003): it is printed in hexadecimal, a fo
 When a dictionary has a word for the code, the tool prints the word,
 and the source compiles: `with icon stop` of Standard Additions is the
 constant `stic` with the bytes `00 00 00 00`.
+
+**A constant that starts with zero bytes:** The compiler was also asked
+for each of the 256 bytes as the first character of a constant. With
+the byte 0 there, it stores a constant of form 11 whose first byte is
+zero. The tool kept a constant as one number, without its form, and it
+took the size of the code from the number. So it read eight bytes that
+start with zero bytes as a shorter code:
+
+```
+ form 11    00 00 00 00 41 42 43 44    was «class ABCD»
+ form 11    00 65 73 74 41 42 43 44    was «constant 65737441424344»
+```
+
+The first text is a class, so it compiled to another file. The second
+text is a form that the compiler does not read.
+
+The model of the file now keeps the count of the bytes of a constant
+(`StoredCode`). Form 11 is always two codes, and the code with the zero
+byte is printed in hexadecimal, like any code with a control byte:
+`«constant 0x00000000ABCD»`, `«constant 0x00657374ABCD»`. The
+listing shows two digits for each byte:
+`constant(0x0000000041424344)` for eight bytes, and
+`constant(0x41424344)` for four. The outline that the tests compare
+tells the two apart too. A data block of the class of constants can
+have another size than 4 or 8. No compiler writes one. The tool prints
+its bytes in the form `«constant 4142434445»`, which does not compile.
 
 ### 1.7 What the loader checks
 

@@ -11,15 +11,15 @@ import Testing
 
  With 8 bytes this is a big-endian 64-bit number.
  */
-private func packed(_ bytes: [UInt8]) -> UInt64 {
+private func packed(_ bytes: [UInt8]) -> StoredCode {
     var value: UInt64 = 0
     for byte in bytes {
         value = value << 8 | UInt64(byte)
     }
-    return value
+    return StoredCode(value, count: bytes.count)
 }
 
-private func packed(_ text: String) -> UInt64 {
+private func packed(_ text: String) -> StoredCode {
     packed(Array(text.utf8))
 }
 
@@ -74,19 +74,19 @@ private func aliasRecord(_ name: String) -> [UInt8] {
 }
 
 @Test func `packed constant contracts`() throws {
-    let current = KeywordCode(packed: packed("misccura")).literal
+    let current = packed("misccura").keywordCode.literal
     try #require(current is CurrentApplication, "current application")
-    let packedConstant = KeywordCode(packed: packed("EAlTcriT")).literal
+    let packedConstant = packed("EAlTcriT").keywordCode.literal
     var keyword = packedConstant as? Keyword
     try #require(keyword?.code == .eight("EAlTcriT"), "packed constant")
-    let unknown = KeywordCode(packed: packed(Array("test".utf8) + [0, 0, 0, 1])).literal
+    let unknown = packed(Array("test".utf8) + [0, 0, 0, 1]).keywordCode.literal
     keyword = try #require(unknown as? Keyword)
     try #require(keyword?.code?.bytes.count == 8 && keyword?.code?.bytes[7] == 1, "unknown packed constant")
 }
 
 @Test func `unknown packed constant preserves type and member`() throws {
     let value = packed("testABCD")
-    let keyword = KeywordCode(packed: value).literal as? Keyword
+    let keyword = value.keywordCode.literal as? Keyword
     try #require(keyword?.code == .eight("testABCD"), "packed constant")
     let formatted = AST.format(Script(handlers: [Handler(
         name: "probe", body: [Return(value: keyword, explicit: true)],
@@ -218,7 +218,7 @@ private func aliasRecord(_ name: String) -> [UInt8] {
     ]
     for (code, want) in cases {
         let value = packed(code)
-        let keyword = KeywordCode(packed: value).literal as? Keyword
+        let keyword = value.keywordCode.literal as? Keyword
         #expect(keyword != nil && keyword?.fallback == want, "\(code), want fallback \(want)")
     }
 }

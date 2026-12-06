@@ -51,6 +51,41 @@ private func officeConstant() throws -> [UInt8] {
 }
 
 /**
+ A constant of eight bytes can start with zero bytes: the compiler
+ makes one from a raw form whose first character is the byte 0. As a
+ number, such a constant fits in fewer bytes, and the tool read it as
+ a shorter code:
+
+ ```
+ 00 00 00 00 41 42 43 44    «class ABCD»              a class: another file
+ 00 65 73 74 41 42 43 44    «constant 65737441424344» a form of no compiler
+ ```
+
+ The file says how many bytes the constant has. With that count the
+ constant is two codes, and the code with the zero bytes is a mark.
+ */
+@Test func `a constant of eight bytes that starts with zero bytes is two codes`() throws {
+    let fixture = try TestData.bytes("compiled/enumeration_unknown.scpt")
+    let place = try #require(fixture.indices.first { fixture[$0...].starts(with: Array("testABCD".utf8)) })
+    let cases: [(first: [UInt8], source: String, listing: String, codes: [String])] = [
+        ([0, 0, 0, 0], "«constant 0x00000000ABCD»", "constant(0x0000000041424344)", ["0x00000000"]),
+        ([0, 0x65, 0x73, 0x74], "«constant 0x00657374ABCD»", "constant(0x0065737441424344)", ["0x00657374"]),
+        ([0, 0, 0, 0x74], "«constant 0x00000074ABCD»", "constant(0x0000007441424344)", ["0x00000074"]),
+    ]
+    for test in cases {
+        var script = fixture
+        script.replaceSubrange(place ..< place + 4, with: test.first)
+        let result = try decompile(script, options: DecompileOptions(strict: true))
+        #expect(result.source.contains("    return \(test.source)\n"), "\(test.source)")
+        #expect(result.codesInHexadecimal == test.codes)
+        #expect(result.diagnostics.isEmpty)
+        // The listing shows the eight bytes: a code of four bytes has eight digits there.
+        let listing = runTool(["disassemble", "--color", "never", "-"], input: script)
+        #expect(listing.output.contains(test.listing), "\(test.listing)")
+    }
+}
+
+/**
  The source with such a mark does not compile, and nothing else of the
  text shows it: the command tells it, with the codes.
  */
@@ -89,13 +124,23 @@ private func officeConstant() throws -> [UInt8] {
     #expect(Decompile.told(codes: many)?.hasPrefix("note: 7 codes have a control byte (0x00000001, 0x00000002, 0x00000003, 0x00000004, 0x00000005 and 2 more): each one is") == true)
 }
 
-/** The source of the three raw forms with each of the 256 bytes in a code: the byte itself, as a character of MacRoman. */
+/**
+ The source of the three raw forms with each of the 256 bytes in a
+ code: the byte itself, as a character of MacRoman. A constant has
+ the byte in each of its two codes, and at the start of the first one:
+ with the byte 0 there, the constant starts with a zero byte.
+
+ The compiler stores two enumerators of one handler with the same
+ second code as one value, so each constant has its own second code.
+ */
 private func sourceWithEveryByte() throws -> String {
     var items: [String] = []
     for byte in UInt8.min ... UInt8.max {
         let character = try #require(String(data: Data([byte]), encoding: .macOSRoman))
+        let digits = String(format: "%02x", byte)
         items.append("«class a\(character)bc»")
         items.append("«constant test\(character)xyz»")
+        items.append("«constant \(character)estk\(digits)z»")
         items.append("«data d\(character)bc00CE»")
     }
     return "return {" + items.joined(separator: ", ") + "}\n"
@@ -103,7 +148,8 @@ private func sourceWithEveryByte() throws -> String {
 
 /**
  The compiler is asked, compile only, for each of the 256 bytes in a
- class, in a constant and in the type of a data literal.
+ class, in the two codes of a constant and in the type of a data
+ literal.
 
  ```
  source with the bytes ── osacompile -x ──▶ script ── osatool ──▶ printed
@@ -131,8 +177,9 @@ func `the compiler reads each byte of a raw code as the tool prints it`() throws
 
     let result = try decompile([UInt8](Data(contentsOf: script)))
     #expect(result.diagnostics.isEmpty)
-    // A control byte is one of 33, in the three forms: the code of a class, the second code of a constant, the type of a data literal.
-    #expect(result.codesInHexadecimal.count == 33 * 3)
+    // A control byte is one of 33, in four places: the code of a class, each code of a constant, the type of a data literal.
+    #expect(result.codesInHexadecimal.count == 33 * 4)
+    #expect(result.source.contains("«constant 0x00657374k00z»"))
 
     // The printed text, with the bytes of each mark in place of the mark.
     var rebuilt = ""

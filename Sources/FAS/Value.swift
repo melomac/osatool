@@ -1,6 +1,63 @@
 import Extensions
 
 /**
+ A code as a script stores it: one number, with the first character in
+ the highest byte, and the count of its bytes.
+
+ ```
+ 0x706e616d            4 bytes   'pnam'
+ 0x7361766f79657320    8 bytes   'savo' 'yes '
+ 0x0000000079657320    8 bytes   four zero bytes, then 'yes '
+ ```
+
+ The number alone does not tell the last line from a code of four
+ bytes, and the two are not the same value: the first one is an
+ enumerator, and the second one is a class. So the count is kept.
+
+ A code identifier has 4 or 8 bytes. A data block of the class of
+ constants can have any count: the number then holds its last 8 bytes.
+ */
+package struct StoredCode: Hashable, Sendable {
+    package var value: UInt64
+    package var count: Int
+
+    package init(_ value: UInt64, count: Int) {
+        self.value = value
+        self.count = count
+    }
+
+    /** One code of four bytes. */
+    package init(_ code: Code4) {
+        self.init(UInt64(code.rawValue), count: 4)
+    }
+
+    /** Two codes, of eight bytes together. */
+    package init(_ code: EventCode) {
+        self.init(code.rawValue, count: 8)
+    }
+
+    /** The number in hexadecimal, with two digits for each byte. */
+    package var hex: String {
+        self.value.hex(width: 2 * self.count)
+    }
+}
+
+/**
+ A code can be written as a number, where the number shows the count
+ of its bytes: four bytes when it fits in them, and eight if not.
+
+ ```swift
+ let name: StoredCode = 0x706e_616d
+ if code == 0x6d69_7363_6375_7261 { … }
+ ```
+ */
+extension StoredCode: ExpressibleByIntegerLiteral {
+    package init(integerLiteral value: UInt64) {
+        self.init(value, count: value <= 0xffff_ffff ? 4 : 8)
+    }
+}
+
+/**
  A node in the object graph stored in a compiled script.
 
  A `.scpt` file is a dump of AppleScript runtime objects. The parser reads
@@ -37,12 +94,8 @@ package enum Value: Equatable {
     case real(Double)
     /** A runtime special value such as true or false: see `Special`. */
     case special(UInt64)
-    /**
-     A packed code: four bytes (`'pnam'`) or eight bytes (class and
-     member), stored as one number with the first character in the
-     highest byte.
-     */
-    case constant(UInt64)
+    /** A code: four bytes (`'pnam'`) or eight bytes (class and member). See `StoredCode`. */
+    case constant(StoredCode)
     /** A marker object the runtime uses for a second actor. */
     case secondActor
     /** A raw byte string: a name, a classic string, or a block of bytecode. */
@@ -367,7 +420,7 @@ package extension Value {
     }
 
     /** The code of a constant that is not inside an object, or `nil`. */
-    var constant: UInt64? {
+    var constant: StoredCode? {
         if case let .constant(code) = self {
             code
         } else {

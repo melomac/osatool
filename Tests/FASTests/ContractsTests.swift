@@ -81,10 +81,13 @@ func contractParser(_ data: [UInt8]) -> Parser {
 }
 
 @Test func `code identifier contracts`() throws {
-    let valid: [(name: String, tag: UInt8, size: UInt16, data: String, want: UInt64)] = [
+    let valid: [(name: String, tag: UInt8, size: UInt16, data: String, want: StoredCode)] = [
         ("eight-byte", 11, 8, "ABCDEFGH", 0x4142_4344_4546_4748),
         ("four-byte", 10, 4, "ABCD", 0x4142_4344),
         ("alternate-four-byte", 47, 4, "WXYZ", 0x5758_595a),
+        // Eight bytes that start with zero bytes are not a shorter code.
+        ("eight-byte with zero bytes", 11, 8, "\0\0\0\0yes ", StoredCode(0x7965_7320, count: 8)),
+        ("eight-byte with one zero byte", 11, 8, "\0BCDEFGH", StoredCode(0x42_4344_4546_4748, count: 8)),
     ]
     for test in valid {
         let value = try contractParser([test.tag] + Array(test.data.utf8)).loadBody(-1, 10, test.size)

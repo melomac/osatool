@@ -35,11 +35,11 @@ extension Value {
     var variableCode: Code4? {
         guard
             case let .object(.constant(constant)) = self,
-            constant <= 0xffff_ffff
+            constant.count == 4
         else {
             return nil
         }
-        return Code4(rawValue: UInt32(constant))
+        return Code4(rawValue: UInt32(truncatingIfNeeded: constant.value))
     }
 
     /**
@@ -80,7 +80,7 @@ extension Value {
         guard case let .object(.constant(constant)) = self else {
             return false
         }
-        return Code4(rawValue: UInt32(truncatingIfNeeded: constant)) == code
+        return Code4(rawValue: UInt32(truncatingIfNeeded: constant.value)) == code
     }
 
     /**
@@ -119,8 +119,8 @@ extension Label {
      four-character code is a word of the language or of a command.
      */
     init(stored value: Value) {
-        if case let .object(.constant(constant)) = value, constant <= 0xffff_ffff {
-            self = .code(Code4(rawValue: UInt32(constant)))
+        if case let .object(.constant(constant)) = value, constant.count == 4 {
+            self = .code(Code4(rawValue: UInt32(truncatingIfNeeded: constant.value)))
         } else if let bytes = value.bytes {
             self = .word(String(decoding: bytes, as: UTF8.self))
         } else {

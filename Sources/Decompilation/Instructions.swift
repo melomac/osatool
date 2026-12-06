@@ -994,7 +994,7 @@ extension State {
         var link = self.function.literal(parts)?.binding
         while let binding = link, seen.enter(.binding(binding)) {
             // A link without a known code is the number: the first part there was.
-            let code = binding.key.object?.constant.map { Code4(rawValue: UInt32(truncatingIfNeeded: $0)) }
+            let code = binding.key.object?.constant.map { Code4(rawValue: UInt32(truncatingIfNeeded: $0.value)) }
             if let label = code.flatMap({ ErrorLabel(code: $0) }) ?? (node.parameters.isEmpty ? .number : nil) {
                 if let name = binding.value.bytes {
                     node.parameters.append(ErrorParameter(label, Variable(name: printed(String(decoding: name, as: UTF8.self)))))

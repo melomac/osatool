@@ -240,7 +240,7 @@ struct ListingComments {
         case let .special(code):
             return Self.specials[code].map { SourceText($0, .constant) }
         case let .constant(packed):
-            let code = KeywordCode(packed: packed)
+            let code = packed.keywordCode
             guard code.bytes.isPrintableASCII else {
                 return nil
             }
