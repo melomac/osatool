@@ -101,8 +101,9 @@ package struct ContainedScript: Sendable {
  the data is searched for scripts (`findScripts`).
 
  **A folder:** Every file under the folder is looked at, by its first
- and last bytes. A link is not followed. A file is not searched for a
- script inside its data: only the three forms above are known there.
+ and last bytes. A link is not followed, but the folder itself can be
+ given as a link. A file is not searched for a script inside its data:
+ only the three forms above are known there.
  */
 package struct ScriptContainer: Sendable {
     /** What was given. */
@@ -290,8 +291,9 @@ package struct ScriptContainer: Sendable {
         }
         var paths: [UnsafeMutablePointer<CChar>?] = [strdup(root), nil]
         defer { free(paths[0]) }
-        // `FTS_PHYSICAL`: a link is an entry of its own, and it is not followed.
-        guard let stream = fts_open(&paths, FTS_PHYSICAL | FTS_NOCHDIR, nil) else {
+        // `FTS_PHYSICAL`: a link is an entry of its own, and it is not followed. `FTS_COMFOLLOW`: only the
+        // folder that was given is, when it is a link.
+        guard let stream = fts_open(&paths, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, nil) else {
             return
         }
         defer { fts_close(stream) }

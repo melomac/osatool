@@ -1089,6 +1089,7 @@ AppleDouble file, and it reads the resource fork of each file that has
 one.
 
 * A link is not followed: a script is found once, at its own place.
+  The folder that is given can be a link.
 * A file of a folder is not searched for a script inside its data.
 * The walk has no limit on the number of files. A folder cannot ask for
   more work than it has files: the tool looks once at each file, and it

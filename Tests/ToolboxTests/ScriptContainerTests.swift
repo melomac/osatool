@@ -220,7 +220,9 @@ private func lines(_ container: ScriptContainer) -> [String] {
         "  AppleScript \(demo.count) Contents/Resources/no extension",
         "  AppleScript 798 __MACOSX/._old.scpt/scpt:128",
     ]
-    for folder in ["Demo.app", "Demo.app/", "Demo.app//"] {
+    // The folder can be given as a link: only a link under it is not followed.
+    try FileManager.default.createSymbolicLink(atPath: work.path("Link.app"), withDestinationPath: "Demo.app")
+    for folder in ["Demo.app", "Demo.app/", "Demo.app//", "Link.app", "Link.app/"] {
         let container = try ScriptContainer(at: work.path(folder))
         #expect(container.kind == .folder)
         #expect(lines(container) == expected, "\(folder)")
