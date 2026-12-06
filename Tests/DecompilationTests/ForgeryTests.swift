@@ -456,7 +456,7 @@ private func currentApplication() -> Value {
         }
         code += [0x55, 0x0f]
         let decompiler = try makeDecompiler()
-        decompiler.usesScriptingAdditions = additions
+        decompiler.compilerTells.scriptingAdditions = additions
         let main = try #require(Function(offset: 2, vector: functionVector("main", literals: [currentApplication(), bytes("x"), command], code: code)))
         let handler = try decompiler.function(main, [])
         #expect(decompiler.diagnostics.isEmpty)

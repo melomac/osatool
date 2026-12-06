@@ -6567,8 +6567,15 @@ result:
 | `decompile(_:options:)`    | bytes or `Data` → `DecompileResult`                                          |
 | `disassemble(_:options:)`  | bytes or `Data` → `Disassembly` (`text()`, `json()`)                         |
 | `DecompileOptions`         | `strict`, `disableEmbeddedUnwrap`, `forceEmbeddedUnwrap`, `limits`, `terminology`, `passes`, `comments` |
+| `DecompilePass`            | a pass to run on the tree: `strings`                                         |
 | `DecompileResult`          | `source` (a `String`), `sourceData` (`Data`, UTF-8), `tokens()`, `readTokens(_:)`, `diagnostics`, `embedded`, `holdsUnopenedScript`, `omitsOuterCode`, `inputIsDataAlone`, `language`, `commentCount` |
+| `ScriptLanguage`           | the language of a script: `appleScript`, `javaScript`                        |
 | `SourceToken`              | one piece of the source text: its `kind`, and its `range` in the bytes of `sourceData` |
+| `DisassembleOptions`       | `strict`, `limits`, `terminology`                                            |
+| `DisassemblyFunction`      | one handler of a `Disassembly`: its name, its `instructions`, its `findings` |
+| `DisassemblyInstruction`   | one instruction: its `offset`, `mnemonic`, `operands` and `annotations`      |
+| `DisassemblyOperand`       | one operand of an instruction: its `kind` and its `value`                    |
+| `DisassemblyFinding`       | a place where the listing can mislead a reader: `offset`, `message`, `kind`  |
 | `Diagnostic`               | a problem the tool recovered from                                            |
 | `Limits`                   | upper bounds for a damaged or hostile file                                   |
 | `ScriptingTerminology`     | the dictionaries: built in, saved, or learned                                |
@@ -7885,9 +7892,10 @@ script has its `name` and its `tree`
 | the scripts of a file or of a folder       | `Sources/Toolbox/ScriptContainer.swift`               | `Tests/ToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift` |
 | files made at random that hold a script    | `Fuzz/ContainerFuzzTarget.swift`                      | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift` |
 | the source printer                         | `Sources/AST/Format.swift` and the files beside it    | `Tests/ASTTests`                                    |
+| the kind of each word, and the colours     | `Sources/Toolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift` | `Tests/ToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift` |
 | the `strings` pass                         | `Sources/Passes/Strings.swift`                        | `Tests/PassesTests`                                 |
 | codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |
-| the tree of a file, text and JSON          | `Sources/Toolbox/TemplateRun.swift`, `TemplateTree.swift`, `TemplateListing.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift` |
+| the tree of a file, text and JSON          | `Sources/Toolbox/TemplateRun.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift` |
 | the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
 | the commands                               | `Sources/osatool`                                     | `Tests/ToolboxTests/CommandLineTests.swift`         |
 

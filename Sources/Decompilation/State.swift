@@ -318,8 +318,7 @@ final class State {
     let handler: Handler
     var stack: [any Expr] = []
     var blocks: [Block] = [Block(.root)]
-    /** The `using terms from` blocks met so far, each with the block it is in: see `terms`. */
-    /** The `using terms from` blocks that are open: see `endUsingTerms`. */
+    /** The `using terms from` blocks that are open, each with the block it is in: see `terms` and `endUsingTerms`. */
     var openUsingTerms: [OpenUsingTerms] = []
     /**
      True once the handler has a command of a scripting addition that
@@ -924,7 +923,7 @@ final class State {
             guard
                 !isCurrentApplication,
                 let node = block.scope.tellNode,
-                !(self.decompiler.usesScriptingAdditions && node.target is CurrentApplication)
+                !(self.decompiler.compilerTells.scriptingAdditions && node.target is CurrentApplication)
             else {
                 continue
             }

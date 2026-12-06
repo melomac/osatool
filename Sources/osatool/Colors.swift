@@ -44,9 +44,10 @@ enum ColorChoice: String, ExpressibleByArgument, CaseIterable {
  ```
 
  The colours are eight of the colours of the terminal, not fixed ones:
- they follow the theme that the user chose, light or dark. Only a few
- kinds have one, so that what matters is seen first: a command, a
- text, a raw code, a note of the tool, a hidden character.
+ they follow the theme that the user chose, light or dark. Plain text,
+ an operator and a variable have none, so that what matters is seen
+ first: a command, a text, a raw code, a note of the tool, a hidden
+ character.
 
  ```
  keyword     bold                 type        bright magenta

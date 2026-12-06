@@ -146,8 +146,3 @@ package func templateTree(_ input: [UInt8]) throws -> TemplateTree {
     }
     return try TemplateTree(running: template, on: input)
 }
-
-/** Makes the tree of a file held as `Data`: see `templateTree(_:)` for bytes. */
-package func templateTree(_ input: Data) throws -> TemplateTree {
-    try templateTree([UInt8](input))
-}

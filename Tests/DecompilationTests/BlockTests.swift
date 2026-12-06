@@ -84,7 +84,7 @@ import Testing
     ])
     let tell = Tell(target: CurrentApplication())
     // With `use scripting additions`, the compiler adds this tell by itself.
-    s.decompiler.usesScriptingAdditions = true
+    s.decompiler.compilerTells.scriptingAdditions = true
     s.blocks.append(Block(.tell(tell)))
     s.stack = [call]
     try s.instruction(instruction(85, "EndTell", 0))

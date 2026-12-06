@@ -461,15 +461,6 @@ package struct Registry: Sendable {
     }
 
     /**
-     True when a scripting addition has the command: Standard Additions,
-     or another dictionary read from an `.osax` bundle.
-     */
-    package func isScriptingAdditionCommand(_ code: EventCode) -> Bool {
-        let code = compatibilityEventAliases[code] ?? code
-        return self.dictionaries.values.contains { $0.isScriptingAddition && $0.commands[code] != nil }
-    }
-
-    /**
      Finds a command that a script can use outside a `tell` block: a
      command of the AppleScript language, or of Standard Additions.
 
@@ -1103,37 +1094,6 @@ package struct Registry: Sendable {
     }
 
     /**
-     Returns the word that names, here, the variable whose name is
-     stored as `code`, or `nil` when no word is known to do it.
-
-     The compiler stores the name of a variable as a code when the name
-     is a word that names a property:
-
-     ```
-     on join(quote, path)            the names are the codes 'quot' and 'FTPc'
-     repeat with name in x           the name is the code 'pnam'
-     ```
-
-     A word that names a class makes no variable: `on f(text)`. The
-     dictionaries do not say which word is which, so the words come from
-     the compiler (see `variable_words` in `language.json`): those of
-     the language and of Standard Additions. A word of the list is
-     given only when it is the word of the code here.
-
-     Inside a `tell` block, the application can give the word another
-     meaning. The word is then given only when the application has it
-     for the same code and for no class:
-
-     ```
-     tell application "Finder"            tell application "System Events"
-         name      the variable 'pnam'        path      its own property 'ppth'
-         folder    its class 'cfol'
-     ```
-
-     Without a word, the name is written as `«property quot»`, which
-     compiles everywhere.
-     */
-    /**
      True for a word that names a variable for some code, whatever the
      case of its letters: `quote`, `Name`. A constant with such a word,
      in the place of a name, is printed with its code:
@@ -1366,6 +1326,37 @@ package struct Registry: Sendable {
         self.language?.terms[code] == word && languageWordsNotInForm[code]?.contains(form) == true
     }
 
+    /**
+     Returns the word that names, here, the variable whose name is
+     stored as `code`, or `nil` when no word is known to do it.
+
+     The compiler stores the name of a variable as a code when the name
+     is a word that names a property:
+
+     ```
+     on join(quote, path)            the names are the codes 'quot' and 'FTPc'
+     repeat with name in x           the name is the code 'pnam'
+     ```
+
+     A word that names a class makes no variable: `on f(text)`. The
+     dictionaries do not say which word is which, so the words come from
+     the compiler (see `variable_words` in `language.json`): those of
+     the language and of Standard Additions. A word of the list is
+     given only when it is the word of the code here.
+
+     Inside a `tell` block, the application can give the word another
+     meaning. The word is then given only when the application has it
+     for the same code and for no class:
+
+     ```
+     tell application "Finder"            tell application "System Events"
+         name      the variable 'pnam'        path      its own property 'ppth'
+         folder    its class 'cfol'
+     ```
+
+     Without a word, the name is written as `«property quot»`, which
+     compiles everywhere.
+     */
     package func variableWord(_ code: Code4) -> String? {
         guard
             let word = self.variableWords[code],

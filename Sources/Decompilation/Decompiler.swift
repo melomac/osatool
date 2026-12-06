@@ -219,16 +219,6 @@ final class Decompiler {
     /** What the `use` lines make the compiler tell by itself: see `CompilerTells`. */
     var compilerTells = CompilerTells()
     /**
-     True when the script has `use scripting additions`. The compiler
-     then puts each command of a scripting addition inside its own
-     `tell current application`, which is not in the source.
-     */
-    var usesScriptingAdditions: Bool {
-        get { self.compilerTells.scriptingAdditions }
-        set { self.compilerTells.scriptingAdditions = newValue }
-    }
-
-    /**
      Where the `use` line of each script library is in the members of
      the script, by the block that holds the name of the library. The
      entry of a library with a name holds the same block: see `rootValue`.
@@ -1469,7 +1459,6 @@ final class Decompiler {
                 }
             } else if descriptor.isScriptingAdditionsImport {
                 self.output.members.append(.use(Use(scriptingAdditions: true)))
-                self.usesScriptingAdditions = true
             }
         }
     }
@@ -1727,7 +1716,6 @@ final class Decompiler {
         }
     }
 
-    /** Notes a form on an expression, when the expression is of the kind that the form needs. */
     /** For the tests: gives the word `the` to the target of every `set` and `copy`, as `SourceForm.targetArticle` does for one. */
     static func addTargetArticles(_ statements: [any Stmt]) {
         for statement in statements {
@@ -1739,6 +1727,7 @@ final class Decompiler {
         }
     }
 
+    /** Notes a form on an expression, when the expression is of the kind that the form needs. */
     static func apply(_ form: ExpressionForm, to node: any Expr) {
         switch form {
         case let .index(spelling):

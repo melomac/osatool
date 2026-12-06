@@ -211,10 +211,6 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
         left.text == right
     }
 
-    package static func != (left: SourceText, right: String) -> Bool {
-        left.text != right
-    }
-
     /** Removes the last `count` bytes of UTF-8, which must end at the end of a character. */
     package mutating func removeLast(utf8 count: Int) {
         var count = Swift.min(count, self.text.utf8.count)

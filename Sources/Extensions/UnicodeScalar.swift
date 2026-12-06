@@ -180,17 +180,18 @@ package extension String {
      that is printed where no escape can be written: a name, a comment.
      */
     func marked() -> String {
-        self.marked(keepingLineFeeds: false)
-    }
-
-    /**
-     The same for a text of several lines, like a whole source text:
-     its line feeds stay. It is the last thing done to what the tool
-     prints, so that no character of a file, or of a terminology that
-     was learned, reaches a terminal as it is.
-     */
-    func markedLines() -> String {
-        self.marked(keepingLineFeeds: true)
+        guard self.unicodeScalars.contains(where: \.hidesText) else {
+            return self
+        }
+        var out = ""
+        for scalar in self.unicodeScalars {
+            if scalar.hidesText {
+                out += scalar.mark
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+        return out
     }
 
     /**
@@ -271,24 +272,6 @@ package extension String {
             changed = true
         })
         return changed ? String(out) : self
-    }
-
-    private func marked(keepingLineFeeds: Bool) -> String {
-        func isHidden(_ scalar: Unicode.Scalar) -> Bool {
-            scalar.hidesText && !(keepingLineFeeds && scalar == "\n")
-        }
-        guard self.unicodeScalars.contains(where: isHidden) else {
-            return self
-        }
-        var out = ""
-        for scalar in self.unicodeScalars {
-            if isHidden(scalar) {
-                out += scalar.mark
-            } else {
-                out.unicodeScalars.append(scalar)
-            }
-        }
-        return out
     }
 
     /**
