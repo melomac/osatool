@@ -134,19 +134,39 @@ extension Streams {
        `open missing.scpt: no such file or directory`.
      */
     func input(at path: String, script name: String? = nil) throws -> [UInt8] {
+        try self.input(from: self.container(at: path), at: path, script: name)
+    }
+
+    /**
+     Finds the compiled scripts of the input: standard input for `-`,
+     a file or a folder for any other path. A note tells when the
+     search could not look at all of it.
+     */
+    private func container(at path: String) throws -> ScriptContainer {
         let container = try path == "-" ? ScriptContainer(data: self.readInput()) : ScriptContainer(at: path)
-        let label = path == "-" ? "standard input" : path
-        let what = container.kind == .folder ? "the folder" : container.kind == .file ? "the file" : "the input"
-        func note(_ text: String) {
-            self.writeError("note: \(text)".marked() + "\n")
-        }
         if container.isCut {
-            note("the search for compiled scripts stopped at a limit: \(what) can hold more of them")
+            self.note("the search for compiled scripts stopped at a limit: \(Self.name(of: container)) can hold more of them")
         }
         if container.unreadFiles > 0 {
             let files = container.unreadFiles == 1 ? "1 file" : "\(container.unreadFiles) files"
-            note("\(files) of the folder could not be opened: they are not searched for a compiled script")
+            self.note("\(files) of the folder could not be opened: they are not searched for a compiled script")
         }
+        return container
+    }
+
+    private func note(_ text: String) {
+        self.writeError("note: \(text)".marked() + "\n")
+    }
+
+    /** What was given, for a note. */
+    private static func name(of container: ScriptContainer) -> String {
+        container.kind == .folder ? "the folder" : container.kind == .file ? "the file" : "the input"
+    }
+
+    /** Reads one script of the input: see `input(at:script:)`. */
+    private func input(from container: ScriptContainer, at path: String, script name: String?) throws -> [UInt8] {
+        let label = path == "-" ? "standard input" : path
+        let what = Self.name(of: container)
         if let name {
             guard let script = container.scripts.first(where: { $0.name == name }) else {
                 throw ScriptError("\(label) holds no compiled script named \(name.quoted) ('osatool list' prints the names)")
@@ -164,11 +184,11 @@ extension Streams {
         if let script = container.defaultScript {
             let others = container.scripts.dropFirst()
             if !script.isMain {
-                note("\(reason): the only compiled script that \(what) holds is read: \(script.name)")
+                self.note("\(reason): the only compiled script that \(what) holds is read: \(script.name)")
             } else if !others.isEmpty {
                 let scripts = others.count == 1 ? "1 compiled script that is not read" : "\(others.count) compiled scripts that are not read"
                 let how = others.count == 1 ? "--script <name> reads it" : "--script <name> reads one of them"
-                note("\(what) also holds \(scripts): \(Self.names(of: others)) (\(how))")
+                self.note("\(what) also holds \(scripts): \(Self.names(of: others)) (\(how))")
             }
             return try script.bytes()
         }
@@ -176,7 +196,7 @@ extension Streams {
             // The main script is a file that is not a script: the command says what is wrong with it.
             if !container.scripts.isEmpty {
                 let scripts = container.scripts.count == 1 ? "1 compiled script that is not read" : "\(container.scripts.count) compiled scripts that are not read"
-                note("the folder also holds \(scripts): \(Self.names(of: container.scripts[...])) (--script <name> reads one)")
+                self.note("the folder also holds \(scripts): \(Self.names(of: container.scripts[...])) (--script <name> reads one)")
             }
             return try readFile(file)
         }
@@ -194,6 +214,115 @@ extension Streams {
         }
         // The bytes are not a script: the command says what is wrong with them.
         return container.data ?? []
+    }
+
+    /**
+     Runs a command on each compiled script of the input, one after the
+     other: the option `--all`.
+
+     The scripts are the ones that `osatool list` prints, in the same
+     order. Two more things are read as a script, so that `--all`
+     leaves out nothing of what the command reads without it:
+
+     ```
+     the main script of a folder     when this file is there and is not a compiled script
+     the data of a file, named `.`   when nothing holds a compiled script
+     ```
+
+     The command then says what is wrong with them.
+
+     With `headers`, a line with the name of a script comes before
+     what the command prints for it, and an empty line is between two
+     scripts:
+
+     ```
+     ==> Contents/Resources/Scripts/main.scpt <==
+     on run
+         beep
+     end run
+
+     ==> Contents/Resources/Script Libraries/Tools.scpt <==
+     on greet(who)
+     ```
+
+     In a terminal, a character of a name that changes how the text
+     around it is shown is printed as a mark, as `list` does.
+
+     What the command writes to standard error for a script starts
+     with the name of the script, so that a note is not taken for a
+     note of another script:
+
+     ```
+     Contents/Resources/Scripts/main.scpt: note: 1 comment is printed as the file keeps them
+     ```
+
+     A script that cannot be read or processed does not stop the next
+     ones: its error is written, and the status is then 1.
+
+     - `headers`: false for an output that has its own place for the
+       names, like one JSON document. `body` is given each name.
+     - `colors`: write the lines with the names in colours.
+     - `body`: the work of the command on one script. It is given the
+       name and the bytes of the script, and the streams to write to.
+       It returns the status for this script.
+     - Throws: `ScriptError` when the input cannot be read (see
+       `input(at:script:)`), and when a folder holds no compiled script.
+     */
+    func readAll(
+        at path: String, headers: Bool, colors: Bool = false,
+        _ body: (_ name: String, _ input: [UInt8], _ streams: Streams) throws -> Int32,
+    ) throws -> Int32 {
+        let container = try self.container(at: path)
+        var inputs: [(name: String, bytes: () throws -> [UInt8])] = []
+        if let file = container.mainFile {
+            inputs.append((bundleScriptPath, { try readFile(file) }))
+        }
+        for script in container.scripts {
+            inputs.append((script.name, script.bytes))
+        }
+        if inputs.isEmpty {
+            // A folder has no data of its own: there is nothing to read.
+            guard container.kind != .folder else {
+                throw ScriptError("\(path) holds no compiled script")
+            }
+            // No script is found: the bytes are the ones that the command reads without the option.
+            let bytes = try self.input(from: container, at: path, script: nil)
+            inputs.append((".", { bytes }))
+        }
+        var status = Status.success
+        // False when the last text of a script does not end its line: the next name then starts a new one.
+        var endsLine = true
+        for (index, input) in inputs.enumerated() {
+            let prefix = input.name.marked() + ": "
+            var named = self
+            named.writeError = { text in
+                self.writeError(text.split(separator: "\n").map { prefix + $0 + "\n" }.joined())
+            }
+            if headers {
+                named.writeOutput = { text in
+                    self.writeOutput(text)
+                    endsLine = text.utf8.last.map { $0 == 0x0a } ?? endsLine
+                }
+                var header = index == 0 ? "" : endsLine ? "\n" : "\n\n"
+                let line = "==> \(self.outputIsTerminal ? input.name.marked() : input.name) <=="
+                if colors {
+                    TerminalColors.write(line[...], .comment, to: &header)
+                } else {
+                    header += line
+                }
+                self.writeOutput(header + "\n")
+                endsLine = true
+            }
+            do {
+                if try body(input.name, input.bytes(), named) != Status.success {
+                    status = Status.failure
+                }
+            } catch {
+                named.writeError(error.message.marked() + "\n")
+                status = Status.failure
+            }
+        }
+        return status
     }
 
     /** How many names a note or an error gives. `osatool list` prints every name. */

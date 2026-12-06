@@ -844,6 +844,7 @@ extension is.
 **Which script is read:**
 
 * `--script <name>` reads the script with this name.
+* `--all` reads every script, one after the other: see below.
 * With no name, the tool reads the main script: the data of a file, or
   the file `Contents/Resources/Scripts/main.scpt` of a folder. This is
   also what the system reads.
@@ -860,10 +861,60 @@ note: the file also holds 1 compiled script that is not read: ..namedfork/rsrc/s
 
 A note or an error gives five names at most. `list` prints every name.
 
+**Every script:** With `--all`, `decompile`, `disassemble` and `tree`
+read each script that `list` prints, in the same order:
+
+```sh
+osatool decompile --all Demo.app
+```
+
+```
+==> Contents/Resources/Scripts/main.scpt <==
+on run
+    greet("world")
+end run
+
+==> Contents/Resources/Script Libraries/Tools.scpt <==
+on greet(who)
+    return "Hello, " & who
+end greet
+```
+
+* A line with the name of a script comes before what is printed for
+  it, and an empty line is between two scripts. A file whose data is
+  one script has one name: `.`.
+* What the tool tells of a script on standard error starts with the
+  name of the script:
+  `Contents/Resources/Scripts/main.scpt: note: 2 comments are printed …`.
+* A script that cannot be processed does not stop the next ones. Its
+  error is written, and the exit status is then 1. `disassemble` gives
+  such an error for a JXA script, which has no bytecode.
+* `--all` leaves out nothing of what the command reads without it. The
+  main script of a folder is read when it is not a compiled script, and
+  so is a file that holds no script. The command says what is wrong
+  with them.
+* With `--json`, `disassemble` and `tree` write one document for all
+  the scripts. Each script has its `name`, then the keys of the
+  document of one script ([10.2](#102-how-disassemble-works),
+  [10.9](#109-how-tree-works)), without `schema_version`:
+
+```json
+{
+  "schema_version": 1,
+  "scripts": [
+    {
+      "name": "Contents/Resources/Scripts/main.scpt",
+      "fas_version": "1.10",
+      "functions": []
+    }
+  ]
+}
+```
+
 A name is text of the file system or of a resource map, which anyone
-can write. In a note, and in the output of `list` in a terminal, a
-character that changes how the text around it is shown is printed as a
-mark ([5.7](#57-characters-that-hide-text)).
+can write. In a note, and in what `list` and `--all` print in a
+terminal, a character that changes how the text around it is shown is
+printed as a mark ([5.7](#57-characters-that-hide-text)).
 
 #### A resource fork
 
@@ -5567,7 +5618,8 @@ A short list of steps. The steps that cost the least come first.
 7. **Look for the other scripts:** A bundle, a resource fork and a
    program can hold more scripts than the one that is printed
    ([1.8](#18-what-holds-a-script)). A note names them, and
-   `osatool list` prints every name. Read each one with `--script`.
+   `osatool list` prints every name. Read each one with `--script`, or
+   all of them with `--all`.
 8. **Check the targets:** A `tell application` block is only as reliable
    as its alias and its creator code. The diagnostics of
    [5.5](#55-targets) name the other application.
@@ -5666,8 +5718,8 @@ program that uses the library sees one module.
 * The two functions take the bytes of one script. `ScriptContainer`, in
   `Sources/Toolbox`, finds the scripts of a file or of a folder
   ([1.8](#18-what-holds-a-script)), and the commands choose one with
-  it. It has the access level `package`: it is not part of the library
-  yet.
+  it, or read each of them with `--all`. It has the access level
+  `package`: it is not part of the library yet.
 
 #### The library
 
@@ -5811,6 +5863,10 @@ omitted. So the listing of compiled code has no `findings`, no
 | `…operands`                       | `kind` (`literal-index`, `variable-index`, `branch-target`, …) and `value`          |
 | `functions[].hidden_instructions` | the same form as `instructions`                                                     |
 | `diagnostics`                     | `severity`, `stage`, `offset`, `function`, `opcode`, `message`                      |
+
+With `--all`, the document has `schema_version` and `scripts`. Each
+script has its `name`, then the keys above from `fas_version`
+([1.8](#18-what-holds-a-script)).
 
 **Colours:** In a terminal, the text listing is in colours. The option
 `--color` and its rules are those of `decompile`
@@ -6803,6 +6859,10 @@ The text has one line for each of them:
 | `offset`, `size` | the bytes that the line shows; left out for a line that shows no byte     |
 | `collapsed`      | `true` for a section that the template asks to show closed                |
 | `children`       | the lines of a section, also when it holds none; an entry has no such key |
+
+With `--all`, the document has `schema_version` and `scripts`. Each
+script has its `name` and its `tree`
+([1.8](#18-what-holds-a-script)).
 
 * **A second reader:** The template reads a file object after object,
   as the loader of the system does. It shares no code with the parser

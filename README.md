@@ -156,6 +156,7 @@ osatool decompile - < example.scpt             # standard input
 
 osatool list Example.app                       # every script that it holds
 osatool decompile --script 'Contents/Resources/Script Libraries/Tools.scpt' Example.app
+osatool decompile --all Example.app            # each script, after a line with its name
 
 osatool disassemble example.scpt               # the bytecode listing
 osatool disassemble --json example.scpt        # the same listing, as JSON

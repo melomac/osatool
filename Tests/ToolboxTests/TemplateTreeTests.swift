@@ -595,7 +595,7 @@ private let textTree = """
     #expect(result.output.contains("    Component: jscr\n"))
 
     let help = runTool(["tree", "--help"])
-    for want in ["--json", "--script <name>", "--color <when>", "<file>"] {
+    for want in ["--json", "--script <name>", "--all", "--color <when>", "<file>"] {
         #expect(help.output.contains(want), "help missing \(want)")
     }
     #expect(runTool([]).output.contains("  tree  "))

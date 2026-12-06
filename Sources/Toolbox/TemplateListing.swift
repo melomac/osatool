@@ -81,6 +81,41 @@ package extension TemplateTree {
     }
 
     /**
+     Returns the trees of several scripts as one JSON document: what
+     `osatool tree --all --json` writes.
+
+     ```json
+     {
+       "schema_version": 1,
+       "scripts": [
+         {
+           "name": "Contents/Resources/Scripts/main.scpt",
+           "tree": [
+             { "label": "Magic", "value": "Fasd", "offset": 0, "size": 4 }
+           ]
+         }
+       ]
+     }
+     ```
+
+     A script has its name, then the tree that `json()` writes for one
+     script. An offset counts from the start of its script.
+
+     - `scripts`: each tree with the name of its script: see
+       `ScriptContainer`.
+     */
+    static func json(of scripts: [(name: String, tree: TemplateTree)]) -> String {
+        // See `json()` for the large stack.
+        let text = try? withLargeStack {
+            JSONValue.object([
+                ("schema_version", .number(templateTreeSchemaVersion)),
+                ("scripts", .array(scripts.map { .object([("name", .string($0.name)), ("tree", .array($0.tree.nodes.map(\.json)))]) })),
+            ]).text()
+        }
+        return text ?? ""
+    }
+
+    /**
      Reads the text of the tree part by part, from its start to its
      end, and gives the text of each part with its kind. The range of
      a token counts bytes of UTF-8 in `text(of:)`.

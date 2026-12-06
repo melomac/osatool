@@ -5,9 +5,9 @@ import Foundation
  The entry point of the tool.
 
  ```
- osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] [--script <name>] [--color <when>] <file>
- osatool disassemble [--strict] [--json] [--script <name>] [--color <when>] <file>
- osatool tree        [--json] [--script <name>] [--color <when>] <file>
+ osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] [--script <name> | --all] [--color <when>] <file>
+ osatool disassemble [--strict] [--json] [--script <name> | --all] [--color <when>] <file>
+ osatool tree        [--json] [--script <name> | --all] [--color <when>] <file>
  osatool list        <file>
  osatool learn       [--output <file>] <path> ...
  ```
@@ -20,7 +20,8 @@ import Foundation
  or of an applet (`.app`), or `-` for standard input. It can also be
  what holds a script in another way: a file with a resource fork, a
  resource file, any folder, a file with a script inside its data.
- `list` names the scripts that it holds, and `--script` chooses one.
+ `list` names the scripts that it holds, `--script` chooses one, and
+ `--all` reads each of them.
 
  ArgumentParser also gives two options of its own: `--version` prints
  the version, and `--generate-completion-script <shell>` prints the

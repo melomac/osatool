@@ -18,8 +18,11 @@ package struct Disassemble: StreamCommand {
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
 
-    @Option(name: .customLong("script"), help: ArgumentHelp("Read this script of a file or a folder that holds several: 'osatool list' prints the names.", valueName: "name"))
+    @Option(name: .customLong("script"), help: ArgumentHelp("Read the script with this name, when <file> holds several scripts: 'osatool list <file>' prints their names.", valueName: "name"))
     var script: String?
+
+    @Flag(help: "Read every script that <file> holds, not one: each comes with its name.")
+    var all = false
 
     @Option(help: ArgumentHelp("Print the listing in colours: only in a terminal (auto), always or never.", valueName: "when"))
     var color = ColorChoice.auto
@@ -28,6 +31,12 @@ package struct Disassemble: StreamCommand {
     var file: String
 
     package init() {}
+
+    package func validate() throws {
+        if self.all, self.script != nil {
+            throw ValidationError("--all and --script cannot be used together")
+        }
+    }
 
     /**
      Returns the text listing in colours: each part of it is drawn by
@@ -51,16 +60,47 @@ package struct Disassemble: StreamCommand {
         return out
     }
 
+    /**
+     Disassembles one script, and writes what is to tell of it.
+
+     `nil` when the script has a diagnostic and `--strict` is given:
+     its listing is then not printed.
+     */
+    func listing(of input: [UInt8], _ options: DisassembleOptions, _ streams: Streams) throws -> Disassembly? {
+        let result = try disassemble(input, options: options)
+        for diagnostic in result.diagnostics {
+            streams.writeError(diagnostic.description.marked() + "\n")
+        }
+        return self.strict && !result.diagnostics.isEmpty ? nil : result
+    }
+
     package func run(_ streams: Streams) -> Int32 {
         do {
-            let input = try streams.input(at: self.file, script: self.script)
             var options = DisassembleOptions(strict: strict)
-            options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
-            let result = try disassemble(input, options: options)
-            for diagnostic in result.diagnostics {
-                streams.writeError(diagnostic.description.marked() + "\n")
+            if self.all {
+                // The terminology is read one time: a file of learned terminology that cannot be read is told one time.
+                options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
+                var listings: [(name: String, listing: Disassembly)] = []
+                let status = try streams.readAll(at: self.file, headers: !self.json, colors: self.color.isOn(streams)) { name, input, streams in
+                    guard let result = try self.listing(of: input, options, streams) else {
+                        return Status.failure
+                    }
+                    if self.json {
+                        listings.append((name, result))
+                    } else {
+                        streams.writeOutput(self.color.isOn(streams) ? self.colored(result) : result.text())
+                    }
+                    return Status.success
+                }
+                if self.json {
+                    // One document has every listing: a program reads one value.
+                    streams.writeOutput(Disassembly.json(of: listings))
+                }
+                return status
             }
-            if self.strict, !result.diagnostics.isEmpty {
+            let input = try streams.input(at: self.file, script: self.script)
+            options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
+            guard let result = try self.listing(of: input, options, streams) else {
                 return Status.failure
             }
             if self.json {

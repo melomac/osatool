@@ -201,8 +201,48 @@ public extension Disassembly {
      listing of compiled code has none of them.
      */
     func json() -> String {
+        // The listing escapes `<`, `>` and `&`, as schema version 1 does.
+        JSONValue.object([("schema_version", .number(self.schemaVersion))] + self.jsonFields).text(escapesHTML: true)
+    }
+}
+
+package extension Disassembly {
+    /**
+     Returns the listings of several scripts as one JSON document: what
+     `osatool disassemble --all --json` writes.
+
+     ```json
+     {
+       "schema_version": 1,
+       "scripts": [
+         {
+           "name": "Contents/Resources/Scripts/main.scpt",
+           "fas_version": "1.10",
+           "functions": []
+         }
+       ]
+     }
+     ```
+
+     A script has its name, then the fields that `json()` writes for
+     one listing, in the same order. The version of the schema is
+     written one time, for the document.
+
+     - `scripts`: each listing with the name of its script: see
+       `ScriptContainer`.
+     */
+    static func json(of scripts: [(name: String, listing: Disassembly)]) -> String {
+        JSONValue.object([
+            ("schema_version", .number(disassemblySchemaVersion)),
+            ("scripts", .array(scripts.map { .object([("name", .string($0.name))] + $0.listing.jsonFields) })),
+        ]).text(escapesHTML: true)
+    }
+}
+
+extension Disassembly {
+    /** The fields of the listing in JSON, after the version of the schema: see `json()`. */
+    var jsonFields: [(String, JSONValue)] {
         var root: [(String, JSONValue)] = [
-            ("schema_version", .number(schemaVersion)),
             ("fas_version", .string(version)),
             ("functions", .array(functions.map { function in
                 var fields: [(String, JSONValue)] = [
@@ -252,8 +292,7 @@ public extension Disassembly {
                 return .object(fields)
             })))
         }
-        // The listing escapes `<`, `>` and `&`, as schema version 1 does.
-        return JSONValue.object(root).text(escapesHTML: true)
+        return root
     }
 }
 

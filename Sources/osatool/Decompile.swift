@@ -36,8 +36,11 @@ package struct Decompile: StreamCommand {
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
 
-    @Option(name: .customLong("script"), help: ArgumentHelp("Read this script of a file or a folder that holds several: 'osatool list' prints the names.", valueName: "name"))
+    @Option(name: .customLong("script"), help: ArgumentHelp("Read the script with this name, when <file> holds several scripts: 'osatool list <file>' prints their names.", valueName: "name"))
     var script: String?
+
+    @Flag(help: "Read every script that <file> holds, not one: each comes with its name.")
+    var all = false
 
     @Option(help: ArgumentHelp("Print the source in colours: only in a terminal (auto), always or never.", valueName: "when"))
     var color = ColorChoice.auto
@@ -53,6 +56,9 @@ package struct Decompile: StreamCommand {
         }
         if self.unwrap, self.noUnwrap {
             throw ValidationError("--unwrap and --no-unwrap cannot be used together")
+        }
+        if self.all, self.script != nil {
+            throw ValidationError("--all and --script cannot be used together")
         }
     }
 
@@ -163,39 +169,57 @@ package struct Decompile: StreamCommand {
     /** How many different characters the note of `told` names. The others are counted. */
     static let namedCharacters = 5
 
+    /** The options of the library that the options of the command ask for. */
+    func options(_ streams: Streams) throws -> DecompileOptions {
+        var options = DecompileOptions(strict: strict, disableEmbeddedUnwrap: noUnwrap, forceEmbeddedUnwrap: unwrap)
+        options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
+        options.passes = self.passNames.compactMap { DecompilePass(rawValue: $0) }
+        options.comments = !self.codeOnly
+        return options
+    }
+
+    /** Decompiles one script, and writes its source and what is to tell of it. */
+    func write(_ input: [UInt8], _ options: DecompileOptions, _ streams: Streams) throws {
+        let result = try decompile(input, options: options)
+        for diagnostic in result.diagnostics {
+            streams.writeError(diagnostic.description.marked() + "\n")
+        }
+        // A comment is text of the file. It is told, so that it is not taken for a line of the tool.
+        if result.commentCount > 0 {
+            let count = result.commentCount == 1 ? "1 comment is" : "\(result.commentCount) comments are"
+            streams.writeError("note: \(count) printed as the file keeps them: they are text of its author, not checked against the code (--code-only leaves them out)\n")
+        }
+        // Which script is printed is told, so that the other one is not taken for missing.
+        if result.omitsOuterCode {
+            streams.writeError("note: the script does more than run the compiled script that it carries: that one is printed, and the code of the script is not\n")
+            if result.holdsUnopenedScript {
+                streams.writeError("note: more compiled scripts are carried as data: they are not opened\n")
+            }
+        } else {
+            if result.embedded, result.inputIsDataAlone {
+                streams.writeError("note: the file is the data of a compiled script, with no script around it: that script is printed\n")
+            } else if result.embedded {
+                streams.writeError("note: the script only runs a compiled script that it carries: that one is printed (--no-unwrap prints the loader)\n")
+            }
+            if result.holdsUnopenedScript {
+                streams.writeError("note: the script carries a compiled script as data and does more than run it: the data is printed as it is, not opened (--unwrap opens it)\n")
+            }
+        }
+        streams.writeOutput(self.shown(result, streams))
+    }
+
     package func run(_ streams: Streams) -> Int32 {
         do {
+            if self.all {
+                // The options are made one time: a file of learned terminology that cannot be read is told one time.
+                let options = try self.options(streams)
+                return try streams.readAll(at: self.file, headers: true, colors: self.color.isOn(streams)) { _, input, streams in
+                    try self.write(input, options, streams)
+                    return Status.success
+                }
+            }
             let input = try streams.input(at: self.file, script: self.script)
-            var options = DecompileOptions(strict: strict, disableEmbeddedUnwrap: noUnwrap, forceEmbeddedUnwrap: unwrap)
-            options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
-            options.passes = self.passNames.compactMap { DecompilePass(rawValue: $0) }
-            options.comments = !self.codeOnly
-            let result = try decompile(input, options: options)
-            for diagnostic in result.diagnostics {
-                streams.writeError(diagnostic.description.marked() + "\n")
-            }
-            // A comment is text of the file. It is told, so that it is not taken for a line of the tool.
-            if result.commentCount > 0 {
-                let count = result.commentCount == 1 ? "1 comment is" : "\(result.commentCount) comments are"
-                streams.writeError("note: \(count) printed as the file keeps them: they are text of its author, not checked against the code (--code-only leaves them out)\n")
-            }
-            // Which script is printed is told, so that the other one is not taken for missing.
-            if result.omitsOuterCode {
-                streams.writeError("note: the script does more than run the compiled script that it carries: that one is printed, and the code of the script is not\n")
-                if result.holdsUnopenedScript {
-                    streams.writeError("note: more compiled scripts are carried as data: they are not opened\n")
-                }
-            } else {
-                if result.embedded, result.inputIsDataAlone {
-                    streams.writeError("note: the file is the data of a compiled script, with no script around it: that script is printed\n")
-                } else if result.embedded {
-                    streams.writeError("note: the script only runs a compiled script that it carries: that one is printed (--no-unwrap prints the loader)\n")
-                }
-                if result.holdsUnopenedScript {
-                    streams.writeError("note: the script carries a compiled script as data and does more than run it: the data is printed as it is, not opened (--unwrap opens it)\n")
-                }
-            }
-            streams.writeOutput(self.shown(result, streams))
+            try self.write(input, self.options(streams), streams)
             return Status.success
         } catch {
             streams.writeError(error.message.marked() + "\n")

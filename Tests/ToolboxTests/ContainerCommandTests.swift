@@ -251,3 +251,237 @@ func `the tool reads the resource fork that osacompile writes`() throws {
     #expect(try osadecompile(URL(fileURLWithPath: work.path("both.scpt"))).error.contains("errOSADataFormatObsolete (-1758)"))
     #expect(runTool(["decompile", work.path("both.scpt")]).code == 0)
 }
+
+// MARK: - Every script
+
+/** The names of the scripts of `writeBundle`, in the order of `list`: the main script, then the others by name. */
+private let bundleNames = [
+    "Contents/Resources/Scripts/main.scpt",
+    "Contents/Resources/Script Libraries/Hello.scpt",
+    "Contents/Resources/Script Libraries/Tools.rsrc/scpt:128",
+]
+
+/** What `decompile` prints for the script of `forks/hello.rsrc`. */
+private let greetSource = "on greet(who)\n    return \"Hello, \" & who\nend greet\n\ngreet(\"world\")\n"
+
+/**
+ Writes a script bundle with three scripts: a main script that has
+ comments, a library in JavaScript, and a library that is a resource
+ of a resource file. Returns the path of the bundle.
+ */
+private func writeBundle(in work: Workspace) throws -> String {
+    try work.write(TestData.bytes("comments/forms.scpt"), to: "Demo.scptd/Contents/Resources/Scripts/main.scpt")
+    try work.write(TestData.bytes("jxa/hello.scpt"), to: "Demo.scptd/Contents/Resources/Script Libraries/Hello.scpt")
+    try work.write(TestData.bytes("forks/hello.rsrc"), to: "Demo.scptd/Contents/Resources/Script Libraries/Tools.rsrc")
+    return work.path("Demo.scptd")
+}
+
+/** Reads a JSON document that is an object. */
+private func object(_ text: String) throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+}
+
+/**
+ `--all` reads every script that `list` prints, in the same order. A
+ line with the name of a script comes before its source, and what is
+ told of a script starts with its name.
+ */
+@Test func `decompile --all prints every script of a folder`() throws {
+    let work = try Workspace()
+    let bundle = try writeBundle(in: work)
+    let main = runTool(["decompile", TestData.url("comments/forms.scpt").path])
+    #expect(main.error.hasPrefix("note: 2 comments are printed as the file keeps them"))
+
+    let all = runTool(["decompile", "--all", bundle])
+    #expect(all.code == 0)
+    #expect(try all.output == "==> \(bundleNames[0]) <==\n" + main.output
+        + "\n==> \(bundleNames[1]) <==\n" + TestData.text("jxa/hello.js")
+        + "\n==> \(bundleNames[2]) <==\n" + greetSource)
+    #expect(all.error == "\(bundleNames[0]): \(main.error)")
+    let listed = runTool(["list", bundle]).output.split(separator: "\n")
+    #expect(listed.count == bundleNames.count)
+    #expect(zip(listed, bundleNames).allSatisfy { $0.hasSuffix("  " + $1) })
+
+    // The other options are for each script.
+    let bare = runTool(["decompile", "--all", "--code-only", bundle])
+    #expect(bare.code == 0)
+    #expect(bare.error.isEmpty)
+    #expect(bare.output.hasPrefix("==> \(bundleNames[0]) <==\n" + runTool(["decompile", "--code-only", TestData.url("comments/forms.scpt").path]).output))
+
+    // A name chooses one script, and `--all` chooses none.
+    for command in ["decompile", "disassemble", "tree"] {
+        let both = runTool([command, "--all", "--script", ".", bundle])
+        #expect(both.code == 64, "\(command)")
+        #expect(both.output.isEmpty, "\(command)")
+        #expect(both.error.contains("--all and --script cannot be used together"), "\(command)")
+        #expect(runTool([command, "--help"]).output.contains("--all"), "\(command)")
+    }
+}
+
+/**
+ A script that cannot be processed does not stop the next one: its
+ error is written with its name, and the status is 1. A JavaScript
+ script has no bytecode to list.
+ */
+@Test func `disassemble --all prints every listing`() throws {
+    let work = try Workspace()
+    let bundle = try writeBundle(in: work)
+    let main = runTool(["disassemble", TestData.url("comments/forms.scpt").path])
+    let tools = runTool(["disassemble", "--script", "scpt:128", TestData.url("forks/hello.rsrc").path])
+    #expect(main.error.isEmpty)
+
+    let all = runTool(["disassemble", "--all", bundle])
+    #expect(all.code == 1)
+    #expect(all.output == "==> \(bundleNames[0]) <==\n" + main.output + "\n==> \(bundleNames[1]) <==\n" + "\n==> \(bundleNames[2]) <==\n" + tools.output)
+    #expect(all.error == "\(bundleNames[1]): a JavaScript for Automation (JXA) script holds source text, not bytecode: use 'decompile' to print it\n")
+
+    // JSON is one document. A script has its name, then the fields of the document of one script.
+    let json = runTool(["disassemble", "--all", "--json", "--color", "always", bundle])
+    #expect(json.code == 1)
+    #expect(json.error == all.error)
+    #expect(json.output.hasPrefix("{\n  \"schema_version\": 1,\n  \"scripts\": [\n    {\n      \"name\": \"\(bundleNames[0])\",\n      \"fas_version\": \"1.10\",\n      \"functions\": [\n"))
+    #expect(!json.output.contains("\u{1b}"))
+    let document = try object(json.output)
+    #expect(document["schema_version"] as? Int == 1)
+    let scripts = try #require(document["scripts"] as? [[String: Any]])
+    #expect(scripts.map { $0["name"] as? String } == [bundleNames[0], bundleNames[2]])
+    var first = scripts[0]
+    first["name"] = nil
+    first["schema_version"] = 1
+    let one = try object(runTool(["disassemble", "--json", TestData.url("comments/forms.scpt").path]).output)
+    #expect(NSDictionary(dictionary: first).isEqual(to: one))
+}
+
+/** Each tree counts its bytes from the start of its own script. */
+@Test func `tree --all prints every tree`() throws {
+    let work = try Workspace()
+    let bundle = try writeBundle(in: work)
+    let trees = [
+        ["tree", TestData.url("comments/forms.scpt").path],
+        ["tree", TestData.url("jxa/hello.scpt").path],
+        ["tree", "--script", "scpt:128", TestData.url("forks/hello.rsrc").path],
+    ]
+    let all = runTool(["tree", "--all", bundle])
+    #expect(all.code == 0, "\(all.error)")
+    #expect(all.error.isEmpty)
+    #expect(all.output == zip(bundleNames, trees).map { "==> \($0) <==\n" + runTool($1).output }.joined(separator: "\n"))
+
+    let json = runTool(["tree", "--all", "--json", bundle])
+    #expect(json.code == 0, "\(json.error)")
+    #expect(json.output.hasPrefix("{\n  \"schema_version\": 1,\n  \"scripts\": [\n    {\n      \"name\": \"\(bundleNames[0])\",\n      \"tree\": [\n"))
+    let document = try object(json.output)
+    #expect(document["schema_version"] as? Int == 1)
+    let scripts = try #require(document["scripts"] as? [[String: Any]])
+    #expect(scripts.map { $0["name"] as? String } == bundleNames)
+    for (script, tree) in zip(scripts, trees) {
+        let one = try object(runTool(tree.prefix(1) + ["--json"] + tree.dropFirst()).output)
+        #expect(Set(script.keys) == ["name", "tree"])
+        #expect(try NSArray(array: #require(script["tree"] as? [Any])).isEqual(to: #require(one["tree"] as? [Any])))
+    }
+}
+
+/**
+ A file can hold several scripts too: in its resource fork, or inside
+ its data. A file whose data is one script has one name: `.`.
+ */
+@Test func `--all reads every script of a file`() throws {
+    let work = try Workspace()
+    let demo = try TestData.bytes("demo.scpt")
+    let plain = runTool(["decompile", TestData.url("demo.scpt").path])
+    #expect(plain.error.isEmpty)
+
+    let one = runTool(["decompile", "--all", TestData.url("demo.scpt").path])
+    #expect(one.code == 0)
+    #expect(one.error.isEmpty)
+    #expect(one.output == "==> . <==\n" + plain.output)
+    #expect(runTool(["decompile", "--all", "-"], input: demo).output == one.output)
+
+    try work.write(demo, to: "both.scpt")
+    try work.writeFork(TestData.bytes("forks/hello.rsrc"), of: "both.scpt")
+    let both = runTool(["decompile", "--all", work.path("both.scpt")])
+    #expect(both.code == 0)
+    #expect(both.error.isEmpty)
+    #expect(both.output == one.output + "\n==> ..namedfork/rsrc/scpt:128 <==\n" + greetSource)
+
+    // Without the option, a choice between these two is asked for.
+    let program = [UInt8](repeating: 0xcf, count: 64) + demo + [0, 0, 0, 0]
+    for two in try [runTool(["decompile", "--all", work.write(program + program, to: "two")]), runTool(["decompile", "--all", "-"], input: program + program)] {
+        #expect(two.code == 0)
+        #expect(two.error.isEmpty)
+        #expect(two.output == "==> 0x40 <==\n" + plain.output + "\n==> 0x3236 <==\n" + plain.output)
+    }
+}
+
+/**
+ `--all` leaves out nothing of what the command reads without it: a
+ main script that is not a compiled script, and a file that holds no
+ script. The command says what is wrong with them.
+ */
+@Test func `--all reads what is not a script as the command does without it`() throws {
+    let work = try Workspace()
+    let plain = runTool(["decompile", TestData.url("demo.scpt").path])
+    let main = "Contents/Resources/Scripts/main.scpt"
+    try work.write(Array("text".utf8), to: "Text.scptd/\(main)")
+    try work.write(TestData.bytes("demo.scpt"), to: "Text.scptd/Contents/Resources/Scripts/other.scpt")
+    let text = runTool(["decompile", "--all", work.path("Text.scptd")])
+    #expect(text.code == 1)
+    #expect(text.output == "==> \(main) <==\n\n==> Contents/Resources/Scripts/other.scpt <==\n" + plain.output)
+    #expect(text.error == "\(main): invalid FAS magic \"text\"\n")
+
+    // The tree of a script that the template cannot read is printed with what was read, and its error has the name.
+    let tree = runTool(["tree", "--all", work.path("Text.scptd")])
+    #expect(tree.code == 1)
+    #expect(tree.output.hasPrefix("==> \(main) <==\n00000000  4  Magic: text\n"))
+    #expect(tree.output.hasSuffix("\n\n==> Contents/Resources/Scripts/other.scpt <==\n" + runTool(["tree", TestData.url("demo.scpt").path]).output))
+    #expect(tree.error == "\(main): the magic is not Fasd, near offset 4\n")
+    let json = try object(runTool(["tree", "--all", "--json", work.path("Text.scptd")]).output)
+    #expect((json["scripts"] as? [[String: Any]])?.map { $0["name"] as? String } == [main, "Contents/Resources/Scripts/other.scpt"])
+
+    let none = try runTool(["decompile", "--all", work.write(Array("hello".utf8), to: "text.scpt")])
+    #expect(none.code == 1)
+    #expect(none.output == "==> . <==\n")
+    #expect(none.error == ".: " + runTool(["decompile", work.path("text.scpt")]).error)
+
+    // A folder has no data of its own.
+    try work.write(Array("text".utf8), to: "Empty/readme.txt")
+    for arguments in [["decompile", "--all"], ["disassemble", "--all", "--json"], ["tree", "--all"]] {
+        let empty = runTool(arguments + [work.path("Empty")])
+        #expect(empty.code == 1, "\(arguments)")
+        #expect(empty.output.isEmpty, "\(arguments)")
+        #expect(empty.error == "\(work.path("Empty")) holds no compiled script\n", "\(arguments)")
+    }
+    let missing = runTool(["decompile", "--all", work.path("missing.scpt")])
+    #expect(missing.code == 1)
+    #expect(missing.output.isEmpty)
+    #expect(missing.error == "open \(work.path("missing.scpt")): no such file or directory\n")
+}
+
+/**
+ A name is on a line of its own, also after a source that does not
+ end its line. A name comes from the file system: in a terminal, a
+ character of it that changes what the terminal shows is a mark.
+ */
+@Test func `--all writes each name on its own line`() throws {
+    let work = try Workspace()
+    let one = try TestData.javaScript(propertyList: TestData.propertyList(["script": "1"]))
+    try work.write(one, to: "Lines/a.scpt")
+    try work.write(one, to: "Lines/b.scpt")
+    let all = runTool(["decompile", "--all", work.path("Lines")])
+    #expect(all.code == 0)
+    #expect(all.output == "==> a.scpt <==\n1\n\n==> b.scpt <==\n1")
+
+    // The line of a name has the colour of a comment.
+    let colored = runTool(["decompile", "--all", "--color", "always", work.path("Lines")]).output
+    #expect(colored.hasPrefix("\u{1b}[2m==> a.scpt <==\u{1b}[0m\n"))
+    #expect(colored.contains("\n\n\u{1b}[2m==> b.scpt <==\u{1b}[0m\n"))
+    #expect(runTool(["decompile", "--all", work.path("Lines")], terminal: true).output.hasPrefix("\u{1b}[2m==> a.scpt <=="))
+
+    let name = "a\u{1b}[2Jb.scpt"
+    try work.write(one, to: "Marks/\(name)")
+    #expect(runTool(["decompile", "--all", work.path("Marks")]).output == "==> \(name) <==\n1")
+    #expect(runTool(["decompile", "--all", "--color", "never", work.path("Marks")], terminal: true).output == "==> a«U+001B»[2Jb.scpt <==\n1")
+    // What is told is read in a terminal: the name is never as it is there.
+    let told = runTool(["disassemble", "--all", work.path("Marks")])
+    #expect(told.code == 1)
+    #expect(told.error.hasPrefix("a«U+001B»[2Jb.scpt: a JavaScript for Automation (JXA) script holds source text"))
+}
