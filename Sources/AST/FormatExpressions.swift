@@ -325,8 +325,7 @@ extension SourceFormatter {
         case let .four(code)?:
             return place == .word ? self.propertyWord(code) : self.terms?.classTerm(code)
         case let .eight(constant)?:
-            // The whole code is tried first, then its second half alone.
-            let word = self.terms?.constant(constant) ?? self.terms?.enumeration(constant.second)
+            let word = self.terms?.constant(constant)
             // An application can read the word as something else: a property, or another enumerator.
             return word.flatMap { self.terms?.isNotEnumeratorWord($0, for: constant) == true ? nil : $0 }
         case .other?, nil:

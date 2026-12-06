@@ -152,7 +152,7 @@ package func parseScriptSuite(name: String, suite: Data, terminology: Data) thro
             if dictionary.enums[code] == nil {
                 dictionary.enums[code] = name
             }
-            if let constant = try? EventCode(parsing: group + codeText) {
+            if let constant = try? EventCode(enumeration: group, enumerator: codeText) {
                 dictionary.constants[constant] = name
             }
         }

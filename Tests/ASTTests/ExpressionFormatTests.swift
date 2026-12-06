@@ -148,13 +148,25 @@ import Testing
  words. `osacompile` makes «class msng» from `missing value`, not the
  enumerator, and `osadecompile` prints the three raw forms here as they
  are.
+
+ An enumerator has its word only with the code of its enumeration.
+ The compiler makes `savoyes ` from `yes`, and it keeps the eight
+ bytes of a raw form, so a word for `****yes ` compiles to another
+ file.
  */
 @Test func `a class word is not printed for an enumerator`() throws {
     let formatter = try contractFormatter()
-    // An enumerator, with its group or with any group.
+    // An enumerator, with the code of its enumeration.
     #expect(formatter.expr(Keyword(code: .eight("savoyes "))) == "yes")
-    #expect(formatter.expr(Keyword(code: .eight("****yes "))) == "yes")
     #expect(formatter.expr(Keyword(code: .eight("conscase"))) == "case")
+    #expect(formatter.expr(Keyword(code: .eight("eMdsKclk"))) == "caps lock down")
+    // The same enumerator with the code of another enumeration, or of none.
+    #expect(formatter.expr(Keyword(code: .eight("****yes "))) == "«constant ****yes »")
+    #expect(formatter.expr(Keyword(code: .eight("abcdyes "))) == "«constant abcdyes »")
+    #expect(formatter.expr(Keyword(code: .eight("****Kclk"))) == "«constant ****Kclk»")
+    // An enumerator whose code is a number has its word too: the whole code is in the dictionary.
+    #expect(formatter.expr(Keyword(code: .eight(EventCode(first: "stic", second: Code4(rawValue: 1))))) == "note")
+    #expect(formatter.expr(Keyword(code: .eight(EventCode(first: "stic", second: Code4(rawValue: 3))))) == "«constant stic0x00000003»")
     // A class or a property.
     #expect(formatter.expr(Keyword(code: .four("PICT"))) == "picture")
     #expect(formatter.expr(Keyword(code: .four("msng"))) == "missing value")

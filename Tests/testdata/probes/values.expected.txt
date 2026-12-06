@@ -247,3 +247,7 @@ on f(a, b)
     set v to {[a], b}
     return [x, y, z, w, v, class of [a], (count [a, b])]
 end f
+--- an enumerator with the code of another enumeration
+on t()
+    return {«constant ****yes », «constant abcdno  », «constant ****rndU», «constant ****Kclk», «constant abcdfldu»}
+end t

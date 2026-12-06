@@ -182,7 +182,7 @@ package func parseLanguageDefinition(_ data: Data) throws -> ScriptingDictionary
         }
         if !item.group.isEmpty {
             do {
-                try dictionary.constants[EventCode(parsing: item.group + item.code)] = item.name
+                try dictionary.constants[EventCode(enumeration: item.group, enumerator: item.code)] = item.name
             } catch {
                 throw ScriptError("language enumeration \(item.name.quoted) group \(item.group.quoted): \(error.message)")
             }

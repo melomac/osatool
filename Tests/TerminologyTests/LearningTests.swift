@@ -111,6 +111,52 @@ private let definition = """
     #expect(dictionary.terms.count == 4 && dictionary.plurals.count == 2)
 }
 
+/**
+ A definition file writes a code that holds a control byte in
+ hexadecimal: the three icons of `display dialog` are numbers.
+
+ ```
+ <enumeration name="…" code="stic">
+     <enumerator name="note" code="0x00000001"/>
+ ```
+
+ The whole code of such an enumerator is the code of its enumeration,
+ then these four bytes. The reader joined the two texts and read
+ `stic0x00000001` as one code, which is no code: the enumerator had no
+ whole code, and its word was found by its second half alone.
+ */
+@Test func `an enumerator with a code in hexadecimal has its whole code`() throws {
+    let source = """
+    <dictionary><suite name="s" code="test">
+    <enumeration name="icon" code="stic">
+        <enumerator name="note" code="0x00000001"/>
+        <enumerator name="plain" code="plai"/>
+    </enumeration>
+    </suite></dictionary>
+    """
+    let dictionary = try parseSDEF(name: "Thing", data: Data(source.utf8))
+    let note = EventCode(first: "stic", second: Code4(rawValue: 1))
+    #expect(dictionary.constants == [note: "note", "sticplai": "plain"])
+    #expect(dictionary.enums == [Code4(rawValue: 1): "note", "plai": "plain"])
+    #expect(try EventCode(enumeration: "stic", enumerator: "0x00000001") == note)
+    #expect(try EventCode(enumeration: "0x73746963", enumerator: "plai") == "sticplai")
+    #expect(throws: (any Error).self) { try EventCode(enumeration: "sti", enumerator: "plai") }
+    #expect(throws: (any Error).self) { try EventCode(enumeration: "stic", enumerator: "0x01") }
+
+    // The built-in terminology has the whole codes: the icons of Standard Additions, and the keys of an old suite.
+    let registry = try Registry.default()
+    #expect(registry.constant(EventCode(first: "stic", second: Code4(rawValue: 0))) == "stop")
+    #expect(registry.constant(note) == "note")
+    #expect(registry.constant(EventCode(first: "stic", second: Code4(rawValue: 2))) == "caution")
+    #expect(registry.constant(EventCode(first: "ekst", second: Code4(rawValue: 0x6b73_2400))) == "return key")
+    // Every enumerator of a dictionary has its whole code there.
+    for name in ["StandardAdditions", "OpenScripting", "Finder", "System Events"] {
+        let dictionary = try #require(registry.dictionary(name))
+        let seconds = Set(dictionary.constants.keys.map(\.second))
+        #expect(dictionary.enums.keys.allSatisfy(seconds.contains), "\(name)")
+    }
+}
+
 @Test func `script suite rejects a file that is not a property list`() {
     #expect(throws: (any Error).self) {
         try parseScriptSuite(name: "Bad", suite: Data("<<<".utf8), terminology: Data(terminology.utf8))

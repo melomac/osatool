@@ -4835,8 +4835,29 @@ even when they have the same four letters:
 ```
 
 The tool prints these two raw forms, and Apple's tools print them too.
-The tool prints the word of an enumerator when a dictionary has the
-whole code, or the second half alone: `«constant ****yes »` is `yes`.
+
+The tool prints the word of an enumerator only when a dictionary has
+the whole code. The compiler makes the whole code from the word, and
+it keeps the eight bytes of a raw form:
+
+```
+ yes                    the constant 'savoyes '
+ «constant ****yes »    the constant '****yes '
+ «constant abcdyes »    the constant 'abcdyes '
+```
+
+So `yes` for the last two lines compiles to another file. Before this
+rule the tool looked for the second half alone when no dictionary had
+the whole code, and it printed `yes` for the three lines. That lookup
+also hid a fault of the reader of definition files. A code with a
+control byte is written in hexadecimal there, and the reader joined the
+text of the enumeration and the text of the enumerator:
+`stic0x00000001` is no code. So `stop`, `note` and `caution` of
+Standard Additions, and 31 keys of an old suite (`return key`), had no
+whole code, and their words came from the second half. The reader now
+makes the whole code from the two halves, and the built-in terminology
+has the 34 codes. No source of the test data, of the fuzz corpus and of
+the two lists of real scripts changes.
 
 **A property of the target:** In a `tell` block, a word alone is not
 always the property of the target:
@@ -5887,6 +5908,11 @@ statement.
   or it compiles them to another code. The tool keeps the codes. In a
   block for Safari, `osadecompile` prints `tab` for the global `tab`,
   which is a class there: the tool prints `«property tab »`.
+* **An enumerator with `****` for its enumeration:** `osadecompile`
+  prints `yes` for `«constant ****yes »`, and the compiler reads that
+  word as `«constant savoyes »`. With any other code in the first
+  half, `osadecompile` keeps the raw form. The tool keeps it in both
+  cases ([6.2](#62-a-word-that-names-a-property)).
 * **An application that is not installed:** In a `tell` block for an
   application that the Mac does not have, `osadecompile` prints
   `properties of x` for `«class pALL» of x`, and the compiler reads

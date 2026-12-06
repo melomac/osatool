@@ -279,7 +279,7 @@ package func parseSDEFDocument(
                     if child.name != "enumerator" || memberText.isEmpty || enumName.isEmpty {
                         continue
                     }
-                    if let code = try? EventCode(parsing: groupText + memberText) {
+                    if let code = try? EventCode(enumeration: groupText, enumerator: memberText) {
                         dictionary.constants[code] = enumName
                         // The name with another code, after its first code: `light` in two enumerations.
                         if let known = first.constants[enumName.lowercased()], known != code {

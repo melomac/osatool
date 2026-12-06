@@ -121,6 +121,23 @@ package struct EventCode: Hashable, Sendable {
         try self.init(bytes: [UInt8](code: value, width: 8))
     }
 
+    /**
+     Parses the code of an enumerator from its two halves, each one
+     written as `Code4.init(parsing:)` reads it. A definition file
+     gives the two halves in two places, and a half that holds a
+     control byte is written in hexadecimal there:
+
+     ```
+     <enumeration name="…" code="stic">
+         <enumerator name="note" code="0x00000001"/>
+     ```
+
+     - Throws: when one text does not describe exactly four bytes.
+     */
+    package init(enumeration: String, enumerator: String) throws {
+        try self.init(first: Code4(parsing: enumeration), second: Code4(parsing: enumerator))
+    }
+
     /** The eight bytes of the code. */
     package var bytes: [UInt8] {
         (0 ..< 8).map { UInt8(truncatingIfNeeded: self.rawValue >> (56 - 8 * UInt64($0))) }
