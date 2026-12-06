@@ -126,12 +126,12 @@ function[3] "forms" arguments=vector(type=4,len=2)
   00074  a5           PushVariable            variable-index=5    ; "d"
   00075  a6           PushVariable            variable-index=6    ; "e"
   00076  a7           PushVariable            variable-index=7    ; "g"
-  00077  e8           PushLiteral             literal-index=8     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...)
+  00077  e8           PushLiteral             literal-index=8     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
   00078  e9           PushLiteral             literal-index=9     ; constant(0x7072756e) 'prun' running
   00079  2c           MakeObjectAlias                             ; property
   0007a  65           PushTrue                
   0007b  00           Equal                   
-  0007c  e8           PushLiteral             literal-index=8     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...)
+  0007c  e8           PushLiteral             literal-index=8     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
   0007d  e9           PushLiteral             literal-index=9     ; constant(0x7072756e) 'prun' running
   0007e  2c           MakeObjectAlias                             ; property
   0007f  65           PushTrue                

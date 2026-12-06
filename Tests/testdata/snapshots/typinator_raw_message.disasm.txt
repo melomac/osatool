@@ -1,7 +1,7 @@
 FAS 1.10
 
 function[2] event("aevt","oapp","null",0x00008000,"****",0x00009000) arguments=nil
-  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",00000000010c000200000c4d6163696e746f736820484400...)
+  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",00000000010c000200000c4d6163696e746f736820484400...) application "Typinator"
   00001  120015       Tell                    signed-word=21
   00004  2a           PushIt                  
   00005  e1           PushLiteral             literal-index=1     ; constant(0x66726f6d) 'from' from

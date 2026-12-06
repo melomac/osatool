@@ -862,6 +862,32 @@ private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [
     #expect(try application(calculator, creator: "Xyz1").1.isEmpty)
 }
 
+/**
+ `decompile` prints the first name of a stored application and reports
+ the rest. The listing gives all that the record says, so one function
+ reads it for both: `Descriptor.application`.
+ */
+@Test func `a stored application has all that its record says`() throws {
+    let finder = aliasRecord(name: "Finder.app", unicodeName: "Finder.app", path: "System/Library/CoreServices/Finder.app")
+    // As the system writes it: one name, and the creator code of the application itself.
+    let plain = try #require(Descriptor(type: "alis", content: finder, creator: "MACS").application)
+    #expect(plain.name == "Finder" && plain.otherNames.isEmpty && plain.creatorOwner == nil && plain.machine == nil)
+    // The name says Finder, and the path leads to Terminal: the other name is given once.
+    let other = try #require(Descriptor(type: "alis", content: aliasRecord(name: "Finder.app", unicodeName: "Terminal.app", path: "System/Applications/Utilities/Terminal.app")).application)
+    #expect(other.name == "Finder" && other.otherNames == ["Terminal"])
+    // The creator code of another application.
+    let calculator = aliasRecord(name: "Calculator.app", unicodeName: "Calculator.app", path: "System/Applications/Calculator.app")
+    #expect(Descriptor(type: "alis", content: calculator, creator: "MACS").application?.creatorOwner == "finder")
+    #expect(Descriptor(type: "alis", content: calculator, creator: "Xyz1").application?.creatorOwner == nil)
+    // An application of another machine has one name, and its machine.
+    let remote = try #require(Descriptor(type: "aprl", content: Array("eppc://example.invalid/My%20App".utf8)).application)
+    #expect(remote.name == "My App" && remote.machine == "eppc://example.invalid" && remote.otherNames.isEmpty && remote.creatorOwner == nil)
+    // Another descriptor, and a record that is too short, name no application.
+    #expect(Descriptor(type: "ldt ", content: [UInt8](repeating: 0, count: 8)).application == nil)
+    #expect(Descriptor(type: "alis", content: [0, 0, 0, 0]).application == nil)
+    #expect(Descriptor(type: "aprl", content: Array("not an address".utf8)).application == nil)
+}
+
 // MARK: - Of scopes
 
 /**

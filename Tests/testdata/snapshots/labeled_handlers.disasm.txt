@@ -155,7 +155,7 @@ function[8] event("aevt","oapp","null",0x00008000,"****",0x00009000) arguments=n
   0009b  0c0006       MessageSend             literal-index=6     ; "polish"
   0009e  55           EndTell                 
   0009f  4f           StoreResult             
-  000a0  610019       PushLiteralExtended     literal-index=25    ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...)
+  000a0  610019       PushLiteralExtended     literal-index=25    ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
   000a3  120017       Tell                    signed-word=23
   000a6  29           PushMe                  
   000a7  ef           PushLiteral             literal-index=15    ; "alpha"

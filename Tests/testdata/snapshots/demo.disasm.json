@@ -8389,7 +8389,7 @@
             }
           ],
           "annotations": [
-            "descriptor(\"alis\",00000000014a000200010c4d6163696e746f736820484400...)"
+            "descriptor(\"alis\",00000000014a000200010c4d6163696e746f736820484400...) application \"Terminal\""
           ]
         },
         {
@@ -8434,7 +8434,7 @@
             }
           ],
           "annotations": [
-            "descriptor(\"alis\",000000000140000200010c4d6163696e746f736820484400...)"
+            "descriptor(\"alis\",000000000140000200010c4d6163696e746f736820484400...) application \"Finder\""
           ]
         },
         {
@@ -9242,7 +9242,7 @@
             }
           ],
           "annotations": [
-            "descriptor(\"alis\",00000000015c000200010c4d6163696e746f736820484400...)"
+            "descriptor(\"alis\",00000000015c000200010c4d6163696e746f736820484400...) application \"System Events\""
           ]
         },
         {

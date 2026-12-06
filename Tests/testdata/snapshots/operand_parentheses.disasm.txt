@@ -120,7 +120,7 @@ function[3] "arithmetic" arguments=vector(type=4,len=2)
   00089  45           GetData                 
   0008a  b5           PopVariable             variable-index=5    ; "c"
   0008b  4f           StoreResult             
-  0008c  e6           PushLiteral             literal-index=6     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...)
+  0008c  e6           PushLiteral             literal-index=6     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
   0008d  a1           PushVariable            variable-index=1    ; "y"
   0008e  1e           Add                     
   0008f  e7           PushLiteral             literal-index=7     ; "abc"

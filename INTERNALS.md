@@ -4008,6 +4008,13 @@ The tool chooses the name in this way:
 * when these bytes are another name, it prints these bytes;
 * it reports the other names that the record has.
 
+The listing of `disassemble` has no report for this. It gives every
+name of the record, the first one as `decompile` prints it:
+
+```
+ descriptor("alis",0000…) application "Finder" / "Terminal"
+```
+
 The record names the file that the compiler found, not the text of the
 source. In one test script of this project, the source has
 `tell application "System Preferences"`. The record names
@@ -4039,7 +4046,13 @@ So when the named application is not running, the creator code decides:
 ```
 
 The tool knows the creator codes of some applications of the system. It
-reports a name that is stored with the code of another application.
+reports a name that is stored with the code of another application. The
+listing of `disassemble` gives this code and the application that has
+it:
+
+```
+ descriptor("alis",0000…) application "Calculator" / 'MACS' finder
+```
 
 #### `Of` and `EndOf`
 
@@ -6478,7 +6491,8 @@ Two things to know:
    name of its variable, the words of its code. A word is a hint, not
    source text. The code alone does not say whether the script means a
    class, a property or a parameter, so the tool gives every word that
-   the code has.
+   the code has. For a descriptor that names an application, the tool
+   gives the application.
 6. **Print** the listing, as text or as JSON.
 
 ```
@@ -6558,13 +6572,44 @@ An annotation has the kind of what it is, where the code tells it:
  'pnam' name                      property    magenta         a property for the dictionary
  'ctxt' text, 'cobj' item         type        bright magenta  a class for the dictionary
  'bhit' button returned           plain       no colour       a class or a property, not told
+ application "Finder"             type        bright magenta  the word; the name is a string, green
 ```
 
-* **Two things are written in quotes:** a text of the script, which the
-  file stores as a text, and a name, which it stores as bytes. So only
-  a text of the script is green. The instruction tells what a name is:
-  a call has the name of a handler, and every other name is a
-  variable.
+* **Three things are written in quotes:** a text of the script, which
+  the file stores as a text, a name, which it stores as bytes, and the
+  name of an application, which the tool reads in a descriptor. A text
+  of the script and the name of an application are green, as in the
+  source. The instruction tells what a name is: a call has the name of
+  a handler, and every other name is a variable.
+* **An application** is stored as a descriptor, and the summary of a
+  descriptor is its type and its first bytes in hexadecimal. Two
+  descriptors name an application: an alias record (`alis`), which is
+  the target of `tell application "Finder"`, and an application of
+  another machine (`aprl`). For these two, the listing adds the
+  application as the source writes it:
+
+  ```
+   PushLiteral   literal-index=0   ; descriptor("alis",0000…) application "Finder"
+   Tell          signed-word=9
+   PushLiteral   literal-index=1   ; descriptor("aprl",6570…) application "My App" of machine "eppc://example.com"
+  ```
+
+  The annotation is on the instruction that pushes the descriptor.
+  `Tell` has no literal: it takes its target on the stack. The tool
+  reads the name in the record, so it needs no dictionary. A record
+  that was changed by hand can name several applications, and the
+  listing gives each one ([5.5](#55-targets)). A script that names an
+  application by its path or by its identifier stores a text, which
+  the listing shows as it is:
+
+  ```
+   tell application "/System/Applications/Calculator.app"
+       PushMe, PushLiteral 'capp', PushLiteral "/System/Applications/Calculator.app",
+       MakeObjectAlias index
+   tell application id "com.apple.finder"
+       PushMe, PushLiteral 'capp', PushLiteral "com.apple.finder",
+       PushLiteral 'kfrmID  ', MakeObjectAlias key
+  ```
 * **The word of a class or of a property** has the kind that it has in
   the source, where the dictionaries declare the code as one of the
   two: a word of the language, or a class of Standard Additions (see

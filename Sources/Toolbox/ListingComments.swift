@@ -1,5 +1,6 @@
 import AST
 import Bytecode
+import Decompilation
 import Extensions
 import FAS
 import Model
@@ -13,6 +14,7 @@ import Terminology
  PushLiteral       literal-index=0   ; constant(0x636f626a) 'cobj' item
  MessageSend       literal-index=33  ; event("syso","exec",…) do shell script
  PushLiteral       literal-index=4   ; vector(type=4,len=2) list
+ PushLiteral       literal-index=0   ; descriptor("alis",0000…) application "Finder"
  PushVariable      variable-index=1  ; "plistContent"
  MakeObjectAlias                     ; index
  MakeComp                            ; Equal
@@ -228,6 +230,7 @@ struct ListingComments {
      constant(0x636f626a)           'cobj' item
      event("syso","exec",…)         do shell script
      vector(type=4,len=2)           list
+     descriptor("alis",0000…)       application "Finder"
      ```
      */
     func meaning(of value: Value, term: PieceKind = .plain) -> SourceText? {
@@ -254,9 +257,55 @@ struct ListingComments {
             return (self.registry?.commandAnywhere(event.code)?.name).map { SourceText($0, .command) }
         case let .vector(vector) where vector.hasType && vector.storedText == nil:
             return Self.classes[vector.type].map { .plain($0) }
+        case let .descriptor(descriptor):
+            return Self.application(descriptor)
         default:
             return nil
         }
+    }
+
+    /**
+     The application that a descriptor names, as the source writes it,
+     or `nil` for another descriptor. The summary of such a descriptor
+     is bytes in hexadecimal, and the name is in them:
+
+     ```
+     descriptor("alis",0000…)    application "Finder"
+     descriptor("aprl",6570…)    application "My App" of machine "eppc://example.com"
+     ```
+
+     The record of an alias names its target in several places, and it
+     has a creator code. In a file changed by hand they can be several
+     applications, and the system can open another one than the first.
+     `decompile` reports them (see `Descriptor.application`). The
+     listing gives each one, like every word of a code:
+
+     ```
+     application "Finder" / "Terminal"            the path of the record leads to Terminal
+     application "Calculator" / 'MACS' finder     the creator code is the one of the Finder
+     ```
+     */
+    static func application(_ descriptor: Descriptor) -> SourceText? {
+        guard let found = descriptor.application else {
+            return nil
+        }
+        var out = SourceText("application", .type)
+        out.append(" ", .plain)
+        out.append(found.name.quoted, .string)
+        if let machine = found.machine {
+            out.append(" of ", .plain)
+            out.append("machine", .type)
+            out.append(" ", .plain)
+            out.append(machine.quoted, .string)
+        }
+        for other in found.otherNames {
+            out.append(" / ", .plain)
+            out.append(other.quoted, .string)
+        }
+        if let owner = found.creatorOwner {
+            out.append(" / '" + String(decoding: descriptor.creator.bytes, as: UTF8.self) + "' " + owner, .plain)
+        }
+        return out
     }
 
     /**

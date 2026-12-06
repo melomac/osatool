@@ -97,6 +97,28 @@ import TestSupport
     }
 }
 
+/**
+ The summary of a descriptor is bytes in hexadecimal. The target of
+ `tell application "Finder"` is such a descriptor, an alias record, and
+ so is an application of another machine. For these two the listing
+ also gives the application, as the source writes it.
+ */
+@Test func `the listing names the application of a descriptor`() throws {
+    let local = try disassemble(TestData.bytes("compiled/application_target.scpt"))
+    #expect(local.text().contains("PushLiteral             literal-index=0     ; descriptor(\"alis\",000000000140000200010c4d6163696e746f736820484400...) application \"Finder\"\n"))
+    #expect(listingLines(local).contains(["comment:00000", "comment:e0", "keyword:PushLiteral", "number:0", "type:application", "string:\"Finder\""]))
+    #expect(local.json().contains(#"...) application \"Finder\"""#))
+
+    let remote = try disassemble(TestData.bytes("remote/remote-application.scpt"))
+    // The name is stored with `%` and two digits for a byte that an address cannot have.
+    #expect(remote.text().contains(#"...) application "Café %41 #1?x" of machine "eppc://example.invalid/Other""# + "\n"))
+    #expect(listingLines(remote).contains { $0.suffix(4) == ["type:application", "string:\"My App\"", "type:machine", "string:\"eppc://user:pwd@example.invalid:3031\""] })
+
+    // The name comes from the record, not from a dictionary.
+    let bare = try disassemble(TestData.bytes("compiled/application_target.scpt"), options: DisassembleOptions(terminology: ScriptingTerminology(Registry())))
+    #expect(bare.text().contains("...) application \"Finder\"\n"))
+}
+
 /** Without a dictionary a code keeps its characters and gets no word. */
 @Test func `comments without terminology`() throws {
     let options = DisassembleOptions(terminology: ScriptingTerminology(Registry()))

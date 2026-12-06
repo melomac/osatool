@@ -312,27 +312,19 @@ struct LiteralPath {
             if descriptor.type == "ldt ", let date = descriptor.content.longDateLiteral {
                 return date
             }
-            if descriptor.type == "alis", let name = descriptor.content.aliasTargetName {
-                // The names of a file are stored with their accents apart, or not: they are compared as one form.
-                // Each other name once: the name in Unicode and the path most often agree.
-                var others: [String] = []
-                for other in descriptor.content.aliasOtherNames where other != name.precomposedStringWithCanonicalMapping && !others.contains(other) {
-                    others.append(other)
-                }
-                if !others.isEmpty {
-                    let list = others.map(\.quoted).joined(separator: " and ")
+            if let found = descriptor.application {
+                let name = found.name
+                if !found.otherNames.isEmpty {
+                    let list = found.otherNames.map(\.quoted).joined(separator: " and ")
                     self.notes.append("the alias of the application \(name.quoted) also names \(list): the system can open another application than the one printed")
                 }
-                if let owner = descriptor.creator.knownApplication(otherThan: name) {
+                if let owner = found.creatorOwner {
                     self.notes.append(
                         "the application \(name.quoted) is stored with the creator code \(descriptor.creator.bytes.quoted), which is the one of \(owner): "
                             + "when \(name.quoted) is not running, the system sends to the application that has this code",
                     )
                 }
-                return Application(name: name)
-            }
-            if descriptor.type == "aprl", let remote = descriptor.content.remoteApplication {
-                return Application(name: remote.name, machine: remote.machine)
+                return Application(name: name, machine: found.machine)
             }
             return self.data(descriptor.content, RawDataLiteral(type: descriptor.type, data: descriptor.content))
         case let .pair(first):
@@ -890,6 +882,57 @@ extension KeywordCode {
         default:
             Keyword(code: self)
         }
+    }
+}
+
+/**
+ The application that a stored descriptor names, with all that the
+ record says about which application it is. `decompile` prints the
+ name and reports the rest. The listing gives all of it.
+ */
+package struct StoredApplication {
+    /** The name that the tool prints: see `aliasTargetName` and `remoteApplication`. */
+    package var name: String
+    /**
+     The other names that an alias record has for its target, each one
+     once: see `aliasOtherNames`. A record that the system wrote has
+     none.
+     */
+    package var otherNames: [String] = []
+    /**
+     The application that has the creator code of the record, when the
+     tool knows this code and it is not the code of the named
+     application: see `Code4.knownApplication`.
+     */
+    package var creatorOwner: String?
+    /** The address of the other computer, for an application of a machine. */
+    package var machine: String?
+}
+
+package extension Descriptor {
+    /**
+     The application that the descriptor names, or `nil` for another
+     descriptor:
+
+     ```
+     'alis'   an alias record              application "Finder"
+     'aprl'   an address, `/` and a name   application "Finder" of machine "eppc://example.com"
+     ```
+     */
+    var application: StoredApplication? {
+        if self.type == "alis", let name = self.content.aliasTargetName {
+            // The names of a file are stored with their accents apart, or not: they are compared as one form.
+            // Each other name once: the name in Unicode and the path most often agree.
+            var others: [String] = []
+            for other in self.content.aliasOtherNames where other != name.precomposedStringWithCanonicalMapping && !others.contains(other) {
+                others.append(other)
+            }
+            return StoredApplication(name: name, otherNames: others, creatorOwner: self.creator.knownApplication(otherThan: name))
+        }
+        if self.type == "aprl", let remote = self.content.remoteApplication {
+            return StoredApplication(name: remote.name, machine: remote.machine)
+        }
+        return nil
     }
 }
 

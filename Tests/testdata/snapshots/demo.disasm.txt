@@ -838,12 +838,12 @@ function[10] "get_url" arguments=[]
   0002a  0f           Return                  
 
 function[11] "finderDemo" arguments=[]
-  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",00000000014a000200010c4d6163696e746f736820484400...)
+  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",00000000014a000200010c4d6163696e746f736820484400...) application "Terminal"
   00001  120003       Tell                    signed-word=3
   00004  68           PushUndefined           
   00005  55           EndTell                 
   00006  4f           StoreResult             
-  00007  e1           PushLiteral             literal-index=1     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...)
+  00007  e1           PushLiteral             literal-index=1     ; descriptor("alis",000000000140000200010c4d6163696e746f736820484400...) application "Finder"
   00008  120067       Tell                    signed-word=103
   0000b  2a           PushIt                  
   0000c  6a           Push0                   
@@ -920,7 +920,7 @@ function[11] "finderDemo" arguments=[]
   00071  0f           Return                  
 
 function[12] "systemEventsDemo" arguments=[]
-  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",00000000015c000200010c4d6163696e746f736820484400...)
+  00000  e0           PushLiteral             literal-index=0     ; descriptor("alis",00000000015c000200010c4d6163696e746f736820484400...) application "System Events"
   00001  120009       Tell                    signed-word=9
   00004  2a           PushIt                  
   00005  e1           PushLiteral             literal-index=1     ; constant(0x70726373) 'prcs'
