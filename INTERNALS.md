@@ -7286,6 +7286,24 @@ puts each one where its offsets say:
 
 A comment whose statement is not found is put on a line of its own. An
 empty line of the source is placed like a comment on a line of its own.
+
+The last statement of a loop has one instruction more than the same
+statement in another place. The compiler keeps a copy of its value
+with `Dup`, before `StoreResult` ([3.2](#32-stack)), and the record of
+that line ends before the `Dup`:
+
+```
+ 0007  PushVariable x, Push0, MessageSend log    log x -- a comment: 7 to 12
+ 000c  Dup
+ 000d  StoreResult
+ 000e  Jump 0x6                                  end repeat
+```
+
+So the tool notes such a statement at its `Dup` (`State.madeOffset`).
+Before, it noted the `StoreResult`, which is after the end of the
+record: a comment at the end of that line was printed on a line of its
+own, and a `get x` there lost its `get`.
+
 A statement that the stored source writes in a form of its own, like
 `if x then y`, is found the same way: it is the statement made between
 the two offsets of the record. The form is noted on it when it is a

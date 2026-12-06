@@ -33,7 +33,7 @@ on positions(a)
     end timeout
     repeat with i from 1 to 2
         -- first line of a loop
-        log i
+        log i -- on the last statement of a loop
     end repeat -- on the end repeat line
     if a then
         log 9

@@ -30,6 +30,9 @@ to forms(a, x)
 	repeat 2 times
 		if a then exit repeat
 	end repeat
+	repeat 2 times
+		get x
+	end repeat
 	if a then return x
 	get count x
 end forms

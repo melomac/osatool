@@ -611,9 +611,27 @@ final class State {
         return node
     }
 
+    /**
+     The offset of the instruction that makes a statement. The last
+     statement of a loop has one instruction more: the compiler keeps
+     its value with `Dup` before `StoreResult`. The records of the
+     stored source end before that `Dup`, so the statement is noted
+     there.
+
+     ```
+      0007  PushVariable x, Push0, MessageSend log    log x -- a comment: 7 to 12
+      000c  Dup
+      000d  StoreResult
+      000e  Jump 0x6                                  end repeat
+     ```
+     */
+    var madeOffset: Int {
+        self.previous == .dup ? self.offset - 1 : self.offset
+    }
+
     /** Adds a statement to the innermost open block, as it is. */
     func append(_ statement: any Stmt) {
-        self.places.note(statement, at: self.offset, from: self.statementStart)
+        self.places.note(statement, at: self.madeOffset, from: self.statementStart)
         self.startsStatement = true
         let current = self.blocks[self.blocks.count - 1]
         switch current.scope {

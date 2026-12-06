@@ -41,7 +41,7 @@ private let commentFixtures: [String] = ((try? TestData.names(in: "comments", su
 
 /** How many comments each script has in its source, and how many of them its compiled form keeps. */
 private let commentCounts = [
-    "declarations": 21, "empty_lines": 4, "forms": 2, "kinds": 12, "layout": 8, "ordinals": 2, "positions": 33, "run_only_script_object": 9,
+    "declarations": 21, "empty_lines": 4, "forms": 2, "kinds": 12, "layout": 8, "ordinals": 2, "positions": 34, "run_only_script_object": 9,
     "run_only_using_terms": 0, "script_object_statements": 8, "using_terms": 4, "words": 2,
 ]
 
