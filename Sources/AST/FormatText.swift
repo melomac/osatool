@@ -210,46 +210,69 @@ let reservedWords: Set<String> = [
 ]
 
 extension [UInt8] {
+    /** True when a byte of the code is a control character: no text shows such a byte as it is. */
+    private var hasControlByte: Bool {
+        self.contains { $0 < 0x20 || $0 == 0x7f }
+    }
+
     /**
      The bytes of a code, as they are written inside a raw form such as
      `«class pnam»`.
 
-     Printable ASCII bytes and MacRoman letters are written as characters.
-     When the code holds a control byte, the whole code is written as
+     The compiler reads each character between the chevrons as one byte
+     of MacRoman, whatever the character: `»` too. So a printable ASCII
+     byte and a MacRoman letter are written as characters. When the
+     code holds a control byte, the whole code is written as
      hexadecimal with a `0x` prefix.
      */
     var rawCode: String {
+        if self.hasControlByte {
+            return "0x" + self.hex
+        }
         var decoded = String.UnicodeScalarView()
         for byte in self {
-            if byte >= 0x20, byte <= 0x7e {
-                decoded.append(Unicode.Scalar(byte))
-                continue
-            }
-            if byte < 0x20 || byte == 0x7f {
-                return "0x" + self.hex
-            }
-            decoded.append(Unicode.Scalar(macRoman: byte))
+            decoded.append(byte < 0x80 ? Unicode.Scalar(byte) : Unicode.Scalar(macRoman: byte))
         }
         return String(decoded)
+    }
+
+    /**
+     The code as a piece of a raw form.
+
+     ```
+     70 6e 61 6d   pnam         raw    the compiler reads it as the code
+     00 ce 00 03   0x00ce0003   mark   the tool wrote it in place of the bytes
+     ```
+
+     A control byte has no form that a reader sees: the compiler reads
+     only the byte itself between the chevrons, and it refuses the
+     hexadecimal form. The tool prints no control character (see
+     `Unicode.Scalar.hidesText`). So such a code is a mark, like the
+     mark of a character in a name, and `«constant pSEL0x00ce0003»`
+     does not compile. Microsoft Office gives such codes to its
+     enumerators.
+     */
+    var rawCodeText: SourceText {
+        SourceText(self.rawCode, self.hasControlByte ? .mark : .raw)
     }
 }
 
 extension Code4 {
     /** The raw form of a class, a property or a label: `«class pnam»`. */
     var rawClass: SourceText {
-        .raw("«class " + self.bytes.rawCode + "»")
+        .raw("«class ") + self.bytes.rawCodeText + .raw("»")
     }
 
     /** The raw form of a property: `«property pnam»`. */
     var rawProperty: SourceText {
-        .raw("«property " + self.bytes.rawCode + "»")
+        .raw("«property ") + self.bytes.rawCodeText + .raw("»")
     }
 }
 
 extension EventCode {
     /** The raw form of a command: `«event aevtoapp»`. */
     var rawEvent: SourceText {
-        .raw("«event " + self.bytes.rawCode + "»")
+        .raw("«event ") + self.bytes.rawCodeText + .raw("»")
     }
 }
 

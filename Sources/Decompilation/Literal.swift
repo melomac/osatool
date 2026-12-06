@@ -937,19 +937,24 @@ extension [UInt8] {
     /**
      A raw data block as `«data TYPE…»`, or as a date.
 
-     The first four bytes are the type when they are printable ASCII. If
-     not, the type is `****` and all the bytes are content.
+     The first four bytes are the type, whatever they are: the compiler
+     reads each character after `«data ` as one byte of the type (see
+     `[UInt8].rawCode`).
+
+     ```
+     63 61 66 8e 00 ce   «data café00CE»
+     ```
+
+     No compiler writes a block of fewer than four bytes, and no source
+     compiles to one. Such a block is printed with the type `****` and
+     all its bytes as content.
      */
     var rawDataLiteral: any Expr {
-        var code = Array("****".utf8)
-        var content = self
-        if self.count >= 4 {
-            let head = Array(self[..<4])
-            if head.isPrintableASCII {
-                code = head
-                content = Array(self[4...])
-            }
+        guard self.count >= 4 else {
+            return RawDataLiteral(type: "****", data: self)
         }
+        let code = Array(self[..<4])
+        let content = Array(self[4...])
         if code.elementsEqual("ldt ".utf8), let date = content.longDateLiteral {
             return date
         }

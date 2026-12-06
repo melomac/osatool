@@ -159,6 +159,27 @@ package struct Decompile: StreamCommand {
     /** How many different characters the note of `told` names. The others are counted. */
     static let namedCharacters = 5
 
+    /**
+     The note that tells which codes are printed in hexadecimal. `nil`
+     when there is none.
+
+     A code with a control byte has no form that a reader sees and that
+     the compiler reads: the compiler takes only the byte itself
+     between the chevrons. The tool prints no control character, so the
+     source that it prints for such a script does not compile.
+     */
+    static func told(codes: [String]) -> String? {
+        guard !codes.isEmpty else {
+            return nil
+        }
+        var names = codes.prefix(Self.namedCharacters).joined(separator: ", ")
+        if codes.count > Self.namedCharacters {
+            names += " and \(codes.count - Self.namedCharacters) more"
+        }
+        let subject = codes.count == 1 ? "1 code has a control byte (\(names)): it is" : "\(codes.count) codes have a control byte (\(names)): each one is"
+        return "note: \(subject) printed in hexadecimal, a form that the compiler does not read, so the printed source does not compile"
+    }
+
     /** The options of the library that the options of the command ask for. */
     func options(_ streams: Streams) throws -> DecompileOptions {
         var options = DecompileOptions(strict: strict, disableEmbeddedUnwrap: noUnwrap, forceEmbeddedUnwrap: unwrap)
@@ -178,6 +199,10 @@ package struct Decompile: StreamCommand {
         if result.commentCount > 0 {
             let count = result.commentCount == 1 ? "1 comment is" : "\(result.commentCount) comments are"
             streams.writeError("note: \(count) printed as the file keeps them: they are text of its author, not checked against the code (--code-only leaves them out)\n")
+        }
+        // A code in hexadecimal is a mark of the tool. It is told, so that the text is not taken for a source that compiles.
+        if let note = Self.told(codes: result.codesInHexadecimal) {
+            streams.writeError(note + "\n")
         }
         // Which script is printed is told, so that the other one is not taken for missing.
         if result.omitsOuterCode {

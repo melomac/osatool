@@ -194,6 +194,7 @@ Each step of this loop changed the disassembler or the decompiler:
 | how the compiler finds a word (`TTerminologyContext::FindTermOrCore`, `TASLexer::NextToken`) | the words of an application that keep their code inside its `tell` block | [6.2](#62-a-word-that-names-a-property)                         |
 | which of two terms with one name stays (`TTermEntry::ShouldReplaceTerm`), and which elements get a plural name (`TTermEntry::ScanNode`) | the second code of a word, which keeps its raw form, and the plural names of the value types | [6.2](#62-a-word-that-names-a-property)                         |
 | the longest word, which the lexer also takes after a keyword (`TASLexer::NextToken`) | a line that is read again as the lexer reads it, and a word that is then written another way | [6.2](#62-a-word-that-names-a-property)                         |
+| how the lexer makes a code from the characters of a raw form (`rawcode_t::rawcode_t`) | a raw form that compiles back for every byte that has a character, and a mark for a code with a control byte | [1.6](#16-identifiers)                                          |
 | the small scripts, compiled again from the printed source            | a source that compiles back to the same data                                               | [7.1](#71-two-checks)                                           |
 
 ## 1. File format
@@ -773,8 +774,11 @@ not references:
 
 The first four bytes of raw data (class 13) are its type, and the other
 bytes are its content: the bytes of `«data scpt…»` start with `scpt`.
-When the first four bytes are not printable ASCII characters, the tool
-prints the type `****` and all the bytes as content.
+The type is a code, and the tool prints it as one
+([1.6](#16-identifiers)): the bytes `63 61 66 8e 00 ce` are
+`«data café00CE»`. No compiler writes raw data of fewer than four
+bytes, and no source compiles to it: the tool prints such a block with
+the type `****` and all its bytes as content.
 
 An application, an alias or a date is stored as a descriptor (class 8):
 
@@ -875,9 +879,51 @@ compiler reads one term, and not a whole expression
 A code is four bytes in the MacRoman encoding. A byte from `0x80` to
 `0xff` is a MacRoman letter: the bytes `63 61 66 8e` are the code
 `café`. In a raw form, the tool prints such a byte as its letter:
-`«class café»`. When a code holds a control byte, the tool prints the
-whole code in hexadecimal, after `0x`: the bytes `61 00 62 63` are
-printed as `0x61006263`.
+`«class café»`.
+
+The compiler reads a raw form the same way. Its lexer converts the
+characters of the code to MacRoman (`rawcode_t::rawcode_t`, with
+`CFStringGetBytes`). Each character is one byte, whatever it is: a
+space, a line end, a control character and `»` too. A character that
+MacRoman does not have is the byte `?`, and a code with a character
+too few or too many is refused. The compiler was asked, compile only,
+for each of the 256 bytes in a class, in a property, in a constant, in
+the two halves of an event and in the type of a data literal. Each byte
+is read as itself. So the raw form that the tool prints compiles back
+to the code:
+
+```
+ 61 c8 62 63    «class a»bc»
+ 61 ca 62 63    «class a bc»      with a no-break space
+```
+
+**A control byte:** A code can hold a byte below `0x20`, or `0x7f`.
+Microsoft Office gives such codes to its enumerators: a script that
+tells PowerPoint has a constant of the enumeration `pSEL` with the
+bytes `00 ce 00 03`. The compiler has no escape for such a byte. It
+reads only the byte itself, and it refuses a number in its place.
+`osadecompile` prints the byte itself. The tool prints no control
+character ([5.7](#57-characters-that-hide-text)), so it prints the
+whole code in hexadecimal, after `0x`:
+
+```
+ 70 53 45 4c 00 ce 00 03    «constant pSEL0x00ce0003»
+ 61 00 62 63                «class 0x61006263»
+```
+
+This text does not compile. The code in hexadecimal is a placeholder
+of the tool, like the placeholder of a character in a name. In the
+tokens of the source it has the kind `mark`, and the text around it has
+the kind `raw` ([10.3](#103-how-decompile-works)). `decompile` tells
+it, with the codes:
+
+```
+note: 1 code has a control byte (0x00ce0003): it is printed in hexadecimal, a form that the compiler does not read, so the printed source does not compile
+```
+
+When a dictionary has a word for the code, the tool prints the word,
+and the source compiles: `with icon stop` of Standard Additions is the
+constant `stic` with the bytes `00 00 00 00`.
 
 ### 1.7 What the loader checks
 
@@ -4286,6 +4332,10 @@ The tool prints none of these characters unchanged:
   `("a" & (character id 27) & "[31m")`.
 * **In a name**, which has no such form, the tool prints a placeholder:
   `|a«U+000A»b|`.
+* **In a code**, which has no such form either, the tool prints the
+  whole code in hexadecimal: `«class 0x611b6263»`. A compiler writes
+  such a code for some applications, so a note tells it
+  ([1.6](#16-identifiers)).
 * **In a text that must be one literal**, the tool prints the same
   placeholder between the quotes. The name after `application` and the
   text of a `use` line are such texts.
@@ -5776,6 +5826,11 @@ statement.
   Safari, it prints `«class tab »`: the word `tab` names a class of
   Safari there, which has another code. `osadecompile` prints the word
   in both cases.
+* **A code with a control byte:** `osadecompile` prints the byte itself
+  between the chevrons, and the compiler reads it. The tool prints the
+  code in hexadecimal, `«constant pSEL0x00ce0003»`: a reader sees every
+  byte, and the text does not compile. A note says so
+  ([1.6](#16-identifiers)).
 * **A class in a form that refuses its word:** `osadecompile` prints
   `text id 5 of x`, `some styled text of x` and `reference 2 of x`,
   and the compiler refuses these lines. The words `text` and
@@ -7016,7 +7071,7 @@ declares for its code.
  function    the name of a handler               a name in front of `(`
  variable    every other name of the author      every other name
  raw         «class furl», «event sysoexec»
- mark        «U+202E»
+ mark        «U+202E», 0x00ce0003
  hidden      a no-break space                    the same, and an escape
 ```
 
@@ -7028,7 +7083,10 @@ declares for its code.
   is text of its author and a note is text of the tool
   ([5.8](#58-a-stored-source-that-is-not-the-source)).
 * **`mark`** is the placeholder that the tool writes in place of a
-  character that hides text: the character is not in the source.
+  character that hides text: the character is not in the source. A code
+  with a control byte is a placeholder too, inside its raw form: in
+  `«constant pSEL0x00ce0003»`, the code `0x00ce0003` is a `mark` and
+  the rest is `raw` ([1.6](#16-identifiers)).
 * **`hidden`** is a character that draws nothing, and that is in the
   source ([5.7](#57-characters-that-hide-text)). Such a token is always
   one character.

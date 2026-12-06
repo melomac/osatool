@@ -32,6 +32,38 @@ import Testing
 @Test func `raw code decodes mac roman`() throws {
     try #require([UInt8(ascii: "c"), UInt8(ascii: "a"), UInt8(ascii: "f"), 0x8e].rawCode == "café")
     try #require([UInt8(ascii: "a"), 0, UInt8(ascii: "b"), UInt8(ascii: "c")].rawCode == "0x61006263")
+    // The compiler reads `»` between the chevrons as its byte, like every other character.
+    try #require([UInt8(ascii: "a"), 0xc8, UInt8(ascii: "b"), UInt8(ascii: "c")].rawCode == "a»bc")
+    try #require([UInt8(ascii: "a"), 0x7f, UInt8(ascii: "b"), UInt8(ascii: "c")].rawCode == "0x617f6263")
+}
+
+/**
+ A code with a control byte has no form that a reader sees and that the
+ compiler reads: the compiler takes only the byte itself between the
+ chevrons. The tool writes such a code in hexadecimal, as a mark. The
+ other parts of the raw form are raw, as the whole form of another
+ code is.
+
+ Microsoft Office gives such codes to its enumerators: `00 ce 00 03`
+ is a selection type of PowerPoint.
+ */
+@Test func `a code with a control byte is a mark in its raw form`() {
+    #expect(pieces(("pnam" as Code4).rawClass) == ["raw:«class pnam»"])
+    #expect(pieces(Code4(bytes: [0x61, 0xc8, 0x62, 0x63]).rawClass) == ["raw:«class a»bc»"])
+    #expect(pieces(Code4(bytes: [0x61, 0x1b, 0x62, 0x63]).rawClass) == ["raw:«class ", "mark:0x611b6263", "raw:»"])
+    #expect(pieces(Code4(bytes: [0x61, 0x7f, 0x62, 0x63]).rawProperty) == ["raw:«property ", "mark:0x617f6263", "raw:»"])
+    #expect(pieces(EventCode(bytes: [0x61, 0x02] + Array("bcdefg".utf8)).rawEvent) == ["raw:«event ", "mark:0x6102626364656667", "raw:»"])
+
+    let formatter = SourceFormatter(terms: nil)
+    let selection = Keyword(code: .eight(EventCode(bytes: Array("pSEL".utf8) + [0x00, 0xce, 0x00, 0x03])))
+    #expect(pieces(formatter.expr(selection)) == ["raw:«constant pSEL", "mark:0x00ce0003", "raw:»"])
+    // The two codes of a constant follow each other: two marks are one piece.
+    let both = Keyword(code: .eight(EventCode(bytes: [0, 0, 1, 0, 0, 0, 0, 2])))
+    #expect(pieces(formatter.expr(both)) == ["raw:«constant ", "mark:0x000001000x00000002", "raw:»"])
+    // The type of a data literal is a code too.
+    let data = RawDataLiteral(type: Code4(bytes: [0x61, 0x01, 0x62, 0x63]), data: [0x00, 0xce])
+    #expect(pieces(formatter.expr(data)) == ["raw:«data ", "mark:0x61016263", "raw:00CE»"])
+    #expect(pieces(formatter.expr(RawDataLiteral(type: Code4(bytes: [0x63, 0x61, 0x66, 0x8e]), data: [0x00, 0xce]))) == ["raw:«data café00CE»"])
 }
 
 @Test func `computed specifier selector is parenthesized`() throws {

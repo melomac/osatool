@@ -22,7 +22,8 @@ import Extensions
  variable    every other name of the author: a variable, a parameter, a
              script object, a property of the script, a label
  raw         «class furl», «event sysoexec», «data …»
- mark        «U+202E», written by the tool in place of a character
+ mark        «U+202E», written by the tool in place of a character, and
+             0x00ce0003, in place of a code with a control byte
  hidden      a character of the file that is in the text as it is, and
              that a reader does not see as it is: a no-break space
  ```

@@ -51,7 +51,7 @@ public struct SourceToken: Sendable, Hashable {
      function    the name of a handler               a name in front of `(`
      variable    every other name of the author      every other name
      raw         «class furl», «event sysoexec»
-     mark        «U+202E»
+     mark        «U+202E», 0x00ce0003
      hidden      a no-break space                    the same, and an escape
      ```
 
@@ -90,6 +90,11 @@ public struct SourceToken: Sendable, Hashable {
          Text that the tool wrote in place of a character that changes
          how the text around it is shown: `«U+202E»`. The character is
          not in the source text.
+
+         A code with a control byte is such a text too, inside its raw
+         form: `0x00ce0003` in `«constant pSEL0x00ce0003»`. The
+         compiler reads only the bytes themselves there, so a source
+         with a mark does not compile to the same script.
          */
         case mark
         /**
@@ -175,6 +180,30 @@ public extension DecompileResult {
         if let last = pending {
             body(last.kind, last.length)
         }
+    }
+
+    /**
+     The codes that the source of an AppleScript has in hexadecimal,
+     each one once, in the order of their numbers: `0x00ce0003`.
+
+     Such a code has a control byte, and the tool wrote it as a mark
+     inside a raw form (see `SourceToken.Kind.mark`). The two codes of
+     a constant follow each other, so they can be one token.
+     */
+    package var codesInHexadecimal: [String] {
+        guard self.language == .appleScript, self.source.contains("0x") else {
+            return []
+        }
+        var codes: Set<String> = []
+        self.readTokens { token, text in
+            guard token.kind == .mark, text.hasPrefix("0x") else {
+                return
+            }
+            for digits in text.split(separator: "0x") {
+                codes.insert("0x" + digits)
+            }
+        }
+        return codes.sorted()
     }
 
     /**

@@ -114,7 +114,7 @@ extension SourceFormatter {
             // The tool wrote the text of the date: see `PieceKind.date`.
             SourceText("date", .type) + " " + node.value.stringLiteral(.date)
         case let node as RawDataLiteral:
-            .raw("«data " + node.type.bytes.rawCode + node.data.hex.uppercased() + "»")
+            .raw("«data ") + node.type.bytes.rawCodeText + .raw(node.data.hex.uppercased() + "»")
         case let node as OpaqueLiteral:
             .raw("«unsupported runtime data type \(node.runtimeType): \(node.data.hex)»")
         case let node as Keyword:
@@ -348,7 +348,7 @@ extension SourceFormatter {
         case let .four(code):
             code.rawClass
         case let .eight(constant):
-            .raw("«constant " + constant.first.bytes.rawCode + constant.second.bytes.rawCode + "»")
+            .raw("«constant ") + constant.first.bytes.rawCodeText + constant.second.bytes.rawCodeText + .raw("»")
         case let .other(bytes):
             .raw("«constant " + bytes.hex + "»")
         }

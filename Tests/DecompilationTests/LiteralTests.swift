@@ -145,8 +145,14 @@ private func aliasRecord(_ name: String) -> [UInt8] {
 @Test func `raw data and long date contracts`() throws {
     let raw = try #require(Value.rawData(RawData(Array("scptFasd".utf8))).literal as? RawDataLiteral)
     try #require(String(decoding: raw.type.bytes, as: UTF8.self) == "scpt" && String(decoding: raw.data, as: UTF8.self) == "Fasd", "raw data")
-    let unknown = try #require(Value.rawData(RawData([0, 1, 2, 3, UInt8(ascii: "x")])).literal as? RawDataLiteral)
-    try #require(String(decoding: unknown.type.bytes, as: UTF8.self) == "****" && unknown.data.count == 5, "unknown raw data")
+    // The first four bytes are the type, whatever they are: the compiler reads each character of the type as one byte.
+    let letter = try #require(Value.rawData(RawData([0x63, 0x61, 0x66, 0x8e, 0x00, 0xce])).literal as? RawDataLiteral)
+    try #require(letter.type.bytes == [0x63, 0x61, 0x66, 0x8e] && letter.data == [0x00, 0xce], "a type with a MacRoman letter")
+    let control = try #require(Value.rawData(RawData([0, 1, 2, 3, UInt8(ascii: "x")])).literal as? RawDataLiteral)
+    try #require(control.type.bytes == [0, 1, 2, 3] && control.data == [UInt8(ascii: "x")], "a type with control bytes")
+    // No compiler writes a block of fewer than four bytes.
+    let short = try #require(Value.rawData(RawData([1, 2, 3])).literal as? RawDataLiteral)
+    try #require(String(decoding: short.type.bytes, as: UTF8.self) == "****" && short.data == [1, 2, 3], "a block with no type")
 
     var epoch = [UInt8](repeating: 0, count: 8)
     var date = Value.descriptor(Descriptor(type: "ldt ", content: epoch)).literal
