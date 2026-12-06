@@ -577,8 +577,8 @@ let fixture = """
     #expect(safari.term("bTab") == "tab" && safari.term("obj ") == "specifier")
     #expect(safari.term("docu") == nil && safari.term("pset") == nil && safari.command("corecrel") == nil)
     #expect(registry.term("docu") == nil && registry.term("obj ") == nil)
-    // An application that no dictionary describes.
-    #expect(registry.scoped(to: "Unknown").term("obj ") == "specifier" && registry.scoped(to: "Unknown").term("docu") == nil)
+    // An application that no dictionary describes gets no word, from the suites or from `Intrinsics.sdef`.
+    #expect(registry.scoped(to: "Unknown").term("obj ") == nil && registry.scoped(to: "Unknown").term("docu") == nil)
 }
 
 /**
@@ -622,13 +622,47 @@ let fixture = """
     for inside in [registry.scoped(to: "Safari"), registry.scoped(to: "Finder"), registry.scoped(to: "TextEdit")] {
         #expect(inside.term("pALL") == "properties" && inside.term("pcls") == "class" && inside.term("cobj") == "item")
     }
-    // Also an application that no dictionary describes.
-    #expect(registry.scoped(to: "Unknown").term("pALL") == "properties")
-    #expect(registry.scoped(toID: "com.example.unknown").term("pALL") == "properties")
-    #expect(registry.scoped(to: "Unknown").term("brow") == nil)
     // Its own word for a code comes first.
     #expect(registry.scoped(to: "Finder").term("cobj") == "item")
     #expect(registry.dictionary(intrinsicsDictionaryName)?.sources.count == 1)
+}
+
+/**
+ The tool has no dictionary for an application that is not on the Mac
+ where its words were read. The compiler reads the words of that
+ application where it is installed, and only the words of the language
+ where it is not:
+
+ ```
+ tell application "Microsoft Outlook"
+     {type:x}                a name of the user without Outlook
+     {type class:x}          the code 'type', with Outlook or without
+     properties of y         every `property` without Outlook
+     «class pALL» of y       the code 'pALL', with Outlook or without
+ ```
+
+ So no code gets a word from what the system adds to an application.
+ These words are still words that an application can have: a name of
+ the user gets bars there, and `properties` is not the word of every
+ `property`.
+ */
+@Test func `an application with no dictionary gives no word to a code`() throws {
+    let registry = try Registry.default()
+    for unknown in [registry.scoped(to: "Unknown"), registry.scoped(toID: "com.example.unknown")] {
+        // The words of the language are the words there.
+        #expect(unknown.term("type") == "type class" && unknown.term("qdrt") == "bounding rectangle")
+        #expect(unknown.term("****") == "anything" && unknown.term("obj ") == "reference" && unknown.term("insl") == "location reference")
+        #expect(unknown.term("pcls") == "class" && unknown.term("cobj") == "item")
+        #expect(unknown.plural("cobj") == "items" && unknown.plural("type") == registry.plural("type"))
+        // A code with no word of the language keeps its code.
+        #expect(unknown.term("pALL") == nil && unknown.term("brow") == nil)
+        // The words that the system adds are words to keep away from.
+        #expect(unknown.isApplicationWord("properties") && unknown.isApplicationWord("type"))
+        for word in ["type", "any", "specifier", "rectangle", "properties"] {
+            #expect(unknown.isScriptWord(word), "\(word)")
+        }
+    }
+    #expect(!registry.isApplicationWord("properties") && !registry.isScriptWord("specifier"))
 }
 
 /**
@@ -844,7 +878,7 @@ private func renaming(_ name: String, identifier: String = "") throws -> Scripti
         // The name of a built-in application, also in another letter case.
         ("Finder", .name("Finder")), ("finder", .name("Finder")), ("FINDER", .name("finder")),
         // What the system adds to every application, and to the ones with script suites.
-        ("Intrinsics", .name("Finder")), ("Intrinsics", .name("Nobody")), ("AppKit", .name("TextEdit")), ("CocoaStandard", .name("TextEdit")),
+        ("Intrinsics", .name("Finder")), ("AppKit", .name("TextEdit")), ("CocoaStandard", .name("TextEdit")),
     ]
     for (name, scope) in scopes {
         var registry = try Registry.default()
@@ -859,6 +893,12 @@ private func renaming(_ name: String, identifier: String = "") throws -> Scripti
         // No second dictionary was made for the other letter case.
         #expect(try registry.dictionaries.count == (Registry.default().dictionaries.count), "\(name)")
     }
+    // An application that no dictionary describes takes no word from what the system adds, built in or learned.
+    var added = try Registry.default()
+    try added.add(renaming("Intrinsics"))
+    let nobody = added.scoped(to: "Nobody")
+    #expect(nobody.commands[shell]?.name == "do shell script" && nobody.terms["ctxt"] == "text" && nobody.enums["yes "] == "yes")
+    #expect(nobody.commands[sheep] == nil && nobody.terms["shee"] == nil && nobody.enums["oftn"] == nil)
     // Under a new name the words are those of the application, inside its `tell` blocks only.
     var registry = try Registry.default()
     try registry.add(renaming("Sheepdog"))

@@ -4658,12 +4658,44 @@ The rules:
   an `.sdef` file gets them from `Intrinsics.sdef`, a file of
   Foundation, with some types (`specifier`, `any`). An application with
   script suites gets `properties` from the standard suite of Cocoa. So
-  inside a `tell` block, `properties of window 1` is printed with the
-  word. This is true for any application, even one that the tool does
-  not know. Outside a `tell` block, the compiler reads `properties` as
-  `every property`, so the tool prints `«class pALL»`. Inside a `tell`
-  block, every `property` of an object has no word for the same reason:
-  the tool prints `every «class prop» of x`.
+  inside a `tell` block for an application that the tool knows,
+  `properties of window 1` is printed with the word. Outside a `tell`
+  block, the compiler reads `properties` as `every property`, so the
+  tool prints `«class pALL»`. Inside a `tell` block, every `property`
+  of an object has no word for the same reason: the tool prints
+  `every «class prop» of x`.
+* **An application that the tool does not know:** The tool has no
+  dictionary for an application that was not on the Mac where its
+  words were read, such as Microsoft Outlook. The compiler reads the
+  words of that application on a Mac that has it, and only the words
+  of the language on a Mac without it. We asked the compiler for the
+  18 words of `Intrinsics.sdef`, and for the words of the language
+  with the same codes, in five forms, inside a block for an
+  application that is not installed, for TextEdit and for Finder. A
+  word of the language and a raw code compile to the same code in the
+  three blocks. Six words of `Intrinsics.sdef` do not. Without the
+  application, `type`, `any`, `specifier` and `rectangle` are names of
+  the user, `location specifier` is refused, and `properties` is every
+  `property`. TextEdit has script suites, so it does not have the five
+  types either. So inside the block of such an application, a code
+  gets the word of the language, or it keeps its code:
+
+  ```
+  tell application "Microsoft Outlook"
+      make new «class trcp» with properties {type class:«constant eRTyRTto»}
+      return «class pALL» of window 1
+  end tell
+  ```
+
+  Before this rule the tool printed `type:` and
+  `properties of window 1` there, with the words of `Intrinsics.sdef`.
+  A script of GraphicConverter for Outlook has the first line. On a
+  Mac without Outlook, the text with `type:` compiled to a record with
+  a name of the user in the place of the code. The words of
+  `Intrinsics.sdef` are still words that the application can have. So
+  a variable named `type` is printed `|type|` in that block, which is
+  a name on every Mac, and every `property` of an object keeps the
+  code of its class.
 * **Cocoa suites:** An application with script suites and no `.sdef`
   file, like TextEdit, gets more words from Cocoa: the standard suite
   (`document`, `make`), the text suite (`paragraph`, `attribute run`)
@@ -5855,6 +5887,14 @@ statement.
   or it compiles them to another code. The tool keeps the codes. In a
   block for Safari, `osadecompile` prints `tab` for the global `tab`,
   which is a class there: the tool prints `«property tab »`.
+* **An application that is not installed:** In a `tell` block for an
+  application that the Mac does not have, `osadecompile` prints
+  `properties of x` for `«class pALL» of x`, and the compiler reads
+  that word as every `property` there. The tool keeps the code
+  ([6.1](#61-where-a-word-is-known)). For a variable named `type` or
+  `rectangle`, `osadecompile` prints the name alone. That text is the
+  variable on this Mac, and on a Mac with the application it can be a
+  class. The tool prints `|type|`.
 * **A property with the name of its class:** For the property
   `large 4 bit icon` of Finder, `osadecompile` prints `icl4 of x`: the
   class with the same code is named `icl4`. The two lines compile to

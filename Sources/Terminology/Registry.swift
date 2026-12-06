@@ -829,15 +829,33 @@ package struct Registry: Sendable {
      Returns the registry to use inside a `tell` block for this
      application: see `scoped(to:)`.
 
-     An application that no dictionary describes still has the words
-     the system adds to an application (see
-     `intrinsicsDictionaryName`): `properties of window 1`.
+     An application that no dictionary describes gives no word to a
+     code. The compiler reads its words on a Mac that has the
+     application, and only the words of the language on a Mac without
+     it. A word of the language and a code are read the same on both:
+
+     ```
+     tell application "Microsoft Outlook"
+         {type class:x}          the code 'type'
+         «class pALL» of y       the code 'pALL'
+     ```
+
+     The words that the system adds to an application (see
+     `intrinsicsDictionaryName`) are not read the same: `type` is a
+     name of the user without the application, and `properties` is
+     every `property`. So they are only words to keep away from
+     there: a name of the user gets bars, `|type|`, and every
+     `property` is written with the code of its class.
      */
     package func scoped(to application: ApplicationName) -> Registry {
-        if let dictionary = self.words(of: application) ?? self.dictionaries[intrinsicsDictionaryName] {
+        if let dictionary = self.words(of: application) {
             return self.scoped(with: dictionary)
         }
-        return self
+        var scoped = self
+        if let added = self.dictionaries[intrinsicsDictionaryName] {
+            scoped.addReadings(of: added)
+        }
+        return scoped
     }
 
     /**
@@ -1035,17 +1053,27 @@ package struct Registry: Sendable {
         for (code, word) in dictionary.plurals where self.canRead(word) && dictionary.terms[code].map(self.canRead) != false {
             scoped.plurals[code] = word
         }
+        scoped.addReadings(of: dictionary)
+        return scoped
+    }
+
+    /**
+     Notes how the compiler reads the words of a dictionary, and gives
+     no word to a code: a word of the dictionary is not a name of the
+     user here, and it is not the word of another code.
+     */
+    private mutating func addReadings(of dictionary: ScriptingDictionary) {
         // A name of the user that is a word of the application needs
         // bars there: `|tabs|` inside `tell application "Safari"`.
         let words = Array(dictionary.terms.values) + dictionary.classes.values + dictionary.enums.values + dictionary.plurals.values
             + dictionary.commands.values.map(\.name)
-        scoped.scriptWords.formUnion(words.filter { !$0.contains(" ") }.map { $0.lowercased() })
-        scoped.longWordStarts.formUnion(dictionary.longWordStarts)
-        scoped.longWords.formUnion(dictionary.longWords)
-        scoped.secondConstants.formUnion(dictionary.secondConstants)
+        self.scriptWords.formUnion(words.filter { !$0.contains(" ") }.map { $0.lowercased() })
+        self.longWordStarts.formUnion(dictionary.longWordStarts)
+        self.longWords.formUnion(dictionary.longWords)
+        self.secondConstants.formUnion(dictionary.secondConstants)
         // A word that two applications read in two ways is not a class or a property of both.
-        scoped.applicationWords.merge(dictionary.readings(canRead: self.canRead)) { known, added in known == added ? known : .other }
-        return scoped
+        let readings = dictionary.readings(canRead: self.canRead)
+        self.applicationWords.merge(readings) { known, added in known == added ? known : .other }
     }
 
     /**

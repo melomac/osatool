@@ -627,3 +627,21 @@ on five(x)
         set w to do shell script x
     end tell
 end five
+--- words of the language for an application with no dictionary
+on t(x)
+    tell application "No Such Application"
+        set a to {type class:x, bounding rectangle:{0, 0, 1, 1}, anything:1, location reference:2}
+        set b to x as type class
+        set c to bounding rectangle of x
+        set d to location reference 1 of x
+        return {a, b, c, d, reference, type class, anything}
+    end tell
+end t
+--- the code of properties for an application with no dictionary
+on t(x)
+    tell application "No Such Application"
+        set a to «class pALL» of window 1
+        set b to {«class pALL»:x}
+        return {a, b}
+    end tell
+end t
