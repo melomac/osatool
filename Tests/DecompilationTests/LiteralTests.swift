@@ -4,6 +4,7 @@ import Extensions
 import FAS
 import Foundation
 import Model
+import Terminology
 import Testing
 
 /**
@@ -409,4 +410,53 @@ private func words(_ expression: any Expr) -> [String] {
     #expect((decompiler.name("f", of: handler, from: root, in: 2) as? Keyword)?.fallback == "«value too large»")
     #expect(decompiler.literalPath.cut == 1)
     #expect(decompiler.diagnostics.map(\.message) == ["the script writes the same large values again and again: some are not printed in full"])
+}
+
+/**
+ The compiler works out the value of a property when it compiles the
+ source. For a reference to an object of an application that has no
+ `a reference to`, it asks the application:
+
+ ```
+ property a : a reference to window 1 of application "Finder"    stored as it is
+ property b : window 1 of application "Finder"                   an event to the Finder
+ ```
+
+ The compiler never stores the second form from the source, and a
+ script that ran can hold it. The tool prints `a reference to` before
+ it, so that the printed source compiles with no event.
+ */
+@Test func `a stored reference to an object of an application is not printed alone in a property`() throws {
+    let finder = Value.descriptor(Descriptor(type: "alis", content: aliasRecord("Finder.app")))
+    func index(_ type: String, _ number: Int64, of container: Value) -> Value {
+        .vector(Vector(type: 24, hasType: true, children: [.null, container, code(type), .integer(number)]))
+    }
+    let byID = Value.vector(Vector(type: 25, hasType: true, children: [.null, .null, code("capp"), bytes("com.apple.finder"), code("ID  ")]))
+    let values: [Value] = [
+        index("cwin", 1, of: finder),
+        // Inside a list, and with a reference as its container: the words come once, before the whole reference.
+        .vector(Vector(type: 4, hasType: true, children: [.null, .integer(2), .vector(Vector(children: [index("cobj", 2, of: index("cwin", 1, of: finder)), .integer(5)]))])),
+        // The file has `a reference to` already.
+        .vector(Vector(type: 20, hasType: true, children: [.null, index("cwin", 3, of: finder)])),
+        // No application has these: the compiler asks nobody.
+        index("cobj", 1, of: bytes("abc")),
+        byID,
+        // The container is the value of the property `e`, so it has that name. The compiler would still ask.
+        index("cwin", 4, of: byID),
+    ]
+    let names = ["a", "b", "c", "d", "e", "f"].map(bytes)
+    let table = ScriptTable(names: names, entries: names.indices.map { Entry(offset: $0 + 2, name: names[$0], value: values[$0]) })
+    let result = try Decompilation.run(CompiledScript(table: table), options: RebuildOptions(strict: true, terms: Registry.default()))
+    let lines = try format(result.script, terms: Registry.default()).split(separator: "\n").map(String.init)
+    #expect(lines == [
+        #"property a : a reference to window 1 of application "Finder""#,
+        #"property b : {a reference to item 2 of window 1 of application "Finder", 5}"#,
+        #"property c : a reference to window 3 of application "Finder""#,
+        #"property d : item 1 of "abc""#,
+        #"property e : application id "com.apple.finder""#,
+        #"property f : a reference to window 4 of e"#,
+    ])
+
+    // In the code of a handler, the reference is read when the handler runs: it is printed as it is.
+    #expect(values[0].literal is Specifier)
 }

@@ -153,6 +153,8 @@ struct LiteralPath {
     var cut = 0
     /** The script whose properties are converted: see `container`. */
     var owner: ScriptTable?
+    /** More than 0 inside a stored reference, and inside `a reference to`: see `asksApplication`. */
+    var referring = 0
     /**
      The functions that the tables of the script hold as handlers. As a
      value, one of them is the name of that handler.
@@ -375,7 +377,9 @@ struct LiteralPath {
      class 19     the "it" object
      class 177    UTF-16 text, at child 1
      class 4      a list: its items are in the vector at child 2
-     class 21…    a stored reference (see `reference`)
+     class 21…    a stored reference (see `reference`), with
+                  `a reference to` in the value of a property when an
+                  application has the object (see `asksApplication`)
      class 20     `a reference to …`, around a stored reference
      other class  the value at child 1
      no class     its only child, or a list of its children
@@ -411,9 +415,11 @@ struct LiteralPath {
                 return List()
             }
             if let reference = self.reference(vector) {
-                return reference
+                return self.asksApplication(vector) ? Reference(value: reference) : reference
             }
             if vector.type == 20, let inner = vector.children[1].vector, inner.hasType, Self.referenceKinds[inner.type] != nil {
+                self.referring += 1
+                defer { self.referring -= 1 }
                 return Reference(value: self.literal(vector.children[1]))
             }
             return self.literal(vector.children[1])
@@ -469,6 +475,8 @@ struct LiteralPath {
         guard let form = Self.referenceKinds[vector.type], vector.children.count >= form.count else {
             return nil
         }
+        self.referring += 1
+        defer { self.referring -= 1 }
         var container = self.container(vector.children[1])
         var object = self.literal(vector.children[2])
         if form.kind == .property, let text = object as? StringLiteral, text.value.isName {
@@ -485,6 +493,58 @@ struct LiteralPath {
         }
         stored.isStored = true
         return stored
+    }
+
+    /**
+     True for a stored reference that the compiler would ask an
+     application for, when it reads the printed source: one in the
+     value of a property, with no `a reference to` around it, to an
+     object that an application has.
+
+     The compiler works out the value of a property when it compiles
+     the source. For a reference to an object of an application, it
+     sends an event to the application, which starts if it does not
+     run, and it stores the answer:
+
+     ```
+     property a : a reference to window 1 of application "Finder"    stored as it is
+     property b : window 1 of application "Finder"                   asks the Finder
+     ```
+
+     So no source gives the file of `b` again: the compiler itself
+     never stores this form from the source, and a script that ran can
+     hold it. The tool prints `a reference to` before it. The printed
+     source then compiles with no event, to the same reference inside
+     the object that `a reference to` makes.
+
+     The code of a handler is not concerned: there a stored reference
+     is read when the handler runs, and the compiler stores it as it
+     is (`class of current application`).
+     */
+    private func asksApplication(_ stored: Vector) -> Bool {
+        guard self.owner != nil, self.referring == 0 else {
+            return false
+        }
+        // The stored containers are read, not the printed ones: a container can print as the name of a property.
+        var container = stored.children[1]
+        for _ in 0 ... Self.maxDepth {
+            if case let .object(inner) = container {
+                container = inner
+            }
+            switch container {
+            case let .descriptor(descriptor):
+                return descriptor.application != nil
+            case let .vector(vector) where vector.hasType && Self.referenceKinds[vector.type] != nil && vector.children.count > 2:
+                // `application id "com.apple.finder"` is stored as a reference too.
+                if vector.children[2].isConstant("capp") {
+                    return true
+                }
+                container = vector.children[1]
+            default:
+                return false
+            }
+        }
+        return false
     }
 
     /**

@@ -5716,6 +5716,63 @@ prints the `on run` line for every other run handler:
   `script s` … `end script` is an entry of the table, which no statement
   makes ([2.5](#25-two-kinds-of-script-objects)).
 
+**A script that was saved after a run:** A script that runs keeps the
+values of the variables of its run handler: each one becomes an entry
+of the table, after the entries that the compiler made. Some programs
+save the script again after a run, and the file then holds these
+values. The tool prints each one as a property, after the handlers,
+and it prints the `on run` line, because the run handler is no longer
+the last entry:
+
+```applescript
+on run
+    tell application id "org.videolan.vlc"
+        set rawTrackInfo to name of current item
+        set trackInfo to my explode(" - ", rawTrackInfo)
+    end tell
+end run
+
+property rawTrackInfo : "Peter Frampton - Show Me The Way.mp3"
+property trackInfo : {"Peter Frampton", "Show Me The Way.mp3"}
+```
+
+No source makes such a file: the compiler gives no value to a
+variable. This text is the nearest one. A property that is declared
+after the handler is not known inside it, so the names stay globals
+there, and the code is the same. The compiled text has the same
+entries with the same values. Two scripts of an application were
+compiled back: each file differs from the original only by empty
+places. The table of a script that ran has more places than entries,
+and so has a list that grew ([1.5](#15-lists-records-and-blocks)). The
+file does not tell such a value from a property that the author
+declared after the run handler, so the tool does not say which one it
+is.
+
+A run can also store a reference to an object of an application that
+has no `a reference to` around it. The compiler works out the value of
+a property when it compiles the source, so these two lines are not the
+same:
+
+```applescript
+property a : a reference to line 1 of document 1 of application "BBEdit"
+property b : character 63 of document 1 of application "BBEdit"
+```
+
+For `a`, the compiler stores the reference. For `b`, it sends an event
+to the application, which starts if it does not run, and it stores the
+answer. One script of an application holds such a value. The compiler
+refused its printed source with the answer of the application: "BBEdit
+got an error: Can’t get character 63 of text document 1. (-1728)".
+
+So the tool does not print the line `b`. In the value of a property, it
+prints `a reference to` before a stored reference
+([1.5](#15-lists-records-and-blocks)) to an object that an application
+has. The printed source then compiles with no event. The
+compiled value is the same reference, inside the object that
+`a reference to` makes: no source gives the stored form again. In the
+code of a handler, a stored reference is read when the handler runs,
+and the tool prints it as it is.
+
 An editable script keeps more: its stored source has the form that the
 author wrote, and the comments
 ([2.6](#26-the-stored-source)). The tool takes from it the comments, the
