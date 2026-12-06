@@ -18,25 +18,12 @@ package struct Disassemble: StreamCommand {
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
 
-    @Option(name: .customLong("script"), help: ArgumentHelp("Read the script with this name, when <file> holds several scripts: 'osatool list <file>' prints their names.", valueName: "name"))
-    var script: String?
-
-    @Flag(help: "Read every script that <file> holds, not one: each comes with its name.")
-    var all = false
-
     @Option(help: ArgumentHelp("Print the listing in colours: only in a terminal (auto), always or never.", valueName: "when"))
     var color = ColorChoice.auto
 
-    @ArgumentParser.Argument(help: "The compiled script (.scpt, .scptd or .app), or - for standard input.", completion: .file())
-    var file: String
+    @OptionGroup var from: ScriptInput
 
     package init() {}
-
-    package func validate() throws {
-        if self.all, self.script != nil {
-            throw ValidationError("--all and --script cannot be used together")
-        }
-    }
 
     /**
      Returns the text listing in colours: each part of it is drawn by
@@ -77,11 +64,11 @@ package struct Disassemble: StreamCommand {
     package func run(_ streams: Streams) -> Int32 {
         do {
             var options = DisassembleOptions(strict: strict)
-            if self.all {
+            if self.from.all {
                 // The terminology is read one time: a file of learned terminology that cannot be read is told one time.
                 options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
                 var listings: [(name: String, listing: Disassembly)] = []
-                let status = try streams.readAll(at: self.file, headers: !self.json, colors: self.color.isOn(streams)) { name, input, streams in
+                let status = try streams.readAll(at: self.from.file, headers: !self.json, colors: self.color.isOn(streams)) { name, input, streams in
                     guard let result = try self.listing(of: input, options, streams) else {
                         return Status.failure
                     }
@@ -98,7 +85,7 @@ package struct Disassemble: StreamCommand {
                 }
                 return status
             }
-            let input = try streams.input(at: self.file, script: self.script)
+            let input = try streams.input(at: self.from.file, script: self.from.script)
             options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
             guard let result = try self.listing(of: input, options, streams) else {
                 return Status.failure

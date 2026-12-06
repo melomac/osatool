@@ -106,6 +106,28 @@ package extension StreamCommand {
     }
 }
 
+/**
+ What `decompile`, `disassemble` and `tree` read: a file or a folder,
+ and which of its scripts. See `Streams.input(at:script:)` for one
+ script, and `Streams.readAll` for all of them.
+ */
+struct ScriptInput: ParsableArguments {
+    @Option(name: .customLong("script"), help: ArgumentHelp("Read the script with this name, when <file> holds several scripts: 'osatool list <file>' prints their names.", valueName: "name"))
+    var script: String?
+
+    @Flag(help: "Read every script that <file> holds, not one: each comes with its name.")
+    var all = false
+
+    @ArgumentParser.Argument(help: "A compiled script, or what holds one (.scpt, .scptd, .app, a file with a resource fork, a folder, ...), or - for standard input.", completion: .file())
+    var file: String
+
+    func validate() throws {
+        if self.all, self.script != nil {
+            throw ValidationError("--all and --script cannot be used together")
+        }
+    }
+}
+
 extension Streams {
     /**
      Reads the input: standard input for `-`, a file or a folder for

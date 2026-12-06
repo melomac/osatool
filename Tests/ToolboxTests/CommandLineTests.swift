@@ -70,7 +70,7 @@ func runTool(
         #expect(result.output.contains("USAGE: osatool"), "\(args)")
     }
     let help = runTool(["decompile", "--help"])
-    for want in ["--strict", "--no-unwrap", "--unwrap ", "--pass <pass>", "<file>", "(.scpt, .scptd or .app)"] {
+    for want in ["--strict", "--no-unwrap", "--unwrap ", "--pass <pass>", "<file>", ".scptd", "a resource fork", "--script <name>", "--all"] {
         #expect(help.output.contains(want), "help missing \(want)")
     }
 }

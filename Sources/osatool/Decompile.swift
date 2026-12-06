@@ -36,17 +36,10 @@ package struct Decompile: StreamCommand {
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
 
-    @Option(name: .customLong("script"), help: ArgumentHelp("Read the script with this name, when <file> holds several scripts: 'osatool list <file>' prints their names.", valueName: "name"))
-    var script: String?
-
-    @Flag(help: "Read every script that <file> holds, not one: each comes with its name.")
-    var all = false
-
     @Option(help: ArgumentHelp("Print the source in colours: only in a terminal (auto), always or never.", valueName: "when"))
     var color = ColorChoice.auto
 
-    @ArgumentParser.Argument(help: "The compiled script (.scpt, .scptd or .app), or - for standard input.", completion: .file())
-    var file: String
+    @OptionGroup var from: ScriptInput
 
     package init() {}
 
@@ -56,9 +49,6 @@ package struct Decompile: StreamCommand {
         }
         if self.unwrap, self.noUnwrap {
             throw ValidationError("--unwrap and --no-unwrap cannot be used together")
-        }
-        if self.all, self.script != nil {
-            throw ValidationError("--all and --script cannot be used together")
         }
     }
 
@@ -210,15 +200,15 @@ package struct Decompile: StreamCommand {
 
     package func run(_ streams: Streams) -> Int32 {
         do {
-            if self.all {
+            if self.from.all {
                 // The options are made one time: a file of learned terminology that cannot be read is told one time.
                 let options = try self.options(streams)
-                return try streams.readAll(at: self.file, headers: true, colors: self.color.isOn(streams)) { _, input, streams in
+                return try streams.readAll(at: self.from.file, headers: true, colors: self.color.isOn(streams)) { _, input, streams in
                     try self.write(input, options, streams)
                     return Status.success
                 }
             }
-            let input = try streams.input(at: self.file, script: self.script)
+            let input = try streams.input(at: self.from.file, script: self.from.script)
             try self.write(input, self.options(streams), streams)
             return Status.success
         } catch {
