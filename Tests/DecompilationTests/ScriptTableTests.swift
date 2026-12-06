@@ -205,9 +205,10 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
         return
     }
     #expect(run.body.isEmpty)
-    // The name of a script object made by a statement accepts no `local` line: the name stays out too.
+    // A script object made by a statement stays a variable of its handler under the line, and it accepts no `local` line.
     reader.body = [Expression(value: ScriptObject(name: "shared"))]
-    #expect(line() == nil)
+    #expect(line() == ["shared"])
+    #expect(locals(reader) == nil)
     reader.body = []
     // A name of the table read somewhere explains the link: no line.
     decompiler.handlerUse[ObjectIdentifier(reader)] = (["shared"], [], 1)

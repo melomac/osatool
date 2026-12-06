@@ -1141,6 +1141,8 @@ script s
     end f
 end script
 --- script object made by a statement and named like a global declared after the handler
+global g
+
 on helper()
     script g
     end script
@@ -1149,7 +1151,81 @@ end helper
 
 script s
     on f()
+        return g
+    end f
+end script
+--- script object made by a statement after the global of that name was set
+global g
+
+on helper()
+    set g to 1
+    script g
+    end script
+    return g
+end helper
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- script object made by a statement under a global line and a variable of that name in another handler
+global g
+
+on helper()
+    script g
+    end script
+    return g
+end helper
+
+on other()
+    local g
+    set g to 2
+    return g
+end other
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- variable of a handler of a script object made by a statement and a global declared after the handler
+global g
+
+on helper()
+    script q
+        on k()
+            local g
+            set g to 1
+            return g
+        end k
+    end script
+    return q
+end helper
+
+script s
+    on f()
+        return g
+    end f
+end script
+--- global outside read in a script object made by a statement before a script object of that name
+global g
+
+on helper()
+    script q
         global g
+
+        on k()
+            return g
+        end k
+    end script
+    script g
+    end script
+    return {q, g}
+end helper
+
+script s
+    on f()
         return g
     end f
 end script

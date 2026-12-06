@@ -2709,10 +2709,10 @@ code is a value.
 
 ### 4.4 A name that becomes a variable
 
-Two kinds of lines create a variable and give it a name:
-`repeat with x …` and `on error x`. From such a line on, that name is a
-variable of the handler. This is true even when the handler used the
-global of the same name before that line:
+Three kinds of lines create a variable and give it a name:
+`repeat with x …`, `on error x` and `script x`. From such a line on,
+that name is a variable of the handler. This is true even when the
+handler used the global of the same name before that line:
 
 ```
  global x
@@ -2723,6 +2723,26 @@ global of the same name before that line:
 
 `repeat with x from …` and `on error x` do the same as the
 `repeat with x in …` of this example.
+
+A script object that a statement makes is the third kind. The
+statement `script x` … `end script` always sets a variable of the
+handler, also when a line `global x` is in the handler or outside the
+handlers:
+
+```
+ global x
+
+ on helper()
+     set x to 1          PopGlobal x           the global
+     script x            DefineActor, EndDefineActor
+     end script          PopVariable           a variable, from this line on
+     return x            PushVariable          that variable
+ end helper
+```
+
+Without a `global` line, the compiler refuses a use of the name before
+the statement (`set x to 1`, then `script x`), and it refuses
+`local x` before it: "The x property is specified more than once."
 
 The same is true when the name is a word that names a property
 (`repeat with quote in …`, `on error tab`): the word is the global
@@ -2908,6 +2928,28 @@ So a reader can put the `global` line back in its place:
 A tool that prints the line in another place prints a source that
 compiles to the same code, but not to the same file.
 
+Step 2 has one case that the tool does not print right. The enclosing
+function can get a variable of that name later, from a statement
+`script g` ([4.4](#44-a-name-that-becomes-a-variable)):
+
+```applescript
+global g
+
+on t()                    -- 17
+    script q
+        on show()
+            return g      -- the global: `t` has no variable `g` yet
+        end show
+    end script
+    script g              -- from here on, `g` is a variable of `t`
+    end script
+end t
+```
+
+The tool stops at `t`, which has a variable of that name, and prints
+the line `global g` in `q`. The printed source compiles to the same
+code, but `t` has the class 16. This is a known limit.
+
 A `global` line outside the handlers makes no instruction either. Its
 only trace is the link in slot 0 of the table of a script object
 ([2.1](#21-tables)):
@@ -3003,12 +3045,15 @@ prints a `global` line outside the handlers:
   the handler before the `global` line, with no `local` line: the two
   sources compile to the same file, so the tool cannot tell which one
   it was. A parameter of that name stays a parameter, with no line.
+* **A script object of that name:** A script object that a statement
+  makes, `script g` … `end script`, is a variable of its handler under
+  the line too ([4.4](#44-a-name-that-becomes-a-variable)). The handler
+  needs no `local` line, and the compiler refuses one. So the name can
+  be in the line.
 * **Names that stay out of the line:** A variable of the statements of
-  a script has no `local` line that was measured. The name of a script
-  object that a statement makes accepts none: the compiler refuses
-  `local s` before `script s`. The tool leaves such a name out of the
-  line. The source then compiles to the same code, but the script
-  object has no link.
+  a script has no `local` line that was measured. The tool leaves such
+  a name out of the line. The source then compiles to the same code,
+  but the script object has no link.
 
 A property can also hold a number of the script around:
 `property sides : base`, where `base` is 3. A number is not a stored

@@ -203,7 +203,7 @@ private let knownProbeDifferences: [String: String] = [
     "specifiers.the_global_return_with_its_code_as_an_end_of_a_range": "Apple prints `return` for the global «property ret » as an end of a range, and for that word the compiler removes the copy of the container first; the tool keeps the code",
     "specifiers.the_name_of_a_class_before_current_application": "Apple prints `text`, `class` and `month` for the name of a class of current application, and the compiler reads the word alone as the class; the tool keeps the container",
     "scripts.property_of_a_script_object_that_takes_a_number_of_the_script_by_its_name": "a number is not a stored object, so the file shows nothing of the name; the tool prints the value, and with no other name and no global to explain it, the script object has no link",
-    "scripts.script_object_made_by_a_statement_and_named_like_a_global_declared_after_the_handler": "a line `global g` before the handler would make its script object `g` the global, and the compiler refuses `local g` for it; the tool leaves the name out, so the script object has no link",
+    "scripts.global_outside_read_in_a_script_object_made_by_a_statement_before_a_script_object_of_that_name": "the handler around makes a variable `g` after the script object that reads the global, and the tool does not move a `global` line into a function that has a variable of that name; with the line in the script object, the function around has the class 16, not 17",
 ]
 
 /** What one probe shows: nothing, or the first difference found. */

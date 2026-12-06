@@ -934,10 +934,13 @@ final class Decompiler {
      have no link stops them all: under it, a handler keeps its line.
 
      The names of a new line are globals used inside the script
-     objects, or else at this level. A name that some handler inside
-     uses as its own variable is left out: the line would turn it into
-     the global. A parameter is not such a variable: it stays a
-     parameter under the line.
+     objects, or else at this level. A name that the statements of a
+     script use as their own variable is left out: the line would turn
+     it into the global. A handler keeps such a variable with a
+     `local` line. Two kinds of names need none under the line. A
+     parameter stays a parameter. The name of a script object that a
+     statement makes, `script g` … `end script`, stays a variable of
+     its handler, and the compiler refuses `local g` before it.
 
      - `members`: what was read at this level.
      - `table`: the stored table of this level.
@@ -965,10 +968,9 @@ final class Decompiler {
         {
             // Under the line, a variable of a handler with a name of the line would become the global. A
             // handler keeps such a variable with a `local` line. The statements of a script have no line
-            // that was measured, and the name of a script object made by a statement accepts none: these
-            // names stay out of the line.
+            // that was measured: their names stay out of the line.
             let users = self.functions(in: members)
-            let kept = users.flatMap { $0.isRunHandler ? self.variables(of: $0) : self.scriptStatementNames(in: $0.body) }
+            let kept = users.filter(\.isRunHandler).flatMap { self.variables(of: $0) }
             var excluded = own.union(kept.map { $0.lowercased() })
             func free(_ names: [String]) -> [String] {
                 names.filter { excluded.insert($0.lowercased()).inserted }
@@ -982,7 +984,10 @@ final class Decompiler {
                 let declared = Set(found.map { $0.lowercased() })
                 here.formUnion(declared)
                 for handler in users where !handler.isRunHandler {
-                    self.declareLocal(self.variables(of: handler).filter { declared.contains($0.lowercased()) }, in: handler)
+                    // A script object that a statement makes stays a variable of its handler under the line.
+                    let made = Set(self.scriptStatementNames(in: handler.body).map { $0.lowercased() })
+                    let names = self.variables(of: handler).filter { declared.contains($0.lowercased()) && !made.contains($0.lowercased()) }
+                    self.declareLocal(names, in: handler)
                 }
             }
         }
@@ -1004,7 +1009,12 @@ final class Decompiler {
         return (self.handlerUse[ObjectIdentifier(handler)]?.locals ?? []).filter { !parameters.contains($0) }
     }
 
-    /** The names of the script objects that the statements define: `script s` … `end script`. The compiler refuses `local s` for one. */
+    /**
+     The names of the script objects that the statements define:
+     `script s` … `end script`. Such a statement makes a variable of
+     the handler, also under a line `global s` outside the handlers,
+     and the compiler refuses `local s` before it.
+     */
     func scriptStatementNames(in statements: [any Stmt]) -> [String] {
         statements.flatMap { statement -> [String] in
             let name = ((statement as? Expression)?.value as? ScriptObject).map { [$0.name] } ?? []
@@ -2211,8 +2221,8 @@ final class Decompiler {
      The same holds for a variable with the name of a global that the
      code reads or sets (`PushGlobal`): in a handler a name is one or
      the other. The compiler writes one exception. A line that gives a
-     name to a variable by itself, `repeat with x in …` or
-     `on error x`, makes `x` a variable from there on, also when `x`
+     name to a variable by itself, `repeat with x in …`, `on error x`
+     or `script x`, makes `x` a variable from there on, also when `x`
      was the global before:
 
      ```
@@ -2253,14 +2263,20 @@ final class Decompiler {
         let stored = function.variables.map { $0.variableName?.lowercased() }
         var used: Set<Int> = []
         // For each variable, the first instruction that reads or sets it, and the
-        // first line that gives it a value by itself: `repeat with`, `on error`.
+        // first line that gives it a value by itself: `repeat with`, `on error`, `script`.
         var firstUse: [Int: Int] = [:]
         var boundAt: [Int: Int] = [:]
+        var last: Instruction?
         for instruction in instructions {
+            defer { last = instruction }
             switch instruction.opcode {
             case let .pushVariable(index), let .popVariable(index):
                 used.insert(index)
                 firstUse[index] = firstUse[index] ?? instruction.offset
+                // `script x` … `end script` ends with the instruction that sets the variable.
+                if let last, last.opcode == .endDefineActor, instruction.opcode == .popVariable(index) {
+                    boundAt[index] = boundAt[index] ?? last.offset
+                }
             case let .repeatInCollection(index), let .repeatInRange(index):
                 used.insert(index)
                 boundAt[index] = boundAt[index] ?? instruction.offset
