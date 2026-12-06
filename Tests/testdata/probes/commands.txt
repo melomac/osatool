@@ -626,3 +626,16 @@ on t(a, b)
     set f to (round a) + 2
     return {c, d, e, f}
 end t
+--- a class as the direct parameter before labels
+on f(p, m, a)
+    tell application "System Events"
+        make login item at end with properties {name:"a", path:p, hidden:false}
+        make new login item at end with properties {name:"b", path:p}
+        make login item with properties {name:"c"}
+    end tell
+    tell application "Mail"
+        make to recipient at end of to recipients of m with properties {address:a}
+        make message viewer with properties {selected mailboxes:{}}
+        count message viewer
+    end tell
+end f

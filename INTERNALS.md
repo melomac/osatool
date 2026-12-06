@@ -2243,7 +2243,14 @@ from the lowest one to the top:
 * **`with` and `without`:** A label after `with` has the value `true`.
   A label after `without` has the value `false`.
 * **The direct parameter:** It is not counted. When the call has none,
-  the compiler pushes `it` in its place.
+  the compiler pushes `it` in its place. A direct parameter can be a
+  class alone, which is a code like a label. It is still the lowest
+  value, and the labels start after it:
+
+  ```
+   make login item at end            MessageSend «make»
+     'logi', 'insh', end of it, 2    the class `login item`, then one label and its value
+  ```
 
 `continue` has the same values, and two more. The receiver `me` is the
 lowest value, and `PushNext` pushes one value after the count. The

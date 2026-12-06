@@ -342,12 +342,19 @@ extension State {
      is `it`. The name comes from the dictionary of the application
      that is told, by the event code.
 
+     The target is never a label: the compiler pushes it first, also
+     when it is a class alone, and the labels come after it.
+
+     ```
+     make login item at end       PushLiteral 'logi', PushLiteral 'insh', PushIt, MakeObjectAlias end,
+                                  Push2, MessageSend «make»
+     ```
+
      Without an event code, the stored name is kept as it is. One name
      is known: `path`, with the keyword `to` before its argument, is
      `path to`.
      */
     func commandCall(_ stored: Value?, _ nameExpr: any Expr, _ target: any Expr, _ values: [any Expr?]) -> CommandCall {
-        let values = target is It ? values : [target] + values
         let isUserHandler = stored?.bytes != nil
         let found = isUserHandler ? nil : stored?.eventCode ?? self.eventCode(of: nameExpr)
         var rawName = ""
@@ -382,7 +389,8 @@ extension State {
         }
         let isPathTo = rawName == "path"
         let name = isPathTo && values.hasKeyword("to  ") ? "path to" : command?.name ?? rawName
-        let call = CommandCall(code: code, name: name, arguments: (command ?? Command()).arguments(values, toIsDirect: isPathTo))
+        let direct: [any Argument] = target is It ? [] : [DirectArgument(value: target)]
+        let call = CommandCall(code: code, name: name, arguments: direct + (command ?? Command()).arguments(values, toIsDirect: isPathTo))
         call.keepsCode = keepsCode
         call.bindsTightly = stored?.eventIdentifier?.bindsTightly == true || tightBindingCommands.contains(code)
         self.keepCodes(of: call)
