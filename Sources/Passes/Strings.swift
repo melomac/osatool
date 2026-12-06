@@ -150,9 +150,10 @@ struct TextPlace {
     /**
      True in a script with the line `use scripting additions`. In such a
      script the compiler puts a `tell current application` block, which
-     the source does not have, around each command of a scripting
-     addition. The values given to the command are read inside that
-     block, where `it` is not the script:
+     the source does not have, around five commands of Standard
+     Additions (see `commandsToldToCurrentApplication`). The values
+     given to such a command are read inside that block, where `it` is
+     not the script:
 
      ```
      use scripting additions
@@ -474,7 +475,7 @@ final class StringEnvironment {
         case let filter as Whose:
             filter.object = self.rewrite(filter.object)
             filter.predicate = self.rewrite(filter.predicate, knowing: .none)
-        case let call as CommandCall where self.place.commandsHaveTell:
+        case let call as CommandCall where self.place.commandsHaveTell && commandsToldToCurrentApplication.contains(call.code):
             call.rewriteChildren { self.rewrite($0, knowing: .ofMe) }
         case let reference as Reference where self.textOfID(reference.value) != nil:
             // `a reference to character id 65` is a reference to that object, not to a text.

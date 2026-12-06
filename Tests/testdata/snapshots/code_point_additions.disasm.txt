@@ -52,11 +52,63 @@ function[3] "codePointProbe" arguments=[]
   00036  45           GetData                 
   00037  b3           PopVariable             variable-index=3    ; "fromNumber"
   00038  4f           StoreResult             
-  00039  a0           PushVariable            variable-index=0    ; "outside"
-  0003a  a1           PushVariable            variable-index=1    ; "fromList"
-  0003b  a2           PushVariable            variable-index=2    ; "fromChain"
-  0003c  a3           PushVariable            variable-index=3    ; "fromNumber"
-  0003d  eb           PushLiteral             literal-index=11    ; 4
-  0003e  76           MakeVector              
-  0003f  0f           Return                  
-  00040  0f           Return                  
+  00039  eb           PushLiteral             literal-index=11    ; constant(0x6d69736363757261) 'misccura' current application
+  0003a  120011       Tell                    signed-word=17
+  0003d  2a           PushIt                  
+  0003e  ec           PushLiteral             literal-index=12    ; constant(0x70736f66) 'psof' of
+  0003f  2a           PushIt                  
+  00040  e0           PushLiteral             literal-index=0     ; constant(0x54455854) 'TEXT' string
+  00041  ea           PushLiteral             literal-index=10    ; 65
+  00042  6b           Push1                   
+  00043  76           MakeVector              
+  00044  e3           PushLiteral             literal-index=3     ; constant(0x6b66726d49442020) 'kfrmID  '
+  00045  30           MakeObjectAlias                             ; key
+  00046  ed           PushLiteral             literal-index=13    ; constant(0x7073696e) 'psin' in
+  00047  ee           PushLiteral             literal-index=14    ; "xA"
+  00048  ef           PushLiteral             literal-index=15    ; 4
+  00049  0c0010       MessageSend             literal-index=16    ; event("syso","offs","long",0x00000000,"null",0xffff8000) offset
+  0004c  55           EndTell                 
+  0004d  45           GetData                 
+  0004e  b4           PopVariable             variable-index=4    ; "inBlock"
+  0004f  4f           StoreResult             
+  00050  eb           PushLiteral             literal-index=11    ; constant(0x6d69736363757261) 'misccura' current application
+  00051  120011       Tell                    signed-word=17
+  00054  610011       PushLiteralExtended     literal-index=17    ; ""
+  00057  2a           PushIt                  
+  00058  e0           PushLiteral             literal-index=0     ; constant(0x54455854) 'TEXT' string
+  00059  ea           PushLiteral             literal-index=10    ; 65
+  0005a  6b           Push1                   
+  0005b  76           MakeVector              
+  0005c  e3           PushLiteral             literal-index=3     ; constant(0x6b66726d49442020) 'kfrmID  '
+  0005d  30           MakeObjectAlias                             ; key
+  0005e  25           Concatenate             
+  0005f  6a           Push0                   
+  00060  0c0012       MessageSend             literal-index=18    ; event("syso","cton","shor",0x00001000,"TEXT",0x00000000) ASCII number
+  00063  55           EndTell                 
+  00064  45           GetData                 
+  00065  b5           PopVariable             variable-index=5    ; "inBlockChain"
+  00066  4f           StoreResult             
+  00067  eb           PushLiteral             literal-index=11    ; constant(0x6d69736363757261) 'misccura' current application
+  00068  12000b       Tell                    signed-word=11
+  0006b  29           PushMe                  
+  0006c  e9           PushLiteral             literal-index=9     ; constant(0x63686120) 'cha ' character
+  0006d  ea           PushLiteral             literal-index=10    ; 65
+  0006e  e3           PushLiteral             literal-index=3     ; constant(0x6b66726d49442020) 'kfrmID  '
+  0006f  30           MakeObjectAlias                             ; key
+  00070  6a           Push0                   
+  00071  0c0012       MessageSend             literal-index=18    ; event("syso","cton","shor",0x00001000,"TEXT",0x00000000) ASCII number
+  00074  55           EndTell                 
+  00075  45           GetData                 
+  00076  b6           PopVariable             variable-index=6    ; "inBlockNumber"
+  00077  4f           StoreResult             
+  00078  a0           PushVariable            variable-index=0    ; "outside"
+  00079  a1           PushVariable            variable-index=1    ; "fromList"
+  0007a  a2           PushVariable            variable-index=2    ; "fromChain"
+  0007b  a3           PushVariable            variable-index=3    ; "fromNumber"
+  0007c  a4           PushVariable            variable-index=4    ; "inBlock"
+  0007d  a5           PushVariable            variable-index=5    ; "inBlockChain"
+  0007e  a6           PushVariable            variable-index=6    ; "inBlockNumber"
+  0007f  610013       PushLiteralExtended     literal-index=19    ; 7
+  00082  76           MakeVector              
+  00083  0f           Return                  
+  00084  0f           Return                  

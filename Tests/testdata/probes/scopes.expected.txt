@@ -568,3 +568,62 @@ on run
         end using terms from
     end using terms from
 end run
+--- the five commands that a use line sends to the current application
+use scripting additions
+
+on f(c, x)
+    set a to ASCII number c
+    set b to ASCII character x
+    set d to offset of "-" in c
+    set e to round x
+    set g to random number
+    do shell script c
+    display dialog c
+    set h to path to desktop
+    return {a, b, d, e, g, h, (round x) + (random number from 1 to x)}
+end f
+--- a tell for the current application that the source has under a use line
+use framework "Foundation"
+use scripting additions
+
+on one(c)
+    tell current application
+        do shell script c
+    end tell
+end one
+
+on two(c)
+    try
+        tell current application
+            set r to do shell script c
+        end tell
+        return r
+    on error
+        tell current application
+            do shell script "false"
+        end tell
+        return false
+    end try
+end two
+
+on three(c)
+    tell current application
+        ASCII number c
+    end tell
+end three
+
+on four(x)
+    tell current application
+        return (round x) + (random number)
+    end tell
+end four
+
+on five(x)
+    tell application "Finder"
+        set y to round x
+        tell current application
+            set z to round x
+        end tell
+        set w to do shell script x
+    end tell
+end five

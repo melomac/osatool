@@ -543,6 +543,534 @@
         },
         {
           "offset": 57,
+          "opcode": 235,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "eb",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 11
+            }
+          ],
+          "annotations": [
+            "constant(0x6d69736363757261) 'misccura' current application"
+          ]
+        },
+        {
+          "offset": 58,
+          "opcode": 18,
+          "mnemonic": "Tell",
+          "raw_hex": "120011",
+          "operands": [
+            {
+              "kind": "signed-word",
+              "value": 17
+            }
+          ]
+        },
+        {
+          "offset": 61,
+          "opcode": 42,
+          "mnemonic": "PushIt",
+          "raw_hex": "2a"
+        },
+        {
+          "offset": 62,
+          "opcode": 236,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "ec",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 12
+            }
+          ],
+          "annotations": [
+            "constant(0x70736f66) 'psof' of"
+          ]
+        },
+        {
+          "offset": 63,
+          "opcode": 42,
+          "mnemonic": "PushIt",
+          "raw_hex": "2a"
+        },
+        {
+          "offset": 64,
+          "opcode": 224,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "e0",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 0
+            }
+          ],
+          "annotations": [
+            "constant(0x54455854) 'TEXT' string"
+          ]
+        },
+        {
+          "offset": 65,
+          "opcode": 234,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "ea",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 10
+            }
+          ],
+          "annotations": [
+            "65"
+          ]
+        },
+        {
+          "offset": 66,
+          "opcode": 107,
+          "mnemonic": "Push1",
+          "raw_hex": "6b"
+        },
+        {
+          "offset": 67,
+          "opcode": 118,
+          "mnemonic": "MakeVector",
+          "raw_hex": "76"
+        },
+        {
+          "offset": 68,
+          "opcode": 227,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "e3",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 3
+            }
+          ],
+          "annotations": [
+            "constant(0x6b66726d49442020) 'kfrmID  '"
+          ]
+        },
+        {
+          "offset": 69,
+          "opcode": 48,
+          "mnemonic": "MakeObjectAlias",
+          "raw_hex": "30",
+          "annotations": [
+            "key"
+          ]
+        },
+        {
+          "offset": 70,
+          "opcode": 237,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "ed",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 13
+            }
+          ],
+          "annotations": [
+            "constant(0x7073696e) 'psin' in"
+          ]
+        },
+        {
+          "offset": 71,
+          "opcode": 238,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "ee",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 14
+            }
+          ],
+          "annotations": [
+            "\"xA\""
+          ]
+        },
+        {
+          "offset": 72,
+          "opcode": 239,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "ef",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 15
+            }
+          ],
+          "annotations": [
+            "4"
+          ]
+        },
+        {
+          "offset": 73,
+          "opcode": 12,
+          "mnemonic": "MessageSend",
+          "raw_hex": "0c0010",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 16
+            }
+          ],
+          "annotations": [
+            "event(\"syso\",\"offs\",\"long\",0x00000000,\"null\",0xffff8000) offset"
+          ]
+        },
+        {
+          "offset": 76,
+          "opcode": 85,
+          "mnemonic": "EndTell",
+          "raw_hex": "55"
+        },
+        {
+          "offset": 77,
+          "opcode": 69,
+          "mnemonic": "GetData",
+          "raw_hex": "45"
+        },
+        {
+          "offset": 78,
+          "opcode": 180,
+          "mnemonic": "PopVariable",
+          "raw_hex": "b4",
+          "operands": [
+            {
+              "kind": "variable-index",
+              "value": 4
+            }
+          ],
+          "annotations": [
+            "\"inBlock\""
+          ]
+        },
+        {
+          "offset": 79,
+          "opcode": 79,
+          "mnemonic": "StoreResult",
+          "raw_hex": "4f"
+        },
+        {
+          "offset": 80,
+          "opcode": 235,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "eb",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 11
+            }
+          ],
+          "annotations": [
+            "constant(0x6d69736363757261) 'misccura' current application"
+          ]
+        },
+        {
+          "offset": 81,
+          "opcode": 18,
+          "mnemonic": "Tell",
+          "raw_hex": "120011",
+          "operands": [
+            {
+              "kind": "signed-word",
+              "value": 17
+            }
+          ]
+        },
+        {
+          "offset": 84,
+          "opcode": 97,
+          "mnemonic": "PushLiteralExtended",
+          "raw_hex": "610011",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 17
+            }
+          ],
+          "annotations": [
+            "\"\""
+          ]
+        },
+        {
+          "offset": 87,
+          "opcode": 42,
+          "mnemonic": "PushIt",
+          "raw_hex": "2a"
+        },
+        {
+          "offset": 88,
+          "opcode": 224,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "e0",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 0
+            }
+          ],
+          "annotations": [
+            "constant(0x54455854) 'TEXT' string"
+          ]
+        },
+        {
+          "offset": 89,
+          "opcode": 234,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "ea",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 10
+            }
+          ],
+          "annotations": [
+            "65"
+          ]
+        },
+        {
+          "offset": 90,
+          "opcode": 107,
+          "mnemonic": "Push1",
+          "raw_hex": "6b"
+        },
+        {
+          "offset": 91,
+          "opcode": 118,
+          "mnemonic": "MakeVector",
+          "raw_hex": "76"
+        },
+        {
+          "offset": 92,
+          "opcode": 227,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "e3",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 3
+            }
+          ],
+          "annotations": [
+            "constant(0x6b66726d49442020) 'kfrmID  '"
+          ]
+        },
+        {
+          "offset": 93,
+          "opcode": 48,
+          "mnemonic": "MakeObjectAlias",
+          "raw_hex": "30",
+          "annotations": [
+            "key"
+          ]
+        },
+        {
+          "offset": 94,
+          "opcode": 37,
+          "mnemonic": "Concatenate",
+          "raw_hex": "25"
+        },
+        {
+          "offset": 95,
+          "opcode": 106,
+          "mnemonic": "Push0",
+          "raw_hex": "6a"
+        },
+        {
+          "offset": 96,
+          "opcode": 12,
+          "mnemonic": "MessageSend",
+          "raw_hex": "0c0012",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 18
+            }
+          ],
+          "annotations": [
+            "event(\"syso\",\"cton\",\"shor\",0x00001000,\"TEXT\",0x00000000) ASCII number"
+          ]
+        },
+        {
+          "offset": 99,
+          "opcode": 85,
+          "mnemonic": "EndTell",
+          "raw_hex": "55"
+        },
+        {
+          "offset": 100,
+          "opcode": 69,
+          "mnemonic": "GetData",
+          "raw_hex": "45"
+        },
+        {
+          "offset": 101,
+          "opcode": 181,
+          "mnemonic": "PopVariable",
+          "raw_hex": "b5",
+          "operands": [
+            {
+              "kind": "variable-index",
+              "value": 5
+            }
+          ],
+          "annotations": [
+            "\"inBlockChain\""
+          ]
+        },
+        {
+          "offset": 102,
+          "opcode": 79,
+          "mnemonic": "StoreResult",
+          "raw_hex": "4f"
+        },
+        {
+          "offset": 103,
+          "opcode": 235,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "eb",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 11
+            }
+          ],
+          "annotations": [
+            "constant(0x6d69736363757261) 'misccura' current application"
+          ]
+        },
+        {
+          "offset": 104,
+          "opcode": 18,
+          "mnemonic": "Tell",
+          "raw_hex": "12000b",
+          "operands": [
+            {
+              "kind": "signed-word",
+              "value": 11
+            }
+          ]
+        },
+        {
+          "offset": 107,
+          "opcode": 41,
+          "mnemonic": "PushMe",
+          "raw_hex": "29"
+        },
+        {
+          "offset": 108,
+          "opcode": 233,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "e9",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 9
+            }
+          ],
+          "annotations": [
+            "constant(0x63686120) 'cha ' character"
+          ]
+        },
+        {
+          "offset": 109,
+          "opcode": 234,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "ea",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 10
+            }
+          ],
+          "annotations": [
+            "65"
+          ]
+        },
+        {
+          "offset": 110,
+          "opcode": 227,
+          "mnemonic": "PushLiteral",
+          "raw_hex": "e3",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 3
+            }
+          ],
+          "annotations": [
+            "constant(0x6b66726d49442020) 'kfrmID  '"
+          ]
+        },
+        {
+          "offset": 111,
+          "opcode": 48,
+          "mnemonic": "MakeObjectAlias",
+          "raw_hex": "30",
+          "annotations": [
+            "key"
+          ]
+        },
+        {
+          "offset": 112,
+          "opcode": 106,
+          "mnemonic": "Push0",
+          "raw_hex": "6a"
+        },
+        {
+          "offset": 113,
+          "opcode": 12,
+          "mnemonic": "MessageSend",
+          "raw_hex": "0c0012",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 18
+            }
+          ],
+          "annotations": [
+            "event(\"syso\",\"cton\",\"shor\",0x00001000,\"TEXT\",0x00000000) ASCII number"
+          ]
+        },
+        {
+          "offset": 116,
+          "opcode": 85,
+          "mnemonic": "EndTell",
+          "raw_hex": "55"
+        },
+        {
+          "offset": 117,
+          "opcode": 69,
+          "mnemonic": "GetData",
+          "raw_hex": "45"
+        },
+        {
+          "offset": 118,
+          "opcode": 182,
+          "mnemonic": "PopVariable",
+          "raw_hex": "b6",
+          "operands": [
+            {
+              "kind": "variable-index",
+              "value": 6
+            }
+          ],
+          "annotations": [
+            "\"inBlockNumber\""
+          ]
+        },
+        {
+          "offset": 119,
+          "opcode": 79,
+          "mnemonic": "StoreResult",
+          "raw_hex": "4f"
+        },
+        {
+          "offset": 120,
           "opcode": 160,
           "mnemonic": "PushVariable",
           "raw_hex": "a0",
@@ -557,7 +1085,7 @@
           ]
         },
         {
-          "offset": 58,
+          "offset": 121,
           "opcode": 161,
           "mnemonic": "PushVariable",
           "raw_hex": "a1",
@@ -572,7 +1100,7 @@
           ]
         },
         {
-          "offset": 59,
+          "offset": 122,
           "opcode": 162,
           "mnemonic": "PushVariable",
           "raw_hex": "a2",
@@ -587,7 +1115,7 @@
           ]
         },
         {
-          "offset": 60,
+          "offset": 123,
           "opcode": 163,
           "mnemonic": "PushVariable",
           "raw_hex": "a3",
@@ -602,34 +1130,79 @@
           ]
         },
         {
-          "offset": 61,
-          "opcode": 235,
-          "mnemonic": "PushLiteral",
-          "raw_hex": "eb",
+          "offset": 124,
+          "opcode": 164,
+          "mnemonic": "PushVariable",
+          "raw_hex": "a4",
           "operands": [
             {
-              "kind": "literal-index",
-              "value": 11
+              "kind": "variable-index",
+              "value": 4
             }
           ],
           "annotations": [
-            "4"
+            "\"inBlock\""
           ]
         },
         {
-          "offset": 62,
+          "offset": 125,
+          "opcode": 165,
+          "mnemonic": "PushVariable",
+          "raw_hex": "a5",
+          "operands": [
+            {
+              "kind": "variable-index",
+              "value": 5
+            }
+          ],
+          "annotations": [
+            "\"inBlockChain\""
+          ]
+        },
+        {
+          "offset": 126,
+          "opcode": 166,
+          "mnemonic": "PushVariable",
+          "raw_hex": "a6",
+          "operands": [
+            {
+              "kind": "variable-index",
+              "value": 6
+            }
+          ],
+          "annotations": [
+            "\"inBlockNumber\""
+          ]
+        },
+        {
+          "offset": 127,
+          "opcode": 97,
+          "mnemonic": "PushLiteralExtended",
+          "raw_hex": "610013",
+          "operands": [
+            {
+              "kind": "literal-index",
+              "value": 19
+            }
+          ],
+          "annotations": [
+            "7"
+          ]
+        },
+        {
+          "offset": 130,
           "opcode": 118,
           "mnemonic": "MakeVector",
           "raw_hex": "76"
         },
         {
-          "offset": 63,
+          "offset": 131,
           "opcode": 15,
           "mnemonic": "Return",
           "raw_hex": "0f"
         },
         {
-          "offset": 64,
+          "offset": 132,
           "opcode": 15,
           "mnemonic": "Return",
           "raw_hex": "0f"

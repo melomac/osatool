@@ -436,9 +436,11 @@ private func currentApplication() -> Value {
 
 /**
  In a script that uses scripting additions, the compiler puts a `tell
- current application` block around each command of one, and that block
- is not printed. A block with anything else in it is: left out, its
- statements would read as sent to the application of the `tell` around.
+ current application` block around five commands of Standard Additions
+ (see `commandsToldToCurrentApplication`), and that block is not
+ printed. A block around any other command is one of the source. So is
+ a block with anything else in it: left out, its statements would read
+ as sent to the application of the `tell` around.
 
  ```
  PushLiteral «current application», Tell
@@ -446,7 +448,7 @@ private func currentApplication() -> Value {
  EndTell, Return
  ```
  */
-@Test func `only the tell around one command of a scripting addition is left out`() throws {
+@Test func `only the tell that the compiler adds around a command is left out`() throws {
     func body(_ command: Value, statements: Int = 1, additions: Bool = true) throws -> [String] {
         var code: [UInt8] = [0xe0, 0x12, 0x00, 0x00, 0xe1, 0x6a, 0x0c, 0x00, 0x02]
         for _ in 1 ..< statements {
@@ -460,14 +462,19 @@ private func currentApplication() -> Value {
         #expect(decompiler.diagnostics.isEmpty)
         return kinds(handler.body)
     }
-    // `display dialog "x"`: a command of Standard Additions.
-    #expect(try body(eventIdentifier("syso", "dlog")) == ["expression"])
+    // `ASCII number "x"`: one of the five commands that the compiler sends to the current application.
+    for name in ["ntoc", "cton", "offs", "rand", "rond"] {
+        #expect(try body(eventIdentifier("syso", name)) == ["expression"])
+    }
+    // `display dialog "x"`, `do shell script "x"`: the compiler adds no block around another command of Standard Additions.
+    #expect(try body(eventIdentifier("syso", "dlog")) == ["Tell"])
+    #expect(try body(eventIdentifier("syso", "exec")) == ["Tell"])
     // `delete "x"`: a command of applications, not of a scripting addition.
     #expect(try body(eventIdentifier("core", "delo")) == ["Tell"])
     // Two commands in one block.
-    #expect(try body(eventIdentifier("syso", "dlog"), statements: 2) == ["Tell"])
+    #expect(try body(eventIdentifier("syso", "cton"), statements: 2) == ["Tell"])
     // A script that does not use scripting additions has no such block: it is one of the source.
-    #expect(try body(eventIdentifier("syso", "dlog"), additions: false) == ["Tell"])
+    #expect(try body(eventIdentifier("syso", "cton"), additions: false) == ["Tell"])
 }
 
 // MARK: - Characters that are not shown as they are

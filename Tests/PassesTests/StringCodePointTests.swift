@@ -187,11 +187,16 @@ private func shape(_ expression: any Expr?) -> String {
 
 /**
  In a script with the line `use scripting additions`, the compiler puts
- a `tell current application` block around each command of a scripting
- addition. The values given to the command are read inside that block.
+ a `tell current application` block around five commands of Standard
+ Additions (see `commandsToldToCurrentApplication`). The values given
+ to such a command are read inside that block. Every other command has
+ no block: `it` is the script in its values.
  */
-@Test func `a command of a script that uses scripting additions keeps the forms with me only`() throws {
+@Test func `a command that a use line sends to the current application keeps the forms with me only`() throws {
     let uses = [Use(scriptingAdditions: true)]
+    func told(_ value: any Expr) -> CommandCall {
+        standardCommand("ASCII number", "sysocton", DirectArgument(value: value))
+    }
     func shell(_ value: any Expr) -> CommandCall {
         standardCommand("do shell script", "sysoexec", DirectArgument(value: value))
     }
@@ -201,29 +206,38 @@ private func shape(_ expression: any Expr?) -> String {
     }
 
     let form = hi()
-    #expect(try direct(rewritten(shell(form), uses: uses)) === form)
-    #expect(try text(direct(rewritten(shell(letterA()), uses: uses))) == "A")
+    #expect(try direct(rewritten(told(form), uses: uses)) === form)
+    #expect(try text(direct(rewritten(told(letterA()), uses: uses))) == "A")
     // A chain in the value is read inside the block too.
     let chain = concatenate(StringLiteral(value: "x"), hi())
-    #expect(try direct(rewritten(shell(chain), uses: uses)) === chain)
+    #expect(try direct(rewritten(told(chain), uses: uses)) === chain)
     // So is the value of a command that is inside the value.
     let innerForm = hi()
-    let outer = try direct(rewritten(shell(shell(innerForm)), uses: uses))
+    let outer = try direct(rewritten(told(told(innerForm)), uses: uses))
     #expect(try direct(outer) === innerForm)
     // Outside a command, `it` is the script.
     #expect(text(rewritten(hi(), uses: uses)) == "hi")
-    let beside = try #require(rewritten(concatenate(hi(), shell(StringLiteral(value: "ls"))), uses: uses) as? Binary)
+    let beside = try #require(rewritten(concatenate(hi(), told(StringLiteral(value: "a"))), uses: uses) as? Binary)
     #expect(text(beside.left) == "hi")
     // A script object is in the same script.
     let nested = hi()
-    let object = ScriptObject(handlers: [Handler(name: "h", body: [Expression(value: shell(nested))])])
+    let object = ScriptObject(handlers: [Handler(name: "h", body: [Expression(value: told(nested))])])
     _ = Strings().rewrite(Script(uses: uses, objects: [object]))
     let call = try #require(object.handlers[0].body[0] as? Expression).value
     #expect(try direct(call) === nested)
 
+    // The five commands, and no other one.
+    for (name, code) in [("ASCII character", "sysontoc"), ("offset", "sysooffs"), ("random number", "sysorand"), ("round", "sysorond")] as [(String, String)] {
+        let kept = hi()
+        #expect(try direct(rewritten(standardCommand(name, code, DirectArgument(value: kept)), uses: uses)) === kept)
+    }
+    #expect(try text(direct(rewritten(shell(hi()), uses: uses))) == "hi")
+    #expect(try text(direct(rewritten(shell(concatenate(StringLiteral(value: "x"), hi())), uses: uses))) == "xhi")
+    #expect(try text(direct(rewritten(standardCommand("display dialog", "sysodlog", DirectArgument(value: hi())), uses: uses))) == "hi")
+
     // Another `use` line, or no `use` line: the compiler adds no block.
     for other in [[], [Use(name: "Foundation", framework: true)]] as [[Use]] {
-        #expect(try text(direct(rewritten(shell(hi()), uses: other))) == "hi")
+        #expect(try text(direct(rewritten(told(hi()), uses: other))) == "hi")
     }
 }
 

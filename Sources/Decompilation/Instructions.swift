@@ -901,6 +901,9 @@ extension State {
         if let (block, node) = self.current(\.tellNode) {
             if self.blocks.last === block, let command = self.commandOfCompilerTell(block, node) {
                 block.isHidden = true
+                if self.blocks.count > 1 {
+                    self.blocks[self.blocks.count - 2].holdsCompilerTell = true
+                }
                 if !self.isPrintedAlone(command, toldTo: node.target) {
                     self.told[ObjectIdentifier(command)] = ToldCommand(
                         command: command, node: node, isFirstValue: block.isFirstValue, parts: block.parts(last: self.offset),

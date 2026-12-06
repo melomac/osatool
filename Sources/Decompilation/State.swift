@@ -130,6 +130,8 @@ final class Block {
     var stackBase = 0
     /** For a `tell`: true when it is one that the compiler added by itself, which is not printed where it closes. See `State.endTell`. */
     var isHidden = false
+    /** True when a `tell` that the compiler added was closed directly inside this block: see `State.commandOfCompilerTell`. */
+    var holdsCompilerTell = false
     /**
      For a `tell`: true when the statement worked out nothing before
      the block, but values that no command changes (a number, a text,
@@ -1020,18 +1022,26 @@ final class State {
      The compiler adds the block around one command, and nothing else:
 
      ```
-     display dialog "x"       PushLiteral «current application», Tell,
-                              PushLiteral "x", Push0, MessageSend «display dialog», EndTell
+     ASCII number c           PushLiteral «current application», Tell,
+                              PushVariable c, Push0, MessageSend «ASCII number», EndTell
      ```
 
      A block with anything else in it is one of the source, and it is
-     printed as it is.
+     printed as it is. So is a block around a block that the compiler
+     added: it adds one block for one command.
+
+     ```
+     tell current application         PushLiteral «current application», Tell,
+         ASCII number c               PushLiteral «current application», Tell, …, EndTell,
+     end tell                         EndTell
+     ```
 
      - `block`: the block of the `tell`, when `EndTell` is read.
      */
     func commandOfCompilerTell(_ block: Block, _ node: Tell) -> CommandCall? {
         guard
             self.isImplicitTell(node),
+            !block.holdsCompilerTell,
             node.body.isEmpty,
             self.pending == nil,
             self.patternParts.isEmpty,
@@ -1054,9 +1064,18 @@ final class State {
      values is stored like the raw form.
 
      ```
-     use scripting additions          display dialog "x"
-     use application "Finder"         reveal x            see `Registry.compilerTells`
+     use scripting additions          ASCII number c      see `commandsToldToCurrentApplication`
+     use application "Finder"         reveal x            see `Registry.wordsThatTell`
      use script "Tools"               frobnicate 3        with the dictionary of the library
+     ```
+
+     A block for `current application` around any other command is one
+     of the source, and it is printed:
+
+     ```
+     tell current application
+         do shell script "x"
+     end tell
      ```
 
      A block that is printed keeps the meaning. Left out for a command
@@ -1072,11 +1091,8 @@ final class State {
     func isPrintedAlone(_ command: CommandCall, toldTo target: any Expr?) -> Bool {
         let terms = self.decompiler.options.terms
         if target is CurrentApplication {
-            guard let terms else {
-                return true
-            }
-            // A command that no dictionary has can be one of a scripting addition that was not learned.
-            return terms.isScriptingAdditionCommand(command.code) || terms.command(command.code) == nil
+            // Without a dictionary every command is printed as its code, and the block says where it goes.
+            return terms == nil || commandsToldToCurrentApplication.contains(command.code)
         }
         guard
             let terms,

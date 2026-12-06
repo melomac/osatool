@@ -1589,6 +1589,31 @@ package let standardAdditionsName = "StandardAdditions"
 package let tightBindingCommands: Set<EventCode> = ["sysontoc", "sysocton", "rdwrgeof"]
 
 /**
+ The commands of Standard Additions that the compiler sends to
+ `current application` in a script with the line
+ `use scripting additions`. It puts a `tell` block that the source does
+ not have around each of them, and around no other command:
+
+ ```
+ use scripting additions
+
+ ASCII number c             PushLiteral «current application», Tell,
+                            PushVariable c, Push0, MessageSend «ASCII number», EndTell
+ do shell script c          PushVariable c, Push0, MessageSend «do shell script»
+ ```
+
+ The compiler of macOS 27.2 was asked with one handler for each of the
+ 48 commands of Standard Additions. Five got the block: `ASCII
+ character`, `ASCII number`, `offset`, `random number` and `round`.
+ They are the five commands that the `Info.plist` of
+ `StandardAdditions.osax` declares with the context `Any`, under
+ `OSAXHandlers` and `Events`: a command that every process can answer.
+ The other commands have the context `Process`, `User` or `Machine`.
+ The code of the compiler names none of the five.
+ */
+package let commandsToldToCurrentApplication: Set<EventCode> = ["sysontoc", "sysocton", "sysooffs", "sysorand", "sysorond"]
+
+/**
  The dictionaries that Cocoa adds to an application that has script
  suites and no `.sdef` file, like TextEdit:
 

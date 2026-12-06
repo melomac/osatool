@@ -2914,15 +2914,15 @@ is not in the source:
 
 | `use` line                              | In the source        | The target of the added block       |
 |-----------------------------------------|----------------------|-------------------------------------|
-| `use scripting additions`               | `display dialog "x"` | `current application`               |
+| `use scripting additions`               | `ASCII number c`     | `current application`               |
 | `use application "Finder"`              | `reveal x`           | `application "Finder"`              |
 | `use application id "com.apple.finder"` | `reveal x`           | `application id "com.apple.finder"` |
 | `use script "Tools"`                    | `frobnicate 3`       | `script "Tools"`                    |
 
 ```
- display dialog "x"       PushLiteral «current application»
+ ASCII number c           PushLiteral «current application»
                           Tell
-                          PushLiteral "x", Push0, MessageSend «display dialog»
+                          PushVariable c, Push0, MessageSend «ASCII number»
                           EndTell
 ```
 
@@ -2930,6 +2930,45 @@ The block holds one command and nothing else. It can be in the middle
 of an expression. Its value is then one value of the statement:
 `total + (ASCII number c)`. In a script without a `use` line, the
 compiler adds no such block.
+
+For the scripting additions, the compiler of macOS 27.2 was asked with
+one handler for each of the 48 commands of Standard Additions. It adds
+the block around five commands, and around no other command:
+
+| Command           | Event      |
+|-------------------|------------|
+| `ASCII character` | `sysontoc` |
+| `ASCII number`    | `sysocton` |
+| `offset`          | `sysooffs` |
+| `random number`   | `sysorand` |
+| `round`           | `sysorond` |
+
+These are the five commands that the file `Info.plist` of
+`StandardAdditions.osax` declares with the context `Any`, under
+`OSAXHandlers` and `Events`: every process can answer them. The other
+commands have the context `Process`, `User` or `Machine`, and they get
+no block. `do shell script "x"` and `display dialog "x"` compile to the
+same code with the line `use scripting additions` and without it.
+
+So a block for `current application` around another command is a block
+of the source, also when it holds that command and nothing else:
+
+```applescript
+use scripting additions
+
+tell current application
+    do shell script "x"
+end tell
+```
+
+A block of the source can also be around a block of the compiler. The
+compiler adds one block for one command:
+
+```
+ tell current application         PushLiteral «current application», Tell
+     ASCII number c               PushLiteral «current application», Tell, …, EndTell
+ end tell                         EndTell
+```
 
 For an application and for a script library, the compiler was asked
 with 66 sources for the Finder, and with the sources of a library. It
@@ -2958,7 +2997,10 @@ application "System Events". (-2780)".
 
 **What the tool prints:** When the tool knows the word, it prints the
 command alone, as the source has it. The compiler then adds the same
-block again. A word of a script library is known when the tool learned
+block again. For `current application`, the tool prints alone only the
+five commands of the table above. It prints every other block for
+`current application`, and a block that is around a block of the
+compiler. A word of a script library is known when the tool learned
 the library ([6.4](#64-what-learn-reads-and-writes)). When the word is
 not known, the command cannot be printed alone: its raw form gets no
 block. The tool then prints the block:
@@ -3994,11 +4036,12 @@ end tell
 
 The tool hides only the block that the compiler adds: a block with one
 command and nothing else, whose target is the one of a `use` line of
-the script. That is `current application` for a command of a scripting
-addition with the line `use scripting additions`, and the application
-or the script library of the line for a command whose word comes from
-it. In any other script, the tool reports such a block when it is in
-the middle of an expression.
+the script. That is `current application` for one of the five commands
+of Standard Additions that get the block, with the line
+`use scripting additions`, and the application or the script library of
+the line for a command whose word comes from it. In any other script,
+the tool reports such a block when it is in the middle of an
+expression.
 
 #### An alias with two names
 
@@ -5907,9 +5950,11 @@ statement.
     `property p : script "Tools"` store a copy of the library
     ([2.1](#21-tables)). The tool prints the copy as a script object,
     and this source compiles to another file: no library is loaded.
-  * A command of a scripting addition that was written with its code,
-    in a script with `use scripting additions`, is printed with its
-    word. The compiler then adds a block that the file does not have.
+  * One of the five commands that get a `tell current application`
+    block ([4.7](#47-tell-blocks-that-the-compiler-adds)), written with
+    its code in a script with `use scripting additions`, is printed
+    with its word. The compiler then adds a block that the file does
+    not have.
   * A command of the language after the name of a library,
     `tools's (count {1, 2})`, is printed alone. The value is the same,
     and the code is not.
@@ -7203,12 +7248,15 @@ variable. So the pass makes the text only where the script is asked:
   than `tell me` and `tell it`. A script object that is defined in a
   `tell` block is read as a part of that block.
 * **A script with the line `use scripting additions`:** The compiler
-  adds a `tell current application` block around each command of a
-  scripting addition
+  adds a `tell current application` block around five commands of
+  Standard Additions
   ([4.7](#47-tell-blocks-that-the-compiler-adds)), and the values
-  given to the command are read in that block. So the pass leaves a
+  given to such a command are read in that block. So the pass leaves a
   form with `it` in these values:
-  `offset of (string id {65}) in "xA"` gives error -1700.
+  `offset of (string id {65}) in "xA"` gives error -1700. The values
+  of every other command are read by the script:
+  `do shell script (string id {108, 115})` becomes
+  `do shell script "ls"`.
 * **A handler whose order or values are not those of a compiler:** only
   a form with `me`.
 * **Never** in the test of a filter (`whose`), as the object of

@@ -219,8 +219,8 @@ package final class Function {
 
     /**
      True when literal `index` is `current application`: the target of
-     the `tell` that the compiler puts by itself around a command of a
-     scripting addition.
+     the `tell` that the compiler puts by itself around some commands
+     of Standard Additions (see `commandsToldToCurrentApplication`).
      */
     package func isCurrentApplication(literal index: Int) -> Bool {
         // The eight bytes `misccura`, as a code.
