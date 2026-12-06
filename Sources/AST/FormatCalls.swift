@@ -52,9 +52,11 @@ extension SourceFormatter {
         // The labels of the command: a value that has one of them is in parentheses (see `hasLabel`).
         let labels = isRawOnly ? [] : (self.terms?.command(node.code)?.parameters.values.map(\.name) ?? [])
         let inside = self.inArguments(labels: labels)
-        let arguments = inside.commandArguments(given, rawOnly: isRawOnly, labels: labels)
+        // After the word of a tight-binding function, the compiler reads one term: see `CommandCall.bindsTightly`.
+        let direct: Precedence = node.bindsTightly && !name.isEmpty ? .reference : .or
+        let arguments = inside.commandArguments(given, rawOnly: isRawOnly, labels: labels, direct: direct)
         if !arguments.isEmpty {
-            call += " " + self.parts(arguments, barred: inside.barring.commandArguments(given, rawOnly: isRawOnly, labels: labels))
+            call += " " + self.parts(arguments, barred: inside.barring.commandArguments(given, rawOnly: isRawOnly, labels: labels, direct: direct))
         }
         if withTarget, node.target != nil {
             call = self.expr(node.target, .term) + "'s (" + call + ")"
@@ -123,8 +125,22 @@ extension SourceFormatter {
        which no dictionary gives: see `errorLabels`.
      - `labels`: every label that the command has, used here or not:
        see `hasLabel`.
+     - `direct`: the level that the direct parameter must have to stand
+       without parentheses. After most commands the compiler reads a
+       whole expression there. After a tight-binding function it reads
+       one term, with a minus sign and with the parts of a reference,
+       and it stops at the first operator:
+
+       ```
+       do shell script a & b       .or          the command gets `a & b`
+       ASCII character (a + 1)     .reference   without parentheses: `(ASCII character a) + 1`
+       ASCII number item 1 of x    .reference   a reference needs none
+       ASCII character -a          .reference   a minus sign needs none
+       ```
      */
-    func commandArguments(_ arguments: [any Argument], rawOnly: Bool, words: [Code4: String] = [:], labels: [String] = []) -> [SourceText] {
+    func commandArguments(
+        _ arguments: [any Argument], rawOnly: Bool, words: [Code4: String] = [:], labels: [String] = [], direct: Precedence = .or,
+    ) -> [SourceText] {
         let labelWords = (labels + words.values).map { $0.lowercased().split(separator: " ").map(String.init) }.filter { !$0.isEmpty }
         /** A value, in parentheses when the compiler would read a part of it as a label of the command. */
         func guarded(_ text: SourceText) -> SourceText {
@@ -152,7 +168,7 @@ extension SourceFormatter {
                 endFlags()
                 // `x whose test` takes all that follows, so it has
                 // parentheses: `count (every file whose size > 9)`.
-                args.append(guarded(self.argumentValue(value.value, .or)))
+                args.append(guarded(self.argumentValue(value.value, direct)))
             case let value as NamedArgument:
                 // A label of the language itself, or the word that the command gives to the label.
                 let name = value.name.isEmpty ? words[value.code].map { SourceText($0, .parameter) } : self.parameterLabel(value.name, value.code)
@@ -241,7 +257,8 @@ extension SourceFormatter {
     func argumentValue(_ value: any Expr?, _ place: Precedence) -> SourceText {
         let text = value is Keyword ? self.bare(value, place) : self.expr(value, place)
         // After a label, `get x` and `a reference to x` are not read as a value: "Expected expression but found “get”".
-        let needsParentheses = value is Coerce || (place == .value && (value is GetExpr || value is Reference))
+        // A place that asks for more than a coercion has put the coercion in parentheses already.
+        let needsParentheses = (value is Coerce && place <= .coercion) || (place == .value && (value is GetExpr || value is Reference))
         return needsParentheses ? "(" + text + ")" : text
     }
 

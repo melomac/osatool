@@ -1557,6 +1557,31 @@ package struct Registry: Sendable {
 package let standardAdditionsName = "StandardAdditions"
 
 /**
+ The commands of Standard Additions that are tight-binding functions,
+ and that have a direct parameter. After the word of such a command,
+ the compiler reads one term, and not a whole expression:
+
+ ```
+ ASCII character a + 1       (ASCII character a) + 1
+ do shell script a & b       do shell script (a & b)
+ ```
+
+ The mark is in the old dictionary of Standard Additions, the `aete`
+ resource of `StandardAdditions.rsrc`: bit 12 of the flags of the reply
+ (`kAEUTTightBindingFunction`). An `.sdef` file cannot give it, so the
+ terminology files of the tool do not have it. A compiled script has it
+ in the event of a command that the source named by its word (see
+ `EventIdentifier.bindsTightly`). This list is for an event that does
+ not have it: the source named the command by its code, or the file was
+ changed by hand.
+
+ Six other commands have the mark and no parameter, so nothing is read
+ after their word: `current date`, `list disks`, `scripting components`,
+ `get volume settings`, `system info` and `time to GMT`.
+ */
+package let tightBindingCommands: Set<EventCode> = ["sysontoc", "sysocton", "rdwrgeof"]
+
+/**
  The dictionaries that Cocoa adds to an application that has script
  suites and no `.sdef` file, like TextEdit:
 

@@ -618,3 +618,39 @@ on t(s, x)
     end tell
     return y
 end t
+--- a command that reads one term as its direct parameter
+on t(a, b, r, s)
+    set c to ASCII character (a * 16 + b - 100)
+    set d to r & (ASCII character (a + 1))
+    set e to (ASCII character a) + 1
+    set f to ASCII number (a & b)
+    set g to ASCII character (a as integer)
+    set h to (ASCII character a) as integer
+    set i to ASCII character (not a)
+    set j to ASCII character (a = b)
+    set k to ASCII character -a
+    set l to ASCII character (-a ^ 2)
+    set m to ASCII character -(a + 1)
+    set n to ASCII character item 1 of r
+    set o to ASCII character ((item 1 of r) + 2)
+    set p to ASCII number text 1 thru 2 of s
+    set q to ASCII character my u(a)
+    set v to ASCII character (count r)
+    set w to ASCII number (ASCII character (a + 1))
+    set x to ASCII character (every item of r whose length > 2)
+    set y to get eof (a & b)
+    set z to get eof a
+    return {c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, v, w, x, y, z}
+end t
+
+on u(x)
+    return x
+end u
+--- a command that reads a whole expression as its direct parameter
+on t(a, b)
+    set c to do shell script a & b
+    set d to round a + 2
+    set e to random number a + 1
+    set f to (round a) + 2
+    return {c, d, e, f}
+end t

@@ -130,3 +130,23 @@ import Testing
     #expect(!EventIdentifier().isRawForm)
     #expect(event("****", 0, "****", 0x9000).code == "emalcpma")
 }
+
+/**
+ Bit 12 of the flags of the reply marks a tight-binding function: after
+ the word of such a command, the compiler reads one term, and not a
+ whole expression. An event that the source named by its code never
+ has the mark.
+ */
+@Test func `an event says when its command is a tight-binding function`() {
+    func event(_ id: Code4, _ third: Code4, _ flags: UInt32, _ fifth: Code4, _ last: UInt32) -> EventIdentifier {
+        EventIdentifier(fields: ["syso", id, third, Code4(rawValue: flags), fifth, Code4(rawValue: last)])
+    }
+    // `ASCII character` and `do shell script`, as the compiler writes them.
+    #expect(event("ntoc", "TEXT", 0x1000, "shor", 0).bindsTightly)
+    #expect(!event("exec", "TEXT", 0xffff_8000, "TEXT", 0).bindsTightly)
+    // The mark with another bit of the flags: a reply that is a list.
+    #expect(event("lvol", "utxt", 0x5000, "null", 0xffff_8000).bindsTightly)
+    // `«event sysontoc»`.
+    #expect(!event("ntoc", "****", 0, "****", 0x9000).bindsTightly)
+    #expect(!EventIdentifier().bindsTightly)
+}

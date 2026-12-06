@@ -774,6 +774,26 @@ dictionary, and it writes the same four values every time:
  perform mail action with messages   'null'    0xffff8000   '****'    0
 ```
 
+Fields 3 and 4 are the type and the flags of the reply. Fields 5 and 6
+are the type and the flags of the direct parameter. The flags are those
+of an old dictionary, an `aete` resource: the header
+`AEUserTermTypes.h` names each bit. In the dictionary, the flags have
+16 bits, and the compiler stores them with their sign. So bit 15
+(`0x8000`), which says that the value is optional, is stored as
+`0xffff8000`.
+
+One bit changes how the compiler reads the source. In the flags of the
+reply, bit 12 (`0x1000`) marks a **tight-binding function**
+(`kAEUTTightBindingFunction`). After the word of such a command, the
+compiler reads one term, and not a whole expression
+([7.4](#74-how-the-source-must-be-written)):
+
+```
+ in the source      field 3   field 4      field 5   field 6
+ ASCII character    'TEXT'    0x00001000   'shor'    0
+ do shell script    'TEXT'    0xffff8000   'TEXT'    0
+```
+
 A code is four bytes in the MacRoman encoding. A byte from `0x80` to
 `0xff` is a MacRoman letter: the bytes `63 61 66 8e` are the code
 `café`. In a raw form, the tool prints such a byte as its letter:
@@ -6019,6 +6039,15 @@ A property of the target, written as its word alone, is one term too:
   parentheses. Without them, the compiler reads `as` as a parameter of
   the command, or as a coercion of the result of the command:
   `do shell script (x as text)`, `write x to (f as alias)`.
+* **A tight-binding function:** After the word of most commands, the
+  compiler reads a whole expression as the direct parameter:
+  `do shell script a & b` gives `a & b` to the command. A dictionary
+  can mark a command as a tight-binding function
+  ([1.6](#16-identifiers)). After the word of such a command, the
+  compiler reads one term, and it stops at the first operator. So an
+  operation is the direct parameter only in parentheses, and the tool
+  prints them: `ASCII character (a + 1)`. The list below gives the
+  details.
 * **A label with a word:** A label is written like a preposition, as in
   `write x to f`, only when its command gives it that word. The word
   that another command has for the same code is not used. After a
@@ -6041,6 +6070,57 @@ A property of the target, written as its word alone, is one term too:
 «event abcdefgh» 2 given «class kfil»:v, name:v
 «event abcdefgh» with «class flag» without «class nope»
 ```
+
+**What a tight-binding function reads:** Each line was compiled with no
+parentheses, and with parentheses in each of the two places. Then the
+code of the three was compared:
+
+```
+ ASCII character a + 1          (ASCII character a) + 1
+ ASCII number a & b             (ASCII number a) & b
+ ASCII character a as integer   (ASCII character a) as integer
+ ASCII character a = b          (ASCII character a) = b
+ ASCII character -a ^ 2         (ASCII character -a) ^ 2
+ ASCII character not a and b    (ASCII character not a) and b
+ ASCII character not a = b      ASCII character (not a = b)
+ ASCII character item 1 of x    ASCII character (item 1 of x)
+ ASCII character x's item 1     ASCII character (x's item 1)
+ ASCII character f(a + 1)       ASCII character (f(a + 1))
+ round a + 2                    round (a + 2): `round` has no mark
+```
+
+* **What is one term:** A name, a number, a text, a list, a minus sign
+  before a name or a number, a whole reference with its `of` and its
+  `'s`, and a call to a handler. The tool prints these with no
+  parentheses. It prints every operation in parentheses, also `not`
+  and `as`.
+* **The call in an operation:** The call with its parameter is one
+  term of the operation around it. The tool prints the call in
+  parentheses there, as it does for every command:
+  `(ASCII character a) + 1`.
+* **Where the mark is:** The mark is one bit of an `aete` resource. An
+  `.sdef` file has no attribute for it. So only a dictionary that the
+  compiler reads as an `aete` resource can have it, as Standard
+  Additions ([6.5](#65-plural-names)). The mark is not in the
+  terminology files of the tool, which are made from `.sdef` files.
+* **Standard Additions:** Nine commands have the mark in
+  `StandardAdditions.rsrc`. Three have a direct parameter:
+  `ASCII character`, `ASCII number` and `get eof`. Six have no
+  parameter, so nothing is read after their word: `current date`,
+  `list disks`, `scripting components`, `get volume settings`,
+  `system info` and `time to GMT`.
+* **The code of the command:** The rule belongs to the word. The
+  compiler reads a whole expression after the code:
+  `«event sysontoc» a + 1` is the character of the sum. The event of
+  that line has no mark ([1.6](#16-identifiers)), and the tool prints
+  the word of the command for it. So the tool does not read the mark
+  in the event alone. It also has a list of the three commands of
+  Standard Additions. With the word, it prints the parentheses:
+  `ASCII character (a + 1)`. With the code, it prints none.
+* **Another dictionary:** For a command that is not in this list, the
+  tool knows the mark from the event only. A mark that was added by
+  hand gives parentheses that the source did not need. They do not
+  change the code.
 
 #### Handlers with labeled parameters
 

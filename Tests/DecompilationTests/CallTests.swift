@@ -181,3 +181,31 @@ import Testing
         "flag argument",
     )
 }
+
+/**
+ After the word of a tight-binding function, the compiler reads one
+ term. The event of the command has the mark when the source named the
+ command by its word. An event that the source named by its code has no
+ mark, and the tool prints the word of the command for it: the list of
+ the tool then gives the mark (see `tightBindingCommands`).
+ */
+@Test func `a command call says when the compiler reads one term after its word`() throws {
+    func event(_ eventClass: String, _ eventID: String, _ reply: Code4, _ replyFlags: UInt32, _ direct: Code4, _ directFlags: UInt32) -> Value {
+        .object(.eventIdentifier(EventIdentifier(fields: [
+            Code4(bytes: eventClass.utf8), Code4(bytes: eventID.utf8), reply, Code4(rawValue: replyFlags), direct, Code4(rawValue: directFlags),
+        ])))
+    }
+    let s = try contractState()
+    func call(_ stored: Value) -> CommandCall {
+        s.commandCall(stored, MissingLiteral(), It(), [Variable(name: "first")])
+    }
+    // `ASCII character first`: the event has the mark.
+    #expect(call(event("syso", "ntoc", "TEXT", 0x1000, "shor", 0)).bindsTightly)
+    // `«event sysontoc» first`: the event has no mark, and the command is in the list.
+    #expect(call(event("syso", "ntoc", "****", 0, "****", 0x9000)).bindsTightly)
+    // `do shell script first`.
+    #expect(!call(event("syso", "exec", "TEXT", 0xffff_8000, "TEXT", 0)).bindsTightly)
+    // A command of another dictionary, with the mark in its event.
+    #expect(call(event("abcd", "efgh", "TEXT", 0x1000, "TEXT", 0)).bindsTightly)
+    #expect(!call(event("abcd", "efgh", "TEXT", 0, "TEXT", 0)).bindsTightly)
+}

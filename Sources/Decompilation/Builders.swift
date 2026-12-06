@@ -384,6 +384,7 @@ extension State {
         let name = isPathTo && values.hasKeyword("to  ") ? "path to" : command?.name ?? rawName
         let call = CommandCall(code: code, name: name, arguments: (command ?? Command()).arguments(values, toIsDirect: isPathTo))
         call.keepsCode = keepsCode
+        call.bindsTightly = stored?.eventIdentifier?.bindsTightly == true || tightBindingCommands.contains(code)
         self.keepCodes(of: call)
         return call
     }

@@ -624,6 +624,21 @@ package final class CommandCall: Expr {
      that does not compile (see `SourceFormatter.toldCommand`).
      */
     package var isTold = false
+    /**
+     True when the compiler reads one term after the word of the
+     command, and not a whole expression: the dictionary marks the
+     command as a tight-binding function (see `tightBindingCommands`).
+     An operation is then the direct parameter only in parentheses:
+
+     ```
+     ASCII character (a + 1)     the character of the sum
+     ASCII character a + 1       (ASCII character a) + 1
+     ```
+
+     The code of the command has no such rule: `«event sysontoc» a + 1`
+     is the character of the sum.
+     */
+    package var bindsTightly = false
 
     package init(code: EventCode = EventCode(), name: String = "", target: any Expr? = nil, arguments: [any Argument] = []) {
         self.code = code

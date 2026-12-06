@@ -182,6 +182,25 @@ package struct EventIdentifier: Equatable {
         self.fields.count == 6 && self.fields[2] == "****" && self.fields[3].rawValue == 0
             && self.fields[4] == "****" && self.fields[5].rawValue == 0x9000
     }
+
+    /**
+     True when the dictionary of the command marks it as a tight-binding
+     function: bit 12 of the flags of the reply, which are field 3
+     (`kAEUTTightBindingFunction` in `AEUserTermTypes.h`). The compiler
+     then reads one term after the word of the command, and not a
+     whole expression (see `CommandCall.bindsTightly`):
+
+     ```
+     ASCII character   'TEXT' 0x00001000 'shor' 0
+     do shell script   'TEXT' 0xffff8000 'TEXT' 0
+     ```
+
+     An event that the source named by its code never has the mark
+     (see `isRawForm`).
+     */
+    package var bindsTightly: Bool {
+        self.fields.count == 6 && self.fields[3].rawValue & 0x1000 != 0
+    }
 }
 
 /**

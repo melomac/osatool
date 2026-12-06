@@ -124,6 +124,41 @@ import Testing
 }
 
 /**
+ After the word of a tight-binding function, the compiler reads one
+ term, and not a whole expression: `ASCII character a + 1` is
+ `(ASCII character a) + 1`. So an operation that is the direct
+ parameter of such a command has parentheses. The code of the command
+ has no such rule.
+ */
+@Test func `an operation given to a tight-binding function has parentheses`() throws {
+    let formatter = try contractFormatter()
+    let a = Variable(name: "a")
+    let sum = Binary(op: .add, left: a, right: NumberLiteral(integer: 1))
+    func call(_ value: any Expr, tight: Bool = true) -> CommandCall {
+        let call = CommandCall(code: "sysontoc", name: "ASCII character", arguments: [DirectArgument(value: value)])
+        call.bindsTightly = tight
+        return call
+    }
+    #expect(formatter.expr(call(sum), .statement) == "ASCII character (a + 1)")
+    #expect(formatter.expr(call(Binary(op: .concatenate, left: a, right: StringLiteral(value: "b"))), .statement) == #"ASCII character (a & "b")"#)
+    #expect(formatter.expr(call(Unary(op: .not, value: a)), .statement) == "ASCII character (not a)")
+    // A coercion has one pair of parentheses, as after any command.
+    #expect(formatter.expr(call(Coerce(value: a, type: Keyword(code: .four("long")))), .statement) == "ASCII character (a as integer)")
+    // One term needs none: a name, a minus sign, a call to a handler.
+    #expect(formatter.expr(call(a), .statement) == "ASCII character a")
+    #expect(formatter.expr(call(Unary(op: .negate, value: a)), .statement) == "ASCII character -a")
+    #expect(formatter.expr(call(HandlerCall(name: "f", arguments: [sum])), .statement) == "ASCII character f(a + 1)")
+    // The call is one term of the operation around it.
+    #expect(formatter.expr(Binary(op: .add, left: call(a), right: NumberLiteral(integer: 1)), .statement) == "(ASCII character a) + 1")
+    // A command without the mark takes the whole operation.
+    #expect(formatter.expr(call(sum, tight: false), .statement) == "ASCII character a + 1")
+    // So does the code of the command: `«event sysontoc» a + 1` is the character of the sum.
+    let raw = call(sum)
+    raw.keepsCode = true
+    #expect(formatter.expr(raw, .statement) == "«event sysontoc» a + 1")
+}
+
+/**
  A label has a word only when its command gives it one. The word that
  another command has for the same code is not used: after an unknown
  command, `as text` would be read as a coercion.
