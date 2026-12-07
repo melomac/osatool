@@ -30,8 +30,8 @@ package struct Decompile: StreamCommand {
     )
     var passNames: [String] = []
 
-    @Flag(name: .customLong("no-comments"), help: "Print the script from its code alone: without the comments and the empty lines that the file keeps.")
-    var noComments = false
+    @Flag(name: .customLong("code-only"), help: "Print the script from the code alone.")
+    var codeOnly = false
 
     @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
     var builtinTerminology = false
@@ -84,7 +84,7 @@ package struct Decompile: StreamCommand {
             var options = DecompileOptions(strict: strict, disableEmbeddedUnwrap: noUnwrap, forceEmbeddedUnwrap: unwrap)
             options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
             options.passes = self.passNames.compactMap { DecompilePass(rawValue: $0) }
-            options.comments = !self.noComments
+            options.comments = !self.codeOnly
             let result = try decompile(input, options: options)
             for diagnostic in result.diagnostics {
                 streams.writeError(diagnostic.description.marked() + "\n")
@@ -92,7 +92,7 @@ package struct Decompile: StreamCommand {
             // A comment is text of the file. It is told, so that it is not taken for a line of the tool.
             if result.commentCount > 0 {
                 let count = result.commentCount == 1 ? "1 comment is" : "\(result.commentCount) comments are"
-                streams.writeError("note: \(count) printed as the file keeps them: they are text of its author, not checked against the code (--no-comments leaves them out)\n")
+                streams.writeError("note: \(count) printed as the file keeps them: they are text of its author, not checked against the code (--code-only leaves them out)\n")
             }
             // Which script is printed is told, so that the other one is not taken for missing.
             if result.omitsOuterCode {

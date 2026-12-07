@@ -2823,7 +2823,7 @@ things:
   tool. A diagnostic says that the comments are not printed.
 
 A note on standard error says how many comments of the file are in the
-source. `decompile --no-comments` takes nothing from the stored source:
+source. `decompile --code-only` takes nothing from the stored source:
 no comment, no empty line, no end of a block. Every line that starts
 with `--` is then a line of the tool, and the source is made from the
 code alone.
@@ -3985,7 +3985,7 @@ A short list of steps. The steps that cost the least come first.
 4. **Do not trust comments:** A comment is text that the author of the
    file wrote, and it can say anything
    ([5.8](#58-a-stored-source-that-is-not-the-source)). A note says how
-   many comments of the file are printed. `--no-comments` leaves them
+   many comments of the file are printed. `--code-only` leaves them
    out: every line that starts with `--` is then a line of the tool.
 5. **Look in the listing for code that the source cannot show:** The
    output of `osatool disassemble --json file.scpt` has `findings`,

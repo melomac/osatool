@@ -143,7 +143,7 @@ The tool has three commands:
 osatool decompile example.scpt                 # the source
 osatool decompile --pass strings example.scpt  # join text that was split
 osatool decompile --strict example.scpt        # a diagnostic is an error
-osatool decompile --no-comments example.scpt   # from the code alone
+osatool decompile --code-only example.scpt     # from the code alone
 osatool decompile --no-unwrap loader.scpt      # the loader, not its script
 osatool decompile Example.scptd                # a script bundle, or an applet
 osatool decompile - < example.scpt             # standard input
