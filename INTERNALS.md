@@ -7013,7 +7013,7 @@ program that uses the library sees one module.
   `Sources/Toolbox`, finds the scripts of a file or of a folder
   ([1.8](#18-what-holds-a-script)), and the commands choose one with
   it, or read each of them with `--all`. It is public on the branch
-  `app` only, with what the app reads of it.
+  `app` only, with what the app reads of it ([the app](#the-app)).
 
 #### The library
 
@@ -7083,6 +7083,48 @@ Two things to know:
 * SwiftPM accepts these flags only for a package that is given by a
   path. It does not accept them for a package that is given by a
   version.
+
+#### The app
+
+The app is another project. It shows the source, the listing, the
+bytes and the tree of a script side by side, and it reads only what
+the library makes public. The branch `app` makes more names public for
+it. This branch is not pushed to the public repository: on the other
+branches, these names have the access level `package`, or they are not
+there.
+
+| Name                                    | What the app reads of it                                                      |
+|-----------------------------------------|-------------------------------------------------------------------------------|
+| `ScriptContainer`                       | the scripts of a file: `init(examining:)`, `scripts`, `defaultScript`         |
+| `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                  |
+| `DecompileResult`                       | `codePlaces`, `scriptRange`, `isRunOnly`                                      |
+| `CodePlace`                             | a part of the source and its code: `kind`, `source`, `function`, `code`, `bytes` ([10.3](#103-how-decompile-works)) |
+| `DisassemblyFunction`                   | `codeOffset`: where the code of the function is in the file                   |
+| `Disassembly`                           | `readTokens(_:)`: the parts of the listing, each with its kind ([10.2](#102-how-disassemble-works)) |
+| `templateTree(_:)`                      | bytes → `TemplateTree` ([10.9](#109-how-tree-works))                          |
+| `TemplateTree`                          | `nodes`, `count`, `error`, `path(to:)`, `preview(of:in:)`                     |
+| `TemplateNode`                          | one line of the tree: `label`, `value`, `range`, `children`, `isSection`, `isCollapsed` |
+| `TemplateSyntax`                        | the kinds of the text of a line: `label(_:)`, `value(_:label:)`, `Piece`      |
+| `sourceTokens(_:language:terminology:)` | a source text that is no compiled script → `[SourceToken]`                    |
+| `wrappedText(atPath:)`, `WrappedText`   | the data of a file where a source text can be: its `name`, its `bytes`        |
+
+* **The scripts of a file:** `init(examining:)` reads the start of a
+  file to tell if it holds a script, so a program can call it for each
+  file of a folder. `bytes()` reads the script itself.
+* **A run-only script:** `isRunOnly` is true for a compiled AppleScript
+  that was saved without its source text. Script Editor does not open
+  such a script, and the tool reads it as any other.
+* **A source text:** A file can hold the text of a script and no
+  compiled script. The library gives the kind of each word of such a
+  text, so that it is drawn in the colours of a decompiled source
+  ([10.3](#103-how-decompile-works)).
+* **The text that a file wraps:** `wrappedText(atPath:)` finds a source
+  text as `ScriptContainer` finds a compiled script
+  ([1.8](#18-what-holds-a-script)): in the data fork that a MacBinary,
+  an AppleSingle or an AppleDouble file holds, or else in the first
+  `TEXT` resource of a resource fork
+  (`Sources/Toolbox/WrappedText.swift`). The bytes are given as they
+  are: the program tells if they are text.
 
 ### 10.2 How `disassemble` works
 
