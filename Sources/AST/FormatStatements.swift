@@ -40,10 +40,11 @@ extension SourceFormatter {
 
     /**
      Prints one statement, with its margin, as the compiler can read it
-     (see `readable`).
+     (see `readable`). Its text is noted with its instructions: see
+     `noting`.
      */
     func stmt(_ statement: any Stmt, _ indent: Int) -> SourceText {
-        self.readable { $0.printed(statement, indent) }
+        self.noting(statement, self.readable { $0.printed(statement, indent) }, indent)
     }
 
     /**
@@ -321,11 +322,17 @@ extension SourceFormatter {
          …
      end if
      ```
+
+     Each `else if` part is an `if` statement of its own in the code.
+     Its text is noted with its instructions: from its line to the line
+     before `end if`.
      */
     func ifBlock(_ node: If, _ indent: Int) -> SourceText {
         let prefix = self.margin(indent)
         var out = SourceText()
         var branch = node
+        // The `else if` parts, each with the place where its line starts.
+        var chained: [(node: If, start: Int)] = []
         /** Adds one part: its first line, with the comment of the source that ends it, and its statements. */
         func part(_ line: SourceText, _ body: [any Stmt]) {
             let (comment, rest) = self.headerComment(body)
@@ -334,11 +341,18 @@ extension SourceFormatter {
         }
         part("if \(self.expr(branch.condition)) then", branch.then)
         while branch.else.count == 1, let next = branch.else[0] as? If {
+            chained.append((next, out.size + prefix.size))
             part("else if \(self.expr(next.condition)) then", next.then)
             branch = next
         }
         if !branch.else.isEmpty {
             part("else", branch.else)
+        }
+        // The last part first: it is inside the ones before it.
+        for (inner, start) in chained.reversed() {
+            if let code = self.code, let range = code.range(of: inner) {
+                out.note(function: code.offset, code: range, from: start, to: out.size - 1)
+            }
         }
         out += "\(prefix)end if"
         return out

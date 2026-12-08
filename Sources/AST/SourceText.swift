@@ -57,6 +57,33 @@ package enum PieceKind: UInt8, Sendable, CaseIterable {
 }
 
 /**
+ A part of a source text, and the code that the part was made from: a
+ statement, or a whole handler.
+
+ ```
+ on f(x)                   the handler    start 0, end 62     all of the code
+     set y to x + 1        a statement    start 12, end 26    0x00 ..< 0x06
+ ```
+
+ - `start`, `end`: the part of the text, in bytes of UTF-8. A part
+   starts after the margin of its first line, and ends before the line
+   feed of its last line.
+ - `function`: the offset in the file of the first byte of the code of
+   the function.
+ - `code`: the instructions, as offsets in the code of the function.
+
+ See `HandlerCode` for what the code of a statement is.
+ */
+package struct SourcePlace: Sendable, Equatable {
+    package var start: Int
+    package var end: Int
+    package var function: Int
+    package var code: Range<Int>
+    /** True for a whole handler, false for a statement. */
+    package var isHandler = false
+}
+
+/**
  Source text as the printer writes it: the text, and the kind of each
  piece of it. The pieces follow each other and together they are all of
  the text.
@@ -89,6 +116,12 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
 
     package private(set) var text = ""
     package private(set) var pieces: [Piece] = []
+    /**
+     The parts of the text that were made from code, in the order they
+     were noted: the statements of a block, then the block. So the end
+     of a part is never before the end of the part noted before it.
+     */
+    package private(set) var places: [SourcePlace] = []
 
     package init() {}
 
@@ -159,6 +192,23 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
         self.text.isEmpty
     }
 
+    /** The size of the text, in bytes of UTF-8. */
+    package var size: Int {
+        self.text.utf8.count
+    }
+
+    /**
+     Notes that a part of the text was made from code: the bytes from
+     `start` to `end`, or to the end of the text. Nothing is noted for
+     a part that is empty.
+     */
+    package mutating func note(function: Int, code: Range<Int>, isHandler: Bool = false, from start: Int, to end: Int? = nil) {
+        let end = Swift.min(end ?? self.size, self.size)
+        if start >= 0, start < end {
+            self.places.append(SourcePlace(start: start, end: end, function: function, code: code, isHandler: isHandler))
+        }
+    }
+
     /** The kind of the last piece, or `nil` for an empty text. */
     package var lastKind: PieceKind? {
         self.pieces.last?.kind
@@ -175,6 +225,15 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
     }
 
     package mutating func append(_ other: SourceText) {
+        if !other.places.isEmpty {
+            let before = self.size
+            self.places.reserveCapacity(self.places.count + other.places.count)
+            for var place in other.places {
+                place.start += before
+                place.end += before
+                self.places.append(place)
+            }
+        }
         self.text += other.text
         for piece in other.pieces {
             self.extend(piece.kind, Int(piece.length))
@@ -217,6 +276,17 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
         var count = Swift.min(count, self.text.utf8.count)
         let end = self.text.utf8.index(self.text.utf8.endIndex, offsetBy: -count)
         self.text.removeSubrange(end...)
+        // The parts that end after the new end are the last ones: see `places`.
+        let size = self.size
+        var index = self.places.count
+        while index > 0, self.places[index - 1].end > size {
+            index -= 1
+            if self.places[index].start < size {
+                self.places[index].end = size
+            } else {
+                self.places.remove(at: index)
+            }
+        }
         while count > 0, let last = self.pieces.last {
             if Int(last.length) > count {
                 self.pieces[self.pieces.count - 1].length -= UInt32(count)
@@ -247,6 +317,11 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
         var skipped = self.text.prefix(count).utf8.count
         var out = SourceText()
         out.text = String(self.text.dropFirst(count))
+        for var place in self.places where place.end > skipped {
+            place.start = Swift.max(place.start - skipped, 0)
+            place.end -= skipped
+            out.places.append(place)
+        }
         for piece in self.pieces {
             let length = Int(piece.length)
             if skipped >= length {
@@ -278,6 +353,9 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
      text (see `String.readSource`). The text of a date is written by
      the tool, with a narrow no-break space as Apple's tools write it:
      nothing is hidden there.
+
+     A mark is longer than the character: the places after it move with
+     the text.
      */
     package func marked() -> SourceText {
         // Most of what the printer writes is printable ASCII in lines: there is nothing to do.
@@ -288,8 +366,18 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
         // The piece that is read, and how many of its bytes are left.
         var index = 0
         var left = self.pieces.first.map { Int($0.length) } ?? 0
+        // How many bytes of this text were read, and what each mark adds to the text after it.
+        var read = 0
+        var marks: [(at: Int, added: Int)] = []
+        /** Writes the mark of a character that is `width` bytes at the place that is read. */
+        func mark(_ scalar: Unicode.Scalar, _ width: Int) {
+            let text = scalar.mark
+            out.append(text, .mark)
+            marks.append((read, (marks.last?.added ?? 0) + text.utf8.count - width))
+        }
         /** Moves on by `count` bytes, and gives each kind that the bytes have with its number of bytes. */
         func advance(_ count: Int, _ body: (PieceKind, Int) -> Void) {
+            read += count
             var count = count
             while count > 0, index < self.pieces.count {
                 let taken = Swift.min(count, left)
@@ -312,7 +400,7 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
             for scalar in run.unicodeScalars {
                 let width = UTF8.width(scalar)
                 if scalar == "\t" || scalar == "\r" {
-                    out.append(scalar.mark, .mark)
+                    mark(scalar, width)
                     advance(width) { _, _ in }
                 } else {
                     out.text.unicodeScalars.append(scalar)
@@ -323,13 +411,33 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
             let width = UTF8.width(scalar)
             let kind = index < self.pieces.count ? self.pieces[index].kind : .plain
             if scalar.hidesText {
-                out.append(scalar.mark, .mark)
+                mark(scalar, width)
             } else {
                 out.text.unicodeScalars.append(scalar)
                 out.extend(kind == .date ? .date : .hidden, width)
             }
             advance(width) { _, _ in }
         })
+        /** Where the byte at `offset` of this text is in the new one: after what the marks before it added. */
+        func moved(_ offset: Int) -> Int {
+            var low = 0
+            var high = marks.count
+            while low < high {
+                let middle = (low + high) / 2
+                if marks[middle].at < offset {
+                    low = middle + 1
+                } else {
+                    high = middle
+                }
+            }
+            return low == 0 ? offset : offset + marks[low - 1].added
+        }
+        out.places = marks.isEmpty ? self.places : self.places.map {
+            var place = $0
+            place.start = moved(place.start)
+            place.end = moved(place.end)
+            return place
+        }
         return out
     }
 }

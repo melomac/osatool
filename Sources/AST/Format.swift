@@ -116,6 +116,13 @@ package struct SourceFormatter {
      its ends in this object.
      */
     var unnamed: any Expr?
+    /**
+     Where the handler that is printed is in the code of the file. With
+     it, the text of each statement is noted with its instructions
+     (`SourceText.places`). `nil` outside the handlers, and for a
+     handler that was not read from a file.
+     */
+    var code: HandlerCode?
 
     package init(terms: Registry? = nil) {
         self.terms = terms
@@ -226,8 +233,47 @@ package struct SourceFormatter {
             }
             // The statements of a script that name a command of a scripting addition: see `Handler.usesWordsOfAdditions`.
             let body: [any Stmt] = handler.usesWordsOfAdditions && self.additionsTerms != nil ? [UsingTerms(body: handler.body)] : handler.body
-            return inner.statements(body, indent).dropLast()
+            // The statements of the script are all that is printed of its run handler.
+            return self.noting(handler, inner.inside(handler).statements(body, indent).dropLast(), indent)
         }
+    }
+
+    /** The printer for the statements of a handler: it knows where their code is. */
+    func inside(_ handler: Handler) -> SourceFormatter {
+        var inner = self
+        inner.code = handler.code
+        return inner
+    }
+
+    /**
+     Notes that `text` is a handler, with all of the code of its
+     function: the text after the margin of its first line.
+     */
+    func noting(_ handler: Handler, _ text: SourceText, _ indent: Int) -> SourceText {
+        // A function with no code has no bytes in the file.
+        guard let code = handler.code, code.size > 0 else {
+            return text
+        }
+        var text = text
+        text.note(function: code.offset, code: 0 ..< code.size, isHandler: true, from: self.margin(indent).size)
+        return text
+    }
+
+    /**
+     Notes that `text` is a statement, with its instructions: the text
+     after the margin of its first line. Nothing is noted for a
+     statement that is no code.
+     */
+    func noting(_ statement: any Stmt, _ text: SourceText, _ indent: Int) -> SourceText {
+        guard
+            let code = self.code,
+            let range = code.range(of: statement)
+        else {
+            return text
+        }
+        var text = text
+        text.note(function: code.offset, code: range, from: self.margin(indent).size)
+        return text
     }
 
     /**

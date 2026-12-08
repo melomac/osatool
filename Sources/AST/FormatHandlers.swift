@@ -18,7 +18,8 @@ extension SourceFormatter {
         if !found.isEmpty {
             lines = self.avoiding(found).lines(of: handler, indent)
         }
-        return lines.first + opening + "\n" + self.statements(handler.body, indent + 1) + lines.last + closing
+        let body = self.inside(handler).statements(handler.body, indent + 1)
+        return self.noting(handler, lines.first + opening + "\n" + body + lines.last + closing, indent)
     }
 
     /** The first line of a handler and its `end` line, with no comment. */

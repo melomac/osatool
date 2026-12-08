@@ -129,3 +129,59 @@ func pieces(_ text: SourceText) -> [String] {
         "keyword:end", "function:greet",
     ], "\(found)")
 }
+
+/** A statement of a text, with the code it was made from: the text after its margin. */
+private func noted(_ text: String, code: Range<Int>, margin: Int = 0) -> SourceText {
+    var line = SourceText.plain(String(repeating: " ", count: margin)) + SourceText(syntax: text)
+    line.note(function: 100, code: code, from: margin)
+    return line
+}
+
+@Test func `the places of a text follow what is done to the text`() {
+    let line = noted("log 1", code: 0 ..< 4, margin: 4)
+    #expect(line.places == [SourcePlace(start: 4, end: 9, function: 100, code: 0 ..< 4)])
+
+    // After another text, a place is further in the text.
+    var block: SourceText = "tell me\n"
+    block += line + "\n"
+    block += noted("log 2", code: 4 ..< 8, margin: 4) + "\n"
+    #expect(block.places.map(\.start) == [12, 22] && block.places.map(\.end) == [17, 27])
+    // The block is noted after its statements, and it ends after them.
+    block += "end tell"
+    block.note(function: 100, code: 0 ..< 9, from: 0)
+    #expect(block.places.map(\.end) == [17, 27, 36])
+    let joined = [block, block].joined(separator: "\n")
+    #expect(joined.places.map(\.start) == [12, 22, 0, 49, 59, 37])
+
+    // A text that is cut keeps what is left of its places.
+    var cut = block
+    cut.removeLast(utf8: 8)
+    #expect(cut.places.map(\.end) == [17, 27, 28])
+    cut.removeLast(utf8: 4)
+    #expect(cut.places.map(\.end) == [17, 24, 24])
+    cut.removeLast(utf8: 2)
+    #expect(cut.places.map(\.end) == [17, 22])
+    #expect(line.dropFirst(4).places == [SourcePlace(start: 0, end: 5, function: 100, code: 0 ..< 4)])
+    #expect(line.dropFirst(6).places.map(\.end) == [3] && line.dropFirst(9).places.isEmpty)
+
+    // Nothing is noted for no text, or for no code.
+    var empty = SourceText.plain("    ")
+    empty.note(function: 100, code: 0 ..< 4, from: 4)
+    #expect(empty.places.isEmpty)
+}
+
+/** A mark is longer than the character it is written for: the places after it move with the text. */
+@Test func `a mark moves the places that follow it`() {
+    var text = noted("log 1", code: 0 ..< 4)
+    text += "\n" + SourceText("-- a\tb\u{202e}c", .comment) + "\n"
+    text += noted("log 2", code: 4 ..< 8)
+    #expect(text.places.map(\.start) == [0, 17] && text.places.map(\.end) == [5, 22])
+    let marked = text.marked()
+    #expect(marked.text == "log 1\n-- a«U+0009»b«U+202E»c\nlog 2")
+    // The first place is before the marks. The second one is after two marks: one for one byte, one for three.
+    let size = marked.text.utf8.count
+    #expect(marked.places.map(\.start) == [0, size - 5] && marked.places.map(\.end) == [5, size])
+    #expect(size == text.text.utf8.count + 2 * 10 - 4)
+    // A text with nothing to mark keeps its places.
+    #expect(noted("log 1", code: 0 ..< 4).marked().places.count == 1)
+}
