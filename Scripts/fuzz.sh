@@ -44,7 +44,8 @@
 # libFuzzer is not part of Xcode's Swift. A swift.org toolchain is needed
 # (for example one installed with swiftly).
 #
-# Set SANITIZE=fuzzer,address to also check memory errors (slower).
+# Set SANITIZE=fuzzer,address to also check memory errors (slower). A run
+# may then use 16 GB of memory, and not 2 GB: see MEMORY below.
 
 set -eu
 cd "$(dirname "$0")/.."
@@ -58,6 +59,16 @@ case "${1:-}" in
 esac
 
 SANITIZE="${SANITIZE:-fuzzer}"
+# The memory that a run may use, in megabytes. The address sanitizer
+# keeps the memory that the program frees, to find a later use of it: one
+# pass over the corpus of scripts then uses 4.6 GB, and 170 MB without
+# it. So a run with the sanitizer may use more. One allocation of 2 GB
+# still stops it, as it stops a run without the sanitizer. MEMORY is one
+# flag or two: it is written without quotes where it is used.
+case "$SANITIZE" in
+    *address*) MEMORY="-rss_limit_mb=16384 -malloc_limit_mb=2048" ;;
+    *) MEMORY="-rss_limit_mb=2048" ;;
+esac
 BUILD=".build-fuzz"
 if [ "$TARGET" = scripts ]; then
     PRODUCT=osatool-fuzz
@@ -96,7 +107,7 @@ FUZZER="$BUILD/release/$PRODUCT"
 # With a file argument, libFuzzer only runs that file: no corpus is needed.
 for argument in "$@"; do
     if [ -f "$argument" ]; then
-        exec "$FUZZER" -timeout=10 -rss_limit_mb=2048 "$@"
+        exec "$FUZZER" -timeout=10 $MEMORY "$@"
     fi
 done
 
@@ -271,6 +282,6 @@ exec "$FUZZER" \
     -artifact_prefix="$PREFIX" \
     -max_len="$MAX_LEN" \
     -timeout=10 \
-    -rss_limit_mb=2048 \
+    $MEMORY \
     "$@" \
     "$CORPUS"

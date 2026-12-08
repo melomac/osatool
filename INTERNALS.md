@@ -8143,6 +8143,24 @@ Scripts/fuzz.sh Fuzz/artifacts/crash-…   # run one saved input again
 `make fuzz-containers` run the four targets, for 15 minutes each or for
 `FUZZ_SECONDS=…`.
 
+With `SANITIZE=fuzzer,address`, the script also builds the target with
+the address sanitizer. A run then stops on a read or a write outside
+its memory, also in the code of C that the tool calls:
+
+```sh
+SANITIZE=fuzzer,address Scripts/fuzz.sh containers -max_total_time=300
+```
+
+Such a run is slower, and it needs more memory: the sanitizer keeps the
+memory that the program frees, to find a later use of it. One pass over
+a corpus of 17,000 scripts takes about 30 minutes and uses 4.6 GB. The
+same pass takes 8 minutes and uses 170 MB without the sanitizer. So the
+script lets a run with the sanitizer use 16 GB, and a run without it
+2 GB (`-rss_limit_mb`). In both, one allocation of 2 GB stops the run.
+With the limit of 2 GB, a run with the sanitizer stops in the middle of
+that pass with `libFuzzer: out-of-memory`, and this is no fault of the
+input that it names.
+
 The fuzzer saves each input that fails in `Fuzz/artifacts`. After the
 problem is fixed, copy the file to `Tests/testdata/fuzz`, so that
 `swift test` keeps checking it.
