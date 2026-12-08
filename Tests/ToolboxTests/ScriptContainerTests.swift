@@ -311,6 +311,24 @@ private func lines(_ container: ScriptContainer) -> [String] {
 }
 
 /**
+ The name of a file is its path without the folder that was given,
+ cut by bytes. A slash and a combining mark after it are one
+ character: the name loses the slash, and keeps the mark.
+ */
+@Test func `a file whose name starts with a combining mark keeps its name`() throws {
+    let work = try Workspace()
+    let demo = try TestData.bytes("demo.scpt")
+    try work.write(demo, to: "Folder/\u{301}mark.scpt")
+    try work.write(demo, to: "Folder/Inside/\u{301}mark.scpt")
+    try work.write(demo, to: "Folder/plain.scpt")
+    for folder in ["Folder", "Folder/"] {
+        let container = try ScriptContainer(at: work.path(folder))
+        #expect(container.scripts.map(\.name) == ["Inside/\u{301}mark.scpt", "plain.scpt", "\u{301}mark.scpt"], "\(folder)")
+        #expect(container.unreadFiles == 0)
+    }
+}
+
+/**
  A folder with no main script: one script is read with no choice,
  several need one. A main script that is not a script is still what a
  reader of the bundle is given, so that it is not passed over.

@@ -355,10 +355,11 @@ package struct ScriptContainer: Sendable {
                 continue
             }
             let file = String(cString: found)
-            guard file.hasPrefix(root) else {
+            // The path is cut by bytes: a slash and a combining mark after it are one character.
+            guard file.utf8.starts(with: root.utf8) else {
                 continue
             }
-            let name = String(file.dropFirst(root.count).drop { $0 == "/" })
+            let name = String(decoding: file.utf8.dropFirst(root.utf8.count).drop { $0 == UInt8(ascii: "/") }, as: UTF8.self)
             self.examine(file, named: name, size: Int(status.pointee.st_size))
             if name == bundleScriptPath, !self.scripts.contains(where: { $0.name == name }) {
                 self.mainFile = file
