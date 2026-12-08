@@ -92,32 +92,30 @@ extension SourceFormatter {
             return []
         }
         var found: Set<String> = []
-        var bytes = Array(text.text.utf8)
-        bytes.withUnsafeMutableBufferPointer { bytes in
-            var offset = 0
-            for piece in text.pieces {
-                let start = offset
-                offset += Int(piece.length)
-                switch piece.kind {
-                case .variable, .function, .type, .property, .constant, .command:
+        let bytes = Array(text.text.utf8)
+        var offset = 0
+        for piece in text.pieces {
+            let start = offset
+            offset += Int(piece.length)
+            switch piece.kind {
+            case .variable, .function, .type, .property, .constant, .command:
+                break
+            default:
+                continue
+            }
+            // One space, and a word in front of it.
+            guard start >= 2, start < bytes.count, bytes[start - 1] == 0x20, bytes[start - 2].isWordByte, bytes[start].isWordByte else {
+                continue
+            }
+            let after = Self.words(in: bytes, from: start, limit: 8)
+            guard let first = after.first, !self.avoided.contains(first), !found.contains(first) else {
+                continue
+            }
+            let before = Self.words(in: bytes, endingAt: start - 1, limit: 3)
+            for count in 1 ... max(before.count, 1) where count <= before.count {
+                if terms.readsLonger(Array(before.suffix(count)) + after, than: count) {
+                    found.insert(first)
                     break
-                default:
-                    continue
-                }
-                // One space, and a word in front of it.
-                guard start >= 2, bytes[start - 1] == 0x20, bytes[start - 2].isWordByte, bytes[start].isWordByte else {
-                    continue
-                }
-                let after = Self.words(in: bytes, from: start, limit: 8)
-                guard let first = after.first, !self.avoided.contains(first), !found.contains(first) else {
-                    continue
-                }
-                let before = Self.words(in: bytes, endingAt: start - 1, limit: 3)
-                for count in 1 ... max(before.count, 1) where count <= before.count {
-                    if terms.readsLonger(Array(before.suffix(count)) + after, than: count) {
-                        found.insert(first)
-                        break
-                    }
                 }
             }
         }
@@ -129,7 +127,7 @@ extension SourceFormatter {
      between two of them, in lower case. The last one is cut where the
      run of words ends: at a sign, at two spaces, at the end of a line.
      */
-    private static func words(in bytes: UnsafeMutableBufferPointer<UInt8>, from start: Int, limit: Int) -> [String] {
+    private static func words(in bytes: [UInt8], from start: Int, limit: Int) -> [String] {
         var words: [String] = []
         var index = start
         while words.count < limit, index < bytes.count, bytes[index].isWordByte {
@@ -147,7 +145,7 @@ extension SourceFormatter {
     }
 
     /** The words that end at `end`, with one space between two of them, in lower case and in the order of the line. */
-    private static func words(in bytes: UnsafeMutableBufferPointer<UInt8>, endingAt end: Int, limit: Int) -> [String] {
+    private static func words(in bytes: [UInt8], endingAt end: Int, limit: Int) -> [String] {
         var words: [String] = []
         var index = end
         while words.count < limit, index > 0, bytes[index - 1].isWordByte {

@@ -315,3 +315,58 @@ func checkTokens(_ result: DecompileResult, _ name: String) {
         #expect(result.tokens().count(where: { $0.kind == .hidden }) == found.count, "\(source.debugDescription)")
     }
 }
+
+/**
+ A small random generator (SplitMix64) with a fixed seed: the texts of
+ the test below are the same on every run, so a failure can be
+ reproduced.
+ */
+private struct JavaScriptTextGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        self.state &+= 0x9e37_79b9_7f4a_7c15
+        var mixed = self.state
+        mixed = (mixed ^ (mixed >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94d0_49bb_1331_11eb
+        return mixed ^ (mixed >> 31)
+    }
+
+    /** Returns a number from 0 to `bound - 1`. `bound` must be positive. */
+    mutating func below(_ bound: Int) -> Int {
+        Int(self.next() % UInt64(bound))
+    }
+
+    /**
+     What the lexer does not read one byte at a time: the start and the
+     end of a comment, of a text and of a regular expression, the ends
+     of a line, a `\`, and characters of two, three and four bytes.
+     */
+    static let parts = [
+        "/", "/", "*", "\\", "\"", "'", "`", "\n", "\r", "\u{2028}", "\u{2029}", ".", "0", "9", "a", "Z", "_", "$", "(", ")", "[", "]", "{", "}",
+        " ", "\t", "=", "é", "ش", "\u{200c}", "\u{a0}", "\u{feff}", "😀", "\u{e2}", "x", "return", "typeof", "${", "//", "/*", "*/", "\\\r\n",
+    ]
+
+    /** A text of `count` parts. */
+    mutating func text(_ count: Int) -> String {
+        var text = ""
+        for _ in 0 ..< count {
+            text += Self.parts[self.below(Self.parts.count)]
+        }
+        return text
+    }
+}
+
+/**
+ The lexer reads the text as an array of bytes, so a read outside of
+ the text stops the program. In these texts, a comment, a text in
+ quotes or a character of several bytes is often cut by the end of the
+ text.
+ */
+@Test func `random texts of JavaScript are read to their end`() {
+    var generator = JavaScriptTextGenerator(state: 0x05a7_0c0d)
+    for round in 0 ..< 10000 {
+        let source = generator.text(round % 500 == 0 ? 2000 : generator.below(40))
+        checkTokens(DecompileResult(source: source, language: .javaScript), source.debugDescription)
+    }
+}

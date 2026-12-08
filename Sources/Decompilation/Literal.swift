@@ -143,8 +143,8 @@ struct LiteralPath {
     var byteBudget = LiteralPath.maxBytes
     /** The lists, records and vectors converted so far. */
     var converted = Visited()
-    /** The texts and blocks of data converted so far, by the place of their bytes in memory. */
-    var convertedBytes: Set<UnsafeRawPointer> = []
+    /** The texts and blocks of data converted so far, by the place of their bytes in memory. A place is kept as a number: it is compared, and never read. */
+    var convertedBytes: Set<Int> = []
     /** More than 0 inside a value that was converted before. */
     var repeating = 0
     /** What the value that is written again can still have, once `budget` is used up. */
@@ -207,8 +207,8 @@ struct LiteralPath {
      - `printed`: the number of bytes it prints as.
      */
     mutating func takeBytes(_ storage: [UInt8], printed: Int) -> Bool {
-        let place = storage.withUnsafeBufferPointer { $0.baseAddress.map { UnsafeRawPointer($0) } }
-        let isFirst = place.map { self.convertedBytes.insert($0).inserted } ?? true
+        let place = storage.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) }
+        let isFirst = place == 0 || self.convertedBytes.insert(place).inserted
         if isFirst, self.repeating == 0 {
             return true
         }

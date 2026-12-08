@@ -212,38 +212,36 @@ public extension DecompileResult {
      they are. A hidden character in a comment cuts the comment in two.
      */
     private func readJavaScript(_ give: (SourceToken.Kind, Int) -> Void) {
-        var text = self.source
-        text.withUTF8 { bytes in
-            var lexer = JavaScriptLexer(bytes)
-            var reader = SourceReader()
-            var start = 0
-            while let token = lexer.next() {
-                let end = start + token.length
-                var runStart = start
-                var index = start
-                while index < end {
-                    // Most of a source text is printable ASCII.
-                    if bytes[index] >= 0x20, bytes[index] < 0x7f {
-                        reader.passASCII()
-                        index += 1
-                        continue
-                    }
-                    let (scalar, width) = bytes.scalar(at: index)
-                    let following = index + width < bytes.count ? bytes.scalar(at: index + width).scalar : nil
-                    if reader.hides(scalar, before: following) {
-                        if runStart < index {
-                            give(token.kind, index - runStart)
-                        }
-                        give(.hidden, width)
-                        runStart = index + width
-                    }
-                    index += width
+        let bytes = Array(self.source.utf8)
+        var lexer = JavaScriptLexer(bytes)
+        var reader = SourceReader()
+        var start = 0
+        while let token = lexer.next() {
+            let end = start + token.length
+            var runStart = start
+            var index = start
+            while index < end {
+                // Most of a source text is printable ASCII.
+                if bytes[index] >= 0x20, bytes[index] < 0x7f {
+                    reader.passASCII()
+                    index += 1
+                    continue
                 }
-                if runStart < end {
-                    give(token.kind, end - runStart)
+                let (scalar, width) = bytes.scalar(at: index)
+                let following = index + width < bytes.count ? bytes.scalar(at: index + width).scalar : nil
+                if reader.hides(scalar, before: following) {
+                    if runStart < index {
+                        give(token.kind, index - runStart)
+                    }
+                    give(.hidden, width)
+                    runStart = index + width
                 }
-                start = end
+                index += width
             }
+            if runStart < end {
+                give(token.kind, end - runStart)
+            }
+            start = end
         }
     }
 }

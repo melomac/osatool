@@ -41,7 +41,7 @@ struct JavaScriptLexer {
     static let longestWord = 10
 
     /** The text, in UTF-8. */
-    let text: UnsafeBufferPointer<UInt8>
+    let text: [UInt8]
     /** The place that is read. */
     private(set) var position = 0
     /** True where a `/` starts a regular expression: at the start of the text, after an operator or a keyword. */
@@ -51,7 +51,7 @@ struct JavaScriptLexer {
     /** The end of the line where a `/` was read to the end and nothing closed it: see `regex()`. */
     private var unclosedLineEnd = 0
 
-    init(_ text: UnsafeBufferPointer<UInt8>) {
+    init(_ text: [UInt8]) {
         self.text = text
     }
 
@@ -134,7 +134,7 @@ struct JavaScriptLexer {
         }
         // After a `.`, a word of the language is the name of a property: `x.default`, `x.return`.
         if !afterDot, self.position - start <= Self.longestWord {
-            let word = String(decoding: UnsafeBufferPointer(rebasing: self.text[start ..< self.position]), as: UTF8.self)
+            let word = String(decoding: self.text[start ..< self.position], as: UTF8.self)
             if Self.keywords.contains(word) {
                 self.takesRegex = true
                 return .keyword
@@ -284,7 +284,7 @@ private extension UInt8 {
     }
 }
 
-extension UnsafeBufferPointer<UInt8> {
+extension [UInt8] {
     /** The size in bytes of the character that starts at `index`, in text that is UTF-8. */
     func width(at index: Int) -> Int {
         let byte = self[index]
