@@ -7012,8 +7012,8 @@ program that uses the library sees one module.
 * The two functions take the bytes of one script. `ScriptContainer`, in
   `Sources/Toolbox`, finds the scripts of a file or of a folder
   ([1.8](#18-what-holds-a-script)), and the commands choose one with
-  it, or read each of them with `--all`. It has the access level
-  `package`: it is not part of the library yet.
+  it, or read each of them with `--all`. It is public on the branch
+  `app` only, with what the app reads of it.
 
 #### The library
 

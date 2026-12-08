@@ -9,19 +9,23 @@ import Foundation
  */
 package let bundleScriptPath = "Contents/Resources/Scripts/main.scpt"
 
-/** One compiled script that a file or a folder holds. */
-package struct ContainedScript: Sendable {
+/**
+ One compiled script that a file or a folder holds. It is public on
+ the branch `app` only, with what the app reads of it: this branch is
+ not pushed to the public repository.
+ */
+public struct ContainedScript: Sendable {
     /** The name that chooses the script: see `ScriptContainer`. */
-    package var name: String
-    package var language: ScriptLanguage
+    public internal(set) var name: String
+    public internal(set) var language: ScriptLanguage
     /** The size of the script, in bytes. */
-    package var size: Int
+    public internal(set) var size: Int
     /**
      True for the script that the system reads when it is given the
      file or the folder: the data of a file, and the main script of a
      bundle.
      */
-    package var isMain = false
+    public internal(set) var isMain = false
 
     /** Where the script starts, for a script that was found inside other data. */
     var offset: Int?
@@ -41,12 +45,13 @@ package struct ContainedScript: Sendable {
     var storage: Storage
 
     /**
-     The bytes of the script. A script that is a file of a folder is
-     read now.
+     The bytes of the script. A script that is a file is read now, and
+     all of it: a program that keeps the bytes in memory looks at
+     `size` first.
 
      - Throws: `ScriptError` when the file cannot be read.
      */
-    package func bytes() throws -> [UInt8] {
+    public func bytes() throws -> [UInt8] {
         switch self.storage {
         case let .bytes(bytes): Array(bytes)
         case let .file(path): try readFile(path)
@@ -106,8 +111,13 @@ package struct ContainedScript: Sendable {
  and last bytes. A link is not followed, but the folder itself can be
  given as a link. A file is not searched for a script inside its data:
  only the four forms above are known there.
+
+ On the branch `app`, the type is public with what the app reads of
+ it: `init(examining:)`, `scripts` and `defaultScript`. The app lists
+ the files of a folder, and opens the script of a file. This branch is
+ not pushed to the public repository.
  */
-package struct ScriptContainer: Sendable {
+public struct ScriptContainer: Sendable {
     /** What was given. */
     package enum Kind: Sendable {
         case file
@@ -129,7 +139,7 @@ package struct ScriptContainer: Sendable {
     /** What the data is. `other` for a folder, and for a file whose data is a script. */
     package var form = Form.other
     /** The scripts: the main one first, then the others by name. */
-    package var scripts: [ContainedScript] = []
+    public internal(set) var scripts: [ContainedScript] = []
     /** The data of a file, or the bytes that were given. `nil` for a folder. */
     package var data: [UInt8]?
     /**
@@ -151,7 +161,7 @@ package struct ScriptContainer: Sendable {
      the main script of a folder is a file that is not a script
      (`mainFile`).
      */
-    package var defaultScript: ContainedScript? {
+    public var defaultScript: ContainedScript? {
         if let first = self.scripts.first, first.isMain {
             return first
         }
@@ -213,7 +223,7 @@ package struct ScriptContainer: Sendable {
      and is counted (`unreadFiles`). A folder and a link hold none: a
      link is not followed.
      */
-    package init(examining path: String) {
+    public init(examining path: String) {
         self.init(kind: .file, data: nil)
         var status = stat()
         guard unsafe lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
