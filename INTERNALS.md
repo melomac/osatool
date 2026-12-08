@@ -8460,8 +8460,10 @@ script has its `name` and its `tree`
   object is a keyword, the name of a class is a type, a text of the
   file is a string. The place and the number of the bytes are comments.
 * **The library:** `templateTree(_:)`, in `Sources/Toolbox`, makes the
-  tree, and `TemplateTree` writes it as text or as JSON. They have the
-  access level `package`: the tree is not part of the library yet.
+  tree, and `TemplateTree` writes it as text or as JSON. The tree is
+  public on the branch `app` only: the app shows it, and this branch
+  is not pushed to the public repository. Its text and its JSON have
+  the access level `package`.
 
 ### 10.10 Where to look
 
