@@ -108,8 +108,9 @@ public struct DecompileResult: Sendable {
     /** The source text. */
     public var source: String {
         didSet {
-            // The kinds are those of the text that the printer wrote.
+            // The kinds and the places are those of the text that the printer wrote.
             self.pieces = []
+            self.places = []
         }
     }
 
@@ -119,6 +120,16 @@ public struct DecompileResult: Sendable {
      printer did not write.
      */
     var pieces: [SourceText.Piece] = []
+    /** The parts of an AppleScript source that were made from code, as the printer noted them: see `codePlaces`. */
+    var places: [SourcePlace] = []
+    /**
+     Where the script that the source text is of is in the input, as a
+     range of its bytes: all of the input, or a script that is stored
+     inside it (`embedded`). The offsets of `codePlaces` are counted
+     from the start of that script. `nil` when the place of a stored
+     script is not known.
+     */
+    package var scriptRange: Range<Int>?
     /** The problems the tool recovered from. */
     public var diagnostics: [Diagnostic]
     /** True when the result comes from a script stored inside the input. */
@@ -281,6 +292,7 @@ let maximumEmbeddedScripts = 8
 func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: Int = 0) throws -> DecompileResult {
     if isJavaScript(input) {
         var result = try DecompileResult(source: javaScriptSource(input, limits: options.limits.parseLimits), language: .javaScript)
+        result.scriptRange = 0 ..< input.count
         // The trailer decides which language the system reads. A file that starts as a compiled
         // AppleScript was made to show one script to a reader of its first bytes, and to run another.
         if javaScriptStartsAsAppleScript(input) {
@@ -306,6 +318,11 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
             throw ScriptError("more than \(maximumEmbeddedScripts) scripts are stored one inside the other")
         }
         var nested = try decompileOnThisThread(payload, options: options, opened: opened + 1)
+        // The script is in the data of this one, and the script that is printed is in it, or is all of it.
+        let place = document.place(ofScript: payload, in: input)
+        nested.scriptRange = nested.scriptRange.flatMap { inner in
+            place.map { $0.lowerBound + inner.lowerBound ..< $0.lowerBound + inner.upperBound }
+        }
         nested.embedded = true
         nested.inputIsDataAlone = isAlone
         nested.diagnostics.insert(contentsOf: trailerProblems, at: 0)
@@ -337,6 +354,7 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         return nested
     }
     var result = DecompileResult(diagnostics: trailerProblems + (document.diagnostics + rebuilt.diagnostics).map(Diagnostic.init))
+    result.scriptRange = 0 ..< input.count
     result.holdsUnopenedScript = !carried.isEmpty
     result.commentCount = rebuilt.commentCount
     for pass in passes {
@@ -351,6 +369,7 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
     let text = formatPieces(tree, terms: terms)
     result.source = text.text
     result.pieces = text.pieces
+    result.places = text.places
     if options.strict, !result.diagnostics.isEmpty {
         throw StrictDecompilationError(source: result.source, diagnostics: result.diagnostics)
     }

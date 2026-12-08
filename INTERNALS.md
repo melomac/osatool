@@ -7650,6 +7650,77 @@ Without colours, nothing changes: the source of an AppleScript is the
 same in a terminal and in a file, and the source of a JXA script
 follows the rule of [5.7](#57-characters-that-hide-text).
 
+**Places:** The tool knows which instructions each statement of the
+source was read from, and where the code of each function is in the
+file. The library keeps this with the result of `decompile`
+(`DecompileResult.codePlaces`, in `Sources/Toolbox/CodePlace.swift`).
+It is not part of the public interface: its access level is `package`.
+
+A place is a part of the source text, with the code of that part:
+
+```
+on stackResultProbe()                 handler      source 0 ..< 1432    code 0x000 ..< 0x16f
+    log "=== Basic IF ==="            statement    source 26 ..< 48     code 0x000 ..< 0x006
+    set x to 10                       statement    source 53 ..< 64     code 0x006 ..< 0x00a
+    if x > 5 then                     statement    source 69 ..< 127    code 0x00a ..< 0x019
+        log "x is greater than 5"     statement    source 91 ..< 116    code 0x010 ..< 0x018
+    end if
+```
+
+* **The source:** A range of bytes of the source text, in UTF-8. It
+  starts after the margin of the first line, and it ends before the
+  line feed of the last line. A comment of the file at the end of a
+  line is not in it.
+* **The function:** The offset in the file of the first byte of its
+  code. The parser notes where each string of bytes is in the file
+  (`Vector.bytePlaces`), so each function has this offset
+  (`Function.codeOffset`). A function of the listing has the same
+  number (`DisassemblyFunction.codeOffset`). The line `#!` in front of
+  a script is counted.
+* **The code:** Offsets in the code of the function, from the first
+  instruction to after the last one. With the offset of the function,
+  they are bytes of the file.
+
+The places are in the order of the text. Two places are one inside the
+other, or one after the other.
+
+* **A line:** From the first instruction that was read after the
+  statement before it was made, to the instruction that made the
+  statement. Between two statements, the compiler writes instructions
+  that belong to none of them, like `StoreResult`. They are in the
+  range of the statement that follows.
+  The last statement of a loop is noted one instruction earlier, at
+  its `Dup`, for the comments of the file (`State.madeOffset`). Its
+  range still ends after the `StoreResult` that made it.
+* **A block:** From the first instruction of its first line to the
+  last instruction of its last list of statements. The instructions
+  that no statement inside it has are its own: the test of an `if`,
+  and its jumps.
+* **An `else if` part:** It is an `if` statement in the code. Its place
+  goes from its line to the line before `end if`.
+* **A handler:** All of the code of its function. The statements of a
+  script are its run handler.
+* **A script object that a handler makes:** It is in the text of one
+  statement of that handler. Each of its handlers is another function.
+* **No place:** A comment of the file, an empty line, a property, a
+  `global` line, a label and a note of the tool are no code.
+* **A script inside the file**
+  ([5.6](#56-a-script-inside-a-script)): The places are counted in the
+  script that is printed. `DecompileResult.scriptRange` says where that
+  script is in the file.
+
+In the code of a compiler, the statements of one list follow each other
+in the code, and they share no instruction. In a file changed by hand,
+a block that is not closed ends with the code, and two ranges can share
+instructions ([5.1](#51-code-that-does-not-run-in-the-order-it-is-read)).
+
+The decompiler notes the two offsets of each statement when it makes
+it (`CodePlaces` in `Sources/Decompilation/State.swift`), and each
+handler of the tree keeps them (`HandlerCode`). The printer makes the
+text of a statement from the texts of its parts. It notes the place
+when the text of the statement is whole, and a place moves with its
+text when the text is put in a larger one (`SourceText.places`).
+
 **Strict mode:** Without strict mode, the tool continues after a
 problem, and reports it. In strict mode, the first problem of a function
 is an error.
@@ -8421,6 +8492,7 @@ script has its `name` and its `tree`
 | codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |
 | the tree of a file, text and JSON          | `Sources/Toolbox/TemplateRun.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift` |
 | the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
+| where the code of a statement is           | `Sources/Toolbox/CodePlace.swift`                     | `Tests/ToolboxTests/CodePlaceTests.swift`           |
 | the commands                               | `Sources/osatool`                                     | `Tests/ToolboxTests/CommandLineTests.swift`         |
 
 The comments in these sources give more details than this document. For
