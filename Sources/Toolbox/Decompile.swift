@@ -165,6 +165,15 @@ public struct DecompileResult: Sendable {
      `--` is one that the tool wrote.
      */
     public var commentCount: Int
+    /**
+     True for a compiled AppleScript that was saved as run-only: it
+     does not keep the source text that an editor shows, so its
+     wrapper has nothing in the slot of that text. False for a script
+     whose wrapper has no such slot, and for a JavaScript for
+     Automation script, which is its source text. It is public for
+     the app, on the branch `app`.
+     */
+    public var isRunOnly = false
 
     public init(
         source: String = "", diagnostics: [Diagnostic] = [], embedded: Bool = false, holdsUnopenedScript: Bool = false,
@@ -357,6 +366,7 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
     result.scriptRange = 0 ..< input.count
     result.holdsUnopenedScript = !carried.isEmpty
     result.commentCount = rebuilt.commentCount
+    result.isRunOnly = script.table.hasSourceSlot && script.table.source.isNull
     for pass in passes {
         let (rewritten, diagnostics) = pass.rewrite(tree)
         tree = rewritten

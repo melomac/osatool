@@ -128,6 +128,8 @@ package final class ScriptTable {
      its comments; a run-only script has nothing there.
      */
     package var source: Value = .null
+    /** True when the wrapper has a slot for the stored source: a script whose wrapper is of another form says nothing of it. */
+    package var hasSourceSlot = false
 
     package init(
         raw: Vector = Vector(), path: String = "root", entryOffset: Int = 0, name: Value? = nil,
@@ -292,6 +294,7 @@ package func normalize(_ document: Document) throws -> CompiledScript {
     let table = ScriptTable(raw: raw)
     if top.hasType, top.type == 15, top.children.count == 5 {
         table.source = top.children[2]
+        table.hasSourceSlot = true
     }
     var finder = ScriptObjectFinder(top: top, own: OwnNames(in: document.root))
     // Without the property, the slot holds a marker for the default parent. AppleScript 1.0 stored another one.
