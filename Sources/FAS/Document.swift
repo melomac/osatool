@@ -45,6 +45,12 @@ package final class Document {
     package var version: [UInt8]
     package var root: Value
     package var diagnostics: [Diagnostic]
+    /**
+     Where the file holds a compiled script as raw data: the bytes of
+     each block that starts with `scptFasd`, as offsets in the data
+     that was parsed, in the order of the file.
+     */
+    package var scriptPlaces: [Range<Int>] = []
 
     package init(version: [UInt8] = [0, 0, 0, 0], root: Value = .null, diagnostics: [Diagnostic] = []) {
         self.version = version

@@ -357,18 +357,6 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
     return result
 }
 
-extension [UInt8] {
-    /**
-     The compiled script that a block of raw data holds, when it holds
-     one. Such a block starts with the bytes `scptFasd`: the data type
-     `scpt`, then the magic of a compiled script. The value is the
-     inner script (from `Fasd` on).
-     */
-    var compiledScript: [UInt8]? {
-        self.starts(with: "scptFasd".utf8) ? Array(self[4...]) : nil
-    }
-}
-
 extension Value {
     /**
      The compiled scripts stored as raw data somewhere in the object

@@ -62,6 +62,13 @@ public struct DisassemblyFunction: Sendable {
      ```
      */
     public var hiddenInstructions: [DisassemblyInstruction]
+    /**
+     The offset of the first byte of the code in the data that was
+     given to `disassemble`. With the offset of an instruction, it is
+     the place of the instruction in the file. `nil` for a function
+     that `disassemble` did not make.
+     */
+    package var codeOffset: Int?
 
     public init(
         offset: Int, name: String, arguments: String, owner: String = "", path: String = "",

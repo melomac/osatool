@@ -82,6 +82,7 @@ package func parse(_ input: [UInt8], options: ParseOptions) throws -> Document {
     let parser = Parser(data: input, options: options)
     let document = try parser.parse()
     document.diagnostics.append(contentsOf: parser.diagnostics)
+    document.scriptPlaces = parser.scriptPlaces
     return document
 }
 
@@ -99,6 +100,18 @@ final class Parser {
     var hasOldSpecials = false
     /** The identifiers whose value is not their key, reported once each: see `loadUserIdentifier`. */
     var otherNames: Set<[UInt8]> = []
+    /** The size of the hashbang line in front of the script. The reader starts after it, and a place in the file counts it. */
+    var start = 0
+    /**
+     For each stored object that is bytes of the file as they are, by
+     its reference number: the offset of its first byte in the file.
+     See `Vector.bytePlaces`.
+     */
+    var bytePlaces: [Int16: Int] = [:]
+    /** The same for the last object that was read, stored or not. `nil` when it is not bytes of the file. */
+    var lastBytePlace: Int?
+    /** See `Document.scriptPlaces`. */
+    var scriptPlaces: [Range<Int>] = []
 
     /**
      Creates a parser. The table of references starts empty: no number
@@ -118,6 +131,7 @@ final class Parser {
         if start > 0 {
             // Offsets are counted from the first byte after the line.
             self.reader = ByteReader(Array(self.reader.data[start...]))
+            self.start = start
         }
         let magic = try wrapping("read Fasd magic") { try self.readN(4) }
         if !magic.elementsEqual("Fasd".utf8) {
@@ -294,6 +308,29 @@ final class Parser {
             self.refs.append(contentsOf: Array(repeating: nil, count: Int(ref) - self.refs.count + 1))
         }
         self.refs[Int(ref)] = value
+        // A file can store two objects under one number: the place is the one of the last.
+        self.bytePlaces[ref] = nil
+    }
+
+    /**
+     Reads `count` bytes that are a value as they are: a string of
+     bytes, or the content of a block of data. Their place in the file
+     is noted for the object that is being read (`lastBytePlace`).
+     */
+    func readValueBytes(_ count: Int) throws -> [UInt8] {
+        let place = self.start + self.offset()
+        let bytes = try self.readN(count)
+        self.lastBytePlace = place
+        return bytes
+    }
+
+    /** Stores under `ref` a value made of the bytes that `readValueBytes` has just read, with their place, and returns it. */
+    func registeredBytes(_ ref: Int16, _ value: Value) throws -> Value {
+        try self.register(ref, value)
+        if ref >= 0 {
+            self.bytePlaces[ref] = self.lastBytePlace
+        }
+        return value
     }
 
     /** Stores `value` under `ref` and returns it. */
@@ -376,12 +413,12 @@ final class Parser {
         case 16:
             return try self.loadPointerBlock(ref, size)
         case 17:
-            return try self.registered(ref, .bytes(self.readN(Int(size))))
+            return try self.registeredBytes(ref, .bytes(self.readValueBytes(Int(size))))
         case 18:
-            return try self.registered(ref, self.loadLongDataBlock())
+            return try self.registeredBytes(ref, self.loadLongDataBlock())
         case 19:
             let count = try u32()
-            return try self.registered(ref, .bytes(self.readN(Int(count))))
+            return try self.registeredBytes(ref, .bytes(self.readValueBytes(Int(count))))
         default:
             throw ScriptError("unknown FAS object type \(index)")
         }
@@ -434,8 +471,11 @@ final class Parser {
      Reads `count - offset` reference numbers, then loads each object.
 
      The first `offset` slots hold no reference and are filled with `.null`.
+
+     - `places`: for each object that is bytes of the file as they are,
+       the offset of its first byte in the file, by its slot.
      */
-    func loadRefs(_ count: Int, _ offset: Int) throws -> [Value] {
+    func loadRefs(_ count: Int, _ offset: Int, places: inout [Int: Int]) throws -> [Value] {
         if count < 0 || count > self.options.limits.maxReferences {
             throw ScriptError("invalid reference vector length \(count)")
         }
@@ -448,7 +488,20 @@ final class Parser {
         var out = [Value](repeating: .null, count: count)
         index = offset
         while index < count {
-            out[index] = try self.find(references[index])
+            let ref = references[index]
+            let place: Int?
+            if let value = self.lookup(ref) {
+                out[index] = value
+                place = self.bytePlaces[ref]
+            } else {
+                // An object inside this one can be bytes too: the place is only for the object itself.
+                self.lastBytePlace = nil
+                out[index] = try self.loadObject(ref)
+                place = self.lastBytePlace
+            }
+            if let place, out[index].isFileBytes {
+                places[index] = place
+            }
             index += 1
         }
         return out
@@ -472,7 +525,9 @@ final class Parser {
         let vector = Vector()
         try register(ref, .vector(vector))
         if let count = try self.referenceCount(size, plus: 0, of: "pointer block") {
-            vector.children = try self.loadRefs(count, 0)
+            var places: [Int: Int] = [:]
+            vector.children = try self.loadRefs(count, 0, places: &places)
+            vector.bytePlaces = places
         }
         return .vector(vector)
     }
@@ -527,7 +582,9 @@ final class Parser {
             try self.fit(vector)
             return .vector(vector)
         }
-        vector.children = try self.loadRefs(count, 1)
+        var places: [Int: Int] = [:]
+        vector.children = try self.loadRefs(count, 1, places: &places)
+        vector.bytePlaces = places
         try self.fit(vector)
         return .vector(vector)
     }
@@ -812,7 +869,9 @@ final class Parser {
         let statement = Statement(tag: tag, typeInfo: typeInfo, start: start, end: end)
         try self.register(ref, .statement(statement))
         if let count = try self.referenceCount(size, plus: 3, of: "statement") {
-            statement.children = try self.loadRefs(count, 3)
+            // A statement of the stored source holds no code: the places are not kept.
+            var places: [Int: Int] = [:]
+            statement.children = try self.loadRefs(count, 3, places: &places)
         } else {
             statement.children = [.null, .null, .null]
         }
@@ -841,19 +900,31 @@ final class Parser {
             let type = try readN(4)
             let content = try readN(Int(size) - 94)
             value = .descriptor(Descriptor(type: Code4(bytes: type), content: content, creator: Code4(bytes: creator)))
-        } else {
-            let bytes = try readN(Int(size))
-            value = Value(dataBlock: tag, bytes)
+            try self.register(ref, value)
+            return value
         }
-        try self.register(ref, value)
-        return value
+        let bytes = try self.readValueBytes(Int(size))
+        return try self.registeredBytes(ref, self.dataBlock(tag, bytes))
     }
 
     func loadLongDataBlock() throws -> Value {
         let tag = try u8()
         let count = try u32()
-        let bytes = try readN(Int(count))
-        return Value(dataBlock: tag, bytes)
+        let bytes = try self.readValueBytes(Int(count))
+        return self.dataBlock(tag, bytes)
+    }
+
+    /**
+     The value of a block of data whose bytes `readValueBytes` has just
+     read. Raw data that holds a compiled script is noted with its
+     place: see `Document.scriptPlaces`.
+     */
+    func dataBlock(_ tag: UInt8, _ bytes: [UInt8]) -> Value {
+        let value = Value(dataBlock: tag, bytes)
+        if case .rawData = value, bytes.compiledScript != nil, let place = self.lastBytePlace {
+            self.scriptPlaces.append(place ..< place + bytes.count)
+        }
+        return value
     }
 }
 

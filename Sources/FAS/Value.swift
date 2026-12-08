@@ -352,6 +352,23 @@ package final class Vector: Container {
         didSet { self.keptItems = nil }
     }
 
+    /**
+     For each child that is bytes of the file as they are (a string of
+     bytes, raw data), by its index in `children`: the offset of its
+     first byte in the data that was parsed. The hashbang line of a
+     script file is counted.
+
+     ```
+     function (class 16)
+     └─ children[7]   the code     bytePlaces[7] = 0x1a4
+     ```
+
+     So what is said of an instruction can be shown on the bytes of the
+     file. A child that the parser did not read from the file has no
+     place: a vector made by the tool, a name that is stored with a key.
+     */
+    package var bytePlaces: [Int: Int] = [:]
+
     /** The result of `items`, kept until the vector changes. */
     private var keptItems: [Value]?
 
@@ -403,6 +420,39 @@ package final class Statement: Container {
     }
 }
 
+package extension [UInt8] {
+    /**
+     The compiled script that a block of raw data holds, when it holds
+     one. Such a block starts with the bytes `scptFasd`: the data type
+     `scpt`, then the magic of a compiled script. The value is the
+     inner script (from `Fasd` on).
+     */
+    var compiledScript: [UInt8]? {
+        self.starts(with: "scptFasd".utf8) ? Array(self[4...]) : nil
+    }
+}
+
+package extension Document {
+    /**
+     Where a compiled script that the file holds as raw data is in the
+     file: the bytes of the script, from `Fasd` on. `nil` for a script
+     that is not in `scriptPlaces`.
+
+     Two blocks can hold the same bytes. The first one is given: what
+     is shown there is the same script.
+
+     - `input`: the data that was parsed.
+     */
+    func place(ofScript script: [UInt8], in input: [UInt8]) -> Range<Int>? {
+        for place in self.scriptPlaces where place.count == script.count + 4 && place.upperBound <= input.count {
+            if input[place.lowerBound + 4 ..< place.upperBound].elementsEqual(script) {
+                return place.lowerBound + 4 ..< place.upperBound
+            }
+        }
+        return nil
+    }
+}
+
 // MARK: - Reading one case
 
 package extension Value {
@@ -416,6 +466,18 @@ package extension Value {
             data
         } else {
             nil
+        }
+    }
+
+    /**
+     True for a value whose bytes are in the file as they are, one
+     after the other: a string of bytes, or raw data. The parser notes
+     where they are (`Vector.bytePlaces`).
+     */
+    var isFileBytes: Bool {
+        switch self {
+        case .bytes, .rawData: true
+        default: false
         }
     }
 

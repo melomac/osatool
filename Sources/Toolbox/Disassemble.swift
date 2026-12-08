@@ -109,6 +109,7 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
             offset: function.offset, name: function.name.summary, arguments: function.arguments.summary,
             owner: owner, path: path,
         )
+        listed.codeOffset = function.codeOffset
         out.diagnostics.append(contentsOf: decoded.diagnostics.map(Diagnostic.init))
         /** `index`: where the instruction is in the code as it is listed. `nil` for one that is inside another one. */
         func line(_ inst: Instruction, at index: Int? = nil, unreachable: Bool = false) -> DisassemblyInstruction {

@@ -197,6 +197,12 @@ package final class Function {
     package var variables: [Value]
     package var literals: [Value]
     package var code: [UInt8]
+    /**
+     The offset of the first byte of `code` in the file, or `nil` when
+     the code was not read from a file: see `Vector.bytePlaces`. Two
+     functions of one file that have one offset share their code.
+     */
+    package var codeOffset: Int?
 
     package init(
         offset: Int, raw: Vector = Vector(), name: Value = .null, arguments: Value = .null,
@@ -651,6 +657,7 @@ package extension Function {
             return nil
         }
         self.init(offset: offset, raw: raw, name: raw.children[1], arguments: raw.children[3], labels: raw.children[4], code: code)
+        self.codeOffset = raw.bytePlaces[7]
         if let variables = raw.children[5].vector {
             self.variables = variables.items
         }

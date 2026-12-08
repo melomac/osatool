@@ -1,6 +1,7 @@
 import FAS
 import Model
 import Testing
+import TestSupport
 
 /** A byte string value that holds the UTF-8 bytes of `text`. */
 func bytes(_ text: String) -> Value {
@@ -233,4 +234,19 @@ private func document(_ table: Vector, parent: Value = .secondActor) -> Document
     typed.hasType = false
     #expect(typed.items.count == 4)
     #expect(Vector(type: 4, hasType: true).items.isEmpty && Vector(type: 4, hasType: true).itemCount == 0)
+}
+
+/** A function knows where its code is in the file: the bytes there are its code. */
+@Test func `a function knows where its code is in the file`() throws {
+    let data = try TestData.bytes("demo.scpt")
+    let script = try normalize(parse(data, options: ParseOptions()))
+    let functions = script.table.functions
+    #expect(functions.count == 12)
+    for function in functions {
+        let offset = try #require(function.codeOffset, "function \(function.offset)")
+        #expect(Array(data[offset ..< offset + function.code.count]) == function.code, "function \(function.offset)")
+    }
+    #expect(Set(functions.compactMap(\.codeOffset)).count == functions.count)
+    // A function that the tool makes was not read from a file.
+    #expect(Function(offset: 0, code: [0x0f]).codeOffset == nil)
 }

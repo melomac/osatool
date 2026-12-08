@@ -560,3 +560,56 @@ private func recordStream(fields: Int) -> [UInt8] {
     #expect(shared.head == .integer(2) && shared.tail.pair?.head == .integer(3))
     #expect(shared.tail.pair?.tail.pair?.empty == true)
 }
+
+/**
+ A string of bytes is in the file as it is, and the parser notes where:
+ the code of a function is read from such a string.
+
+ ```
+ 16  pointer block, ref 0, two slots       slots: ref 1, ref 1
+ 30  bytes "abc", ref 1                    read for the first slot, known for the second
+ ```
+ */
+@Test func `a vector knows where its strings of bytes are in the file`() throws {
+    let preamble = Array("FasdUAS 1.101.10".utf8)
+    let block: [UInt8] = [16] + bigEndian16(0) + bigEndian16(2) + bigEndian16(1) + bigEndian16(1)
+    let string: [UInt8] = [17] + bigEndian16(1) + bigEndian16(3) + Array("abc".utf8)
+    for line in [[], Array("#!/usr/bin/osascript\n".utf8)] {
+        let data = line + preamble + block + string
+        let vector = try #require(parse(data, options: ParseOptions()).root.vector)
+        #expect(vector.children == [.bytes(Array("abc".utf8)), .bytes(Array("abc".utf8))])
+        // The line in front of the script is part of the file.
+        let place = line.count + preamble.count + block.count + 5
+        #expect(vector.bytePlaces == [0: place, 1: place])
+        #expect(Array(data[place ..< place + 3]) == Array("abc".utf8))
+    }
+
+    // A value that is not bytes of the file as they are has no place: a number, a name with its key.
+    let name: [UInt8] = [11] + bigEndian16(-1 & 0xffff) + bigEndian16(6) + [48] + bigEndian16(1) + [0x61] + bigEndian16(1) + [0x41]
+    let number: [UInt8] = [3] + bigEndian16(-1 & 0xffff) + bigEndian16(7)
+    let other: [UInt8] = [16] + bigEndian16(0) + bigEndian16(2) + bigEndian16(-1 & 0xffff) + bigEndian16(-1 & 0xffff)
+    let vector = try #require(parse(preamble + other + name + number, options: ParseOptions()).root.vector)
+    #expect(vector.children == [.bytes([0x41]), .integer(7)])
+    #expect(vector.bytePlaces.isEmpty)
+}
+
+/** Raw data that holds a compiled script starts with `scptFasd`: the parser notes where each one is. */
+@Test func `the parser notes where a script is stored as raw data`() throws {
+    let preamble = Array("FasdUAS 1.101.10".utf8)
+    let inner = Array("FasdUAS 1.101.10".utf8) + [3, 0, 0, 0, 1]
+    let stored = Array("scpt".utf8) + inner
+    let block: [UInt8] = [16] + bigEndian16(0) + bigEndian16(2) + bigEndian16(1) + bigEndian16(2)
+    let script: [UInt8] = [15] + bigEndian16(1) + bigEndian16(stored.count) + [13] + stored
+    let picture: [UInt8] = [15] + bigEndian16(2) + bigEndian16(8) + [13] + Array("PICTFasd".utf8)
+    let data = preamble + block + script + picture
+    let document = try parse(data, options: ParseOptions())
+    #expect(document.root.vector?.children == [.rawData(RawData(stored)), .rawData(RawData(Array("PICTFasd".utf8)))])
+    let place = preamble.count + block.count + 6
+    #expect(document.scriptPlaces == [place ..< place + stored.count])
+    #expect(document.root.vector?.bytePlaces[0] == place)
+    // The script is the data after its type.
+    #expect(stored.compiledScript == inner)
+    #expect(document.place(ofScript: inner, in: data) == place + 4 ..< place + stored.count)
+    #expect(Array(data[place + 4 ..< place + stored.count]) == inner)
+    #expect(document.place(ofScript: inner + [0], in: data) == nil)
+}
