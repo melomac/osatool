@@ -29,6 +29,10 @@ import Extensions
  wherever they stand. The source of a
  JavaScript for Automation script is the text of its author: its
  tokens are read from the text, without the grammar of the language.
+
+ A source text that is no compiled script is read from the text too,
+ in both languages (`sourceTokens`): its kinds are near these, and a
+ hidden character is no token of its own there.
  */
 public struct SourceToken: Sendable, Hashable {
     /**

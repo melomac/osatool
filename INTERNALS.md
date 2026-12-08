@@ -7602,6 +7602,44 @@ a JXA script can be any text.
   [5.7](#57-characters-that-hide-text): the tool did not write this
   text, so it has no mark.
 
+**A source text that is no compiled script:** A `.applescript` file
+and a `.js` file hold the text that their author wrote. The commands
+read compiled scripts only. On the branch `app`, the library cuts such
+a text into tokens for the app, which draws it in the colours of a
+decompiled source: `sourceTokens(_:language:terminology:)`, in
+`Sources/Toolbox/SourceTextTokens.swift`. The tokens come in the order
+of the text, each one starts where the one before ends, and together
+they are all of the text.
+
+* **JavaScript:** The lexer of a JXA script reads the text. A hidden
+  character is not a token of its own here: the program finds the ones
+  that the text of a token has (`HiddenCharacter.read`).
+* **AppleScript:** No code says what each word is, so another lexer
+  reads the words (`Sources/Toolbox/AppleScriptLexer.swift`). It does
+  not read the grammar, and it never fails: the text can be any text.
+  It looks up each word in the dictionaries of the program
+  (`SourceWords`, in `Sources/Terminology`). The longest words that a
+  dictionary has are one token, like `display dialog`. A word that no
+  dictionary has is a variable, and it is the name of a handler after
+  `on`, `to` or `end`, or in front of `(`.
+* **The words of an application:** The lexer follows `use application`,
+  `tell application` and `using terms from application`. It counts the
+  blocks of the language to find the `end` of a block. Inside the
+  block, a word is read with the dictionary of that application, as
+  the compiler does. A line of several `tell` opens a block when its
+  last `tell` has no `to`.
+* **What is not exact:** A word of a dictionary that the author uses
+  as the name of a variable has the kind of the word. A word of an
+  application that the program does not know is a variable. The source
+  of a compiled script has no such limit: the code says what each word
+  is.
+* **The time:** The text can be any text, also one that is made to be
+  slow. It is read once, in a time that grows as its size. A `«` or a
+  `|` that nothing closes on its line is looked for once for the line.
+  The words of an application are a table of thousands of words: they
+  are made once for its name, for 32 applications at most, and every
+  application that no dictionary describes has the same table.
+
 **Colours:** `decompile` prints the source in colours when its output
 is a terminal. The option `--color` changes this:
 
@@ -8498,6 +8536,7 @@ script has its `name` and its `tree`
 | the tree of a file, text and JSON          | `Sources/Toolbox/TemplateRun.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift` |
 | the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
 | where the code of a statement is           | `Sources/Toolbox/CodePlace.swift`                     | `Tests/ToolboxTests/CodePlaceTests.swift`           |
+| the kind of each word of a source text     | `Sources/Toolbox/SourceTextTokens.swift`, `AppleScriptLexer.swift`, `Sources/Terminology/SourceWords.swift` | `Tests/ToolboxTests/SourceTextTokensTests.swift`, `AppleScriptLexerTests.swift` |
 | the commands                               | `Sources/osatool`                                     | `Tests/ToolboxTests/CommandLineTests.swift`         |
 
 The comments in these sources give more details than this document. For
