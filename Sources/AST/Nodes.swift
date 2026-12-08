@@ -373,6 +373,65 @@ package struct Property {
     }
 }
 
+/**
+ Where a handler is in the code of the file: the code of its function,
+ and in it the instructions of each statement.
+
+ ```
+ on f(x)                   the function: at 0x1a4 in the file, 0x17 bytes
+     set y to x + 1        0x00 ..< 0x06
+     if y > 2 then         0x06 ..< 0x15    its test, its statements, its jumps
+         log y             0x0a ..< 0x12
+     end if
+     return y              0x15 ..< 0x17
+ end f
+ ```
+
+ The range of a statement starts at the first instruction that was read
+ for it, and ends after the last one. A block has the instructions of
+ its statements in its range: the ones that are of no statement inside
+ it are its own, like the test of an `if` and its jumps.
+
+ The compiler writes a few instructions between two statements that are
+ of none of them. They are in the range of the statement that follows.
+
+ Not every statement has a range: a comment of the source, an empty
+ line, a `global` line and a comment of the tool are no code.
+
+ The table keeps each statement that it names: a statement that a pass
+ takes out of the tree stays alive, so that no other node can be taken
+ for it.
+ */
+package struct HandlerCode {
+    /** The instructions of one statement, as offsets in the code of the function. */
+    package struct Statement {
+        package let node: any Stmt
+        package var range: Range<Int>
+
+        package init(node: any Stmt, range: Range<Int>) {
+            self.node = node
+            self.range = range
+        }
+    }
+
+    /** The offset in the file of the first byte of the code of the function. */
+    package var offset: Int
+    /** The size of the code of the function, in bytes. */
+    package var size: Int
+    package var statements: [ObjectIdentifier: Statement]
+
+    package init(offset: Int, size: Int, statements: [ObjectIdentifier: Statement] = [:]) {
+        self.offset = offset
+        self.size = size
+        self.statements = statements
+    }
+
+    /** The instructions of a statement, or `nil` for a statement that is no code. */
+    package func range(of statement: any Stmt) -> Range<Int>? {
+        self.statements[ObjectIdentifier(statement)]?.range
+    }
+}
+
 package final class Handler: Node {
     package var name: String
     /** Set when the handler answers an Apple event, not a named call. */
@@ -438,6 +497,11 @@ package final class Handler: Node {
      the script says it.
      */
     package var startsWithTo = false
+    /**
+     Where the handler is in the code of the file. `nil` for a handler
+     that was not read from the code of a file.
+     */
+    package var code: HandlerCode?
 
     package init(
         name: String = "", eventCode: EventCode? = nil, parameters: [Parameter] = [],

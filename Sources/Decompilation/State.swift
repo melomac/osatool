@@ -212,6 +212,11 @@ struct CodePlaces {
     private(set) var made: [ObjectIdentifier: Int] = [:]
     /** For each statement, the offset of the first instruction that was read for it. */
     private(set) var started: [ObjectIdentifier: Int] = [:]
+    /**
+     For a statement that is noted before the last instruction of its
+     code, the offset of that instruction: see `State.madeOffset`.
+     */
+    private(set) var last: [ObjectIdentifier: Int] = [:]
     /** For each block, its lists of statements, in the order of `Stmt.bodies`. */
     var parts: [ObjectIdentifier: [Part]] = [:]
     /**
@@ -229,11 +234,20 @@ struct CodePlaces {
      */
     private var noted: [any Stmt] = []
 
-    /** Notes the instruction that made a statement, and the first one read for it. What is noted first is kept. */
-    mutating func note(_ statement: any Stmt, at offset: Int, from start: Int) {
+    /**
+     Notes the instruction that made a statement, and the first one
+     read for it. What is noted first is kept.
+
+     - `last`: the last instruction of the code of the statement, when
+       it comes after `offset`.
+     */
+    mutating func note(_ statement: any Stmt, at offset: Int, last: Int? = nil, from start: Int) {
         let key = ObjectIdentifier(statement)
         if self.made[key] == nil {
             self.made[key] = offset
+            if let last, last > offset {
+                self.last[key] = last
+            }
             if self.started[key] == nil {
                 self.noted.append(statement)
             }
@@ -250,6 +264,82 @@ struct CodePlaces {
                 self.noted.append(statement)
             }
         }
+    }
+
+    /**
+     Notes in `out` the instructions of each statement of `statements`,
+     and of those inside them: see `HandlerCode`.
+
+     ```
+     a line     from the first instruction read for it to the one that made it,
+                which is the last one of its code
+     a block    from the first instruction read for it to the last one of its
+                last list of statements
+     ```
+
+     A statement has the instructions of those inside it in its range,
+     also where the code does not have them in that order. A `using
+     terms from` block is no code: its range is the one of its
+     statements.
+
+     - `end`: for the offset of an instruction, the offset after its
+       last byte, or `nil` when no instruction starts there.
+     - Returns: the range that holds all of them, or `nil` when none
+       has one.
+     */
+    @discardableResult
+    func noteRanges(of statements: [any Stmt], end: (Int) -> Int?, in out: inout [ObjectIdentifier: HandlerCode.Statement]) -> Range<Int>? {
+        var whole: Range<Int>?
+        for statement in statements {
+            let key = ObjectIdentifier(statement)
+            var range: Range<Int>?
+            if let first = self.started[key], let made = self.made[key] {
+                let line = self.last[key] ?? made
+                let last = Swift.max(line, self.parts[key]?.map(\.last).max() ?? line)
+                // A statement that was made before the first instruction was read has no code.
+                if end(first) != nil, let after = end(last), first < after {
+                    range = first ..< after
+                }
+            }
+            for body in statement.bodies {
+                if let inner = self.noteRanges(of: body, end: end, in: &out) {
+                    range = range?.joined(inner) ?? inner
+                }
+            }
+            if let range {
+                out[key] = HandlerCode.Statement(node: statement, range: range)
+                whole = whole?.joined(range) ?? range
+            }
+        }
+        return whole
+    }
+}
+
+extension Range<Int> {
+    /** The smallest range that holds this one and `other`. */
+    func joined(_ other: Range<Int>) -> Range<Int> {
+        Swift.min(self.lowerBound, other.lowerBound) ..< Swift.max(self.upperBound, other.upperBound)
+    }
+}
+
+extension [Instruction] {
+    /**
+     The offset after the last byte of the instruction that starts at
+     `offset`, or `nil` when none does. The instructions are in the
+     order of the code.
+     */
+    func end(ofInstructionAt offset: Int) -> Int? {
+        var low = 0
+        var high = self.count
+        while low < high {
+            let middle = (low + high) / 2
+            if self[middle].offset < offset {
+                low = middle + 1
+            } else {
+                high = middle
+            }
+        }
+        return low < self.count && self[low].offset == offset ? self[low].end : nil
     }
 }
 
@@ -495,6 +585,8 @@ final class State {
 
     /** Where the statements made so far are in the code. */
     var places = CodePlaces()
+    /** The instructions of the statements that another state read for this handler: see `Decompiler.hiddenStatements`. */
+    var hiddenCode: [ObjectIdentifier: HandlerCode.Statement] = [:]
     /** The offset of the first instruction read since the last statement was made: see `CodePlaces.started`. */
     var statementStart = 0
     /** True when the next instruction is the first one read since a statement was made. */
@@ -629,10 +721,18 @@ final class State {
         self.previous == .dup ? self.offset - 1 : self.offset
     }
 
-    /** Adds a statement to the innermost open block, as it is. */
-    func append(_ statement: any Stmt) {
-        self.places.note(statement, at: self.madeOffset, from: self.statementStart)
-        self.startsStatement = true
+    /**
+     Adds a statement to the innermost open block, as it is.
+
+     - `isCode`: false for a line that the tool writes about an address:
+       a label, a note (see `mark`). It has no place in the code, and
+       the statement that is being read goes on after it.
+     */
+    func append(_ statement: any Stmt, isCode: Bool = true) {
+        if isCode {
+            self.places.note(statement, at: self.madeOffset, last: self.offset, from: self.statementStart)
+            self.startsStatement = true
+        }
         let current = self.blocks[self.blocks.count - 1]
         switch current.scope {
         case .root:
@@ -859,14 +959,17 @@ final class State {
             return
         }
         for note in plan.notes[offset] ?? [] {
-            self.append(Comment(text: "at \(offset.address): \(note)"))
+            self.append(Comment(text: "at \(offset.address): \(note)"), isCode: false)
         }
         if let number = plan.labels[offset] {
             let base = self.blocks[self.blocks.count - 1].stackBase
             let inside = self.stack.count > base || self.pending != nil || !self.patternParts.isEmpty || !self.logic.isEmpty
-            self.append(JumpLabel(number: number))
+            self.append(JumpLabel(number: number), isCode: false)
             if inside {
-                self.append(Comment(text: "label \(number) is inside the statement that follows, at \(offset.address): a run that jumps there has not made its first values"))
+                self.append(
+                    Comment(text: "label \(number) is inside the statement that follows, at \(offset.address): a run that jumps there has not made its first values"),
+                    isCode: false,
+                )
             }
         }
     }

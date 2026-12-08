@@ -1593,6 +1593,12 @@ final class Decompiler {
         }
         self.handlerUse[ObjectIdentifier(handler)] = (state.globalNames, variables, state.parentDepth)
         handler.variableCodes = Set(function.variables.indices.compactMap { state.variableCode($0) }).union(state.wordGlobals)
+        // Where the code of each statement is. The lines that are added after this are no code.
+        if let offset = function.codeOffset {
+            var statements = state.hiddenCode
+            state.places.noteRanges(of: handler.body, end: decoded.instructions.end(ofInstructionAt:), in: &statements)
+            handler.code = HandlerCode(offset: offset, size: function.code.count, statements: statements)
+        }
         // The places of the variables say something only in code that a compiler wrote.
         let uses = plan == nil && !usesOtherValues && !state.usesOtherValues && !decoded.isCut ? self.firstUses(of: function, decoded.instructions) : nil
         let usedFirst = uses == nil ? [] : self.usedFirst(of: function, decoded.instructions)
@@ -1894,6 +1900,7 @@ final class Decompiler {
             inner.errorNames = state.errorNames
             inner.plan = plan
             _ = try self.read(run, inner)
+            inner.places.noteRanges(of: part.body, end: run.end(ofInstructionAt:), in: &state.hiddenCode)
             state.definedLiterals.append(contentsOf: inner.definedLiterals)
             out.append(contentsOf: part.body)
             if let next = plan.continuation(of: run) {
