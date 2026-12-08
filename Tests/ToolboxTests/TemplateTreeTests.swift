@@ -312,6 +312,8 @@ private func run(template: String, on bytes: [UInt8] = [], seconds: Int = 5, max
     ("goto 9; uint8 a", "Failed to read uint8 bytes"),
     ("bytes 0", "Length must be greater than 0, but was 0."),
     ("bytes 9 a", "Failed to read 9 bytes"),
+    ("goto -9; bytes eof", "Failed to read 9 bytes"),
+    ("goto -9223372036854775808; bytes eof", "Failed to read 9223372036854775807 bytes"),
     ("entry a b 0", "Length must be greater than 0, but was 0."),
     ("entry a b 1 -1", "Offset must be >= 0, but was -1"),
     ("int8 -hex a", "Unknown option -hex"),

@@ -414,10 +414,11 @@ final class TemplateRun {
             // A number of 64 bits without a sign can be more than what Tcl keeps in 64 bits: Tcl is given its digits, as Hex Fiend gives them.
             result = size == 8 ? Tcl_NewStringObj(String(bits), -1) : Tcl_NewWideIntObj(Tcl_WideInt(Int64(bitPattern: bits)))
         }
+        // The interpreter is given the value first: it then frees the value when the tree is full.
+        Tcl_SetObjResult(self.interpreter, result)
         if let label, !self.add(label, shown, bytes: start ..< start + size) {
             return self.failTree()
         }
-        Tcl_SetObjResult(self.interpreter, result)
         return TCL_OK
     }
 
@@ -425,7 +426,9 @@ final class TemplateRun {
         guard arguments.count == 2 || arguments.count == 3 else {
             return self.failArguments(command, "len ?label?")
         }
-        var count = max(self.data.count - self.position, 0)
+        // A template can move the place far in front of the file: the count is then more than a number holds.
+        let left = self.data.count.subtractingReportingOverflow(self.position)
+        var count = left.overflow ? Int.max : max(left.partialValue, 0)
         if self.text(arguments[1]) != "eof" {
             guard let number = self.number(arguments[1]) else {
                 return TCL_ERROR
