@@ -8537,6 +8537,7 @@ script has its `name` and its `tree`
 | the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
 | where the code of a statement is           | `Sources/Toolbox/CodePlace.swift`                     | `Tests/ToolboxTests/CodePlaceTests.swift`           |
 | the kind of each word of a source text     | `Sources/Toolbox/SourceTextTokens.swift`, `AppleScriptLexer.swift`, `Sources/Terminology/SourceWords.swift` | `Tests/ToolboxTests/SourceTextTokensTests.swift`, `AppleScriptLexerTests.swift` |
+| the text that a file wraps                 | `Sources/Toolbox/WrappedText.swift`                   | `Tests/ToolboxTests/WrappedTextTests.swift`         |
 | the commands                               | `Sources/osatool`                                     | `Tests/ToolboxTests/CommandLineTests.swift`         |
 
 The comments in these sources give more details than this document. For
