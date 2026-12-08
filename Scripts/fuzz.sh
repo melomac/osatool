@@ -15,8 +15,9 @@
 #   Scripts/fuzz.sh bytecode …      the code of one function: the checks of its
 #                                   shape and of its stack, and the rebuilding of
 #                                   its statements
-#   Scripts/fuzz.sh terminology …   the files `osatool learn` reads: a saved
-#                                   terminology file, a .sdef, a script suite
+#   Scripts/fuzz.sh terminology …   the files `osatool terminology learn` reads:
+#                                   a saved terminology file, a .sdef, a script
+#                                   suite
 #   Scripts/fuzz.sh containers …    the files that hold a script: a resource
 #                                   fork, an AppleDouble file, a script inside
 #                                   other data
@@ -254,9 +255,9 @@ EOF
   "variable_words": [{ "code": "pnam", "name": "name" }] }
 EOF
     TOOL=.build/debug/osatool
-    "$TOOL" learn --output "$WORK/seed-store.json" "$WORK/seed.sdef" "$WORK/seed.scriptSuite" "$WORK/seed-language.json" > /dev/null
-    "$TOOL" learn --compact --output "$WORK/seed-store-compact.json" "$WORK/seed-store.json" > /dev/null
-    "$TOOL" learn --compact --compress --output "$WORK/seed-store.sref" "$WORK/seed-store.json" > /dev/null
+    "$TOOL" terminology learn --output "$WORK/seed-store.json" "$WORK/seed.sdef" "$WORK/seed.scriptSuite" "$WORK/seed-language.json" > /dev/null
+    "$TOOL" terminology learn --compact --output "$WORK/seed-store-compact.json" "$WORK/seed-store.json" > /dev/null
+    "$TOOL" terminology learn --compact --compress --output "$WORK/seed-store.sref" "$WORK/seed-store.json" > /dev/null
     plutil -convert binary1 -o "$WORK/seed-binary.scriptSuite" "$WORK/seed.scriptSuite"
     plutil -convert xml1 -o "$WORK/seed-xml.scriptTerminology" "$WORK/seed.scriptTerminology"
     for file in "$WORK"/seed*; do

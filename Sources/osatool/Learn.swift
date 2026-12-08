@@ -4,17 +4,28 @@ import Foundation
 import Terminology
 
 /**
- The `learn` subcommand: reads the scripting definitions of applications
- and saves their terms for later runs of `decompile`.
+ The `terminology learn` subcommand: reads the scripting definitions of
+ applications and saves their terms for later runs of `decompile`.
 
  ```
- osatool learn /Applications          every application in the folder
- osatool learn ~/Apps/Thing.app       one application
- osatool learn Thing.sdef             one definition file
+ osatool terminology learn /Applications          every application in the folder
+ osatool terminology learn ~/Apps/Thing.app       one application
+ osatool terminology learn Thing.sdef             one definition file
  ```
 
- What is learned goes to the user's terminology file. An application that
+ What is learned goes to the user's terminology file
+ (`Streams.standard` tells which file it is). An application that
  was learned before is replaced by its new scan; the others stay.
+
+ When the tool makes the place of that file, it takes along the
+ dictionaries of the file that it saved before
+ (`TerminologyPlace.earlier`), and says so:
+
+ ```
+ Thing: 4 commands, 31 terms, 6 enumerators
+ 12 dictionaries copied from /Users/me/Library/Application Support/osatool/terminology.json
+ 13 dictionaries saved in /Users/me/Library/Group Containers/…/terminology.json
+ ```
 
  With `--output`, the terms go to that file only and the user's file is
  not changed. The built-in terminology of the tool is made this way.
@@ -24,7 +35,7 @@ import Terminology
  another form:
 
  ```
- osatool learn --compact --compress --output small.bin terminology.json
+ osatool terminology learn --compact --compress --output small.bin terminology.json
  ```
  */
 package struct Learn: StreamCommand {
@@ -71,12 +82,22 @@ package struct Learn: StreamCommand {
         do {
             var store = TerminologyStore()
             let destination: URL
+            /** What was taken from the file that the tool saved before: how many dictionaries, and the file. */
+            var copied: (count: Int, file: URL)?
             if let output {
                 destination = URL(fileURLWithPath: output)
-            } else if let url = streams.learnedTerminology {
-                destination = url
-                if let saved = try? Data(contentsOf: url) {
+            } else if let place = streams.terminologyPlace?() ?? streams.learnedTerminology.map({ TerminologyPlace(file: $0) }) {
+                destination = place.file
+                if let saved = try? Data(contentsOf: place.file) {
                     store = try TerminologyStore(data: saved)
+                } else if let earlier = place.earlier, let saved = try? Data(contentsOf: earlier) {
+                    // An earlier file that cannot be read is told, and left out: what is learned now is saved.
+                    do {
+                        store = try TerminologyStore(data: saved)
+                        copied = (store.dictionaries.count, earlier)
+                    } catch {
+                        streams.writeError("\(earlier.path): \(error.message); its dictionaries are not copied\n")
+                    }
                 }
             } else {
                 throw ScriptError("there is no place to save the terminology; use --output")
@@ -91,6 +112,9 @@ package struct Learn: StreamCommand {
                     "\(dictionary.name): \(dictionary.commands.count) commands, \(dictionary.terms.count) terms, "
                         + "\(dictionary.enums.count) enumerators\n",
                 )
+            }
+            if let copied {
+                streams.writeOutput("\(copied.count) dictionaries copied from \(copied.file.path)\n")
             }
             streams.writeOutput("\(store.dictionaries.count) dictionaries saved in \(destination.path)\n")
             return Status.success

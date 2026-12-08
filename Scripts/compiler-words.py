@@ -239,7 +239,7 @@ if '--write' in sys.argv:
     edited = os.path.join(work, 'applications.json')
     with open(edited, 'w', encoding='utf-8') as out:
         json.dump(store, out, ensure_ascii=False)
-    done = subprocess.run([tool, 'learn', '--output', os.path.abspath(store_path), edited], capture_output=True, text=True)
+    done = subprocess.run([tool, 'terminology', 'learn', '--output', os.path.abspath(store_path), edited], capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit('compiler-words.py: ' + done.stderr.strip()[:300])
     print('written:', store_path)

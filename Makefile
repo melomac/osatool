@@ -99,7 +99,7 @@ fuzz:
 fuzz-bytecode:
 	Scripts/fuzz.sh bytecode -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
 
-# The files `osatool learn` reads.
+# The files `osatool terminology learn` reads.
 .PHONY: fuzz-terminology
 fuzz-terminology:
 	Scripts/fuzz.sh terminology -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)

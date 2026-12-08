@@ -13,13 +13,14 @@ import TestSupport
  exit status.
  */
 func runTool(
-    _ args: [String], input: [UInt8] = [], learned: URL? = nil, terminal: Bool = false, environment: [String: String] = [:],
+    _ args: [String], input: [UInt8] = [], learned: URL? = nil, place: (() -> TerminologyPlace?)? = nil, terminal: Bool = false,
+    environment: [String: String] = [:],
 ) -> (code: Int32, output: String, error: String) {
     var written = ""
     var complaints = ""
     let streams = Streams(
         readInput: { input }, writeOutput: { written += $0 }, writeError: { complaints += $0 }, learnedTerminology: learned,
-        outputIsTerminal: terminal, environment: environment,
+        terminologyPlace: place, outputIsTerminal: terminal, environment: environment,
     )
     do {
         var command = try OSATool.parseAsRoot(args)
@@ -264,7 +265,11 @@ func runTool(
 /** The help of the tool and of every command shows the copyright and the license. */
 @Test func `every help shows the copyright`() {
     let year = Calendar(identifier: .gregorian).component(.year, from: .now)
-    for args in [["--help"], ["decompile", "--help"], ["disassemble", "--help"], ["learn", "--help"]] {
+    let commands = [
+        ["--help"], ["decompile", "--help"], ["disassemble", "--help"], ["terminology", "--help"],
+        ["terminology", "learn", "--help"], ["terminology", "list", "--help"], ["terminology", "delete", "--help"],
+    ]
+    for args in commands {
         let help = runTool(args).output
         #expect(help.contains("Copyright (c) Melomac \(OSATool.copyrightYears(in: year))\n"), "\(args)")
         #expect(help.contains("License GPLv3: GNU General Public License version 3\n"), "\(args)")
@@ -273,8 +278,8 @@ func runTool(
         #expect(help.contains("The binary includes third-party code, see NOTICE"), "\(args)")
         #expect(help.contains("<https://codeberg.org/melomac/osatool/src/NOTICE>\n"), "\(args)")
     }
-    // The help of `learn` keeps its own text before the copyright.
-    #expect(runTool(["learn", "--help"]).output.contains("Folders are searched to any depth"))
+    // The help of `terminology learn` keeps its own text before the copyright.
+    #expect(runTool(["terminology", "learn", "--help"]).output.contains("Folders are searched to any depth"))
 }
 
 /**
@@ -322,10 +327,10 @@ func runTool(
     #expect(try offers("decompile", "de") == ["demo.scpt"])
     #expect(try offers("decompile", "--strict", "my") == ["my script.scpt"])
     #expect(try offers("disassemble", "--json", "") == files)
-    #expect(try offers("learn", "Ap") == ["Apps"])
-    #expect(try offers("learn", "Apps", "de") == ["demo.scpt"])
-    #expect(try offers("learn", "--output", "de") == ["demo.scpt"])
-    #expect(try offers("learn", "-o", "") == files)
+    #expect(try offers("terminology", "learn", "Ap") == ["Apps"])
+    #expect(try offers("terminology", "learn", "Apps", "de") == ["demo.scpt"])
+    #expect(try offers("terminology", "learn", "--output", "de") == ["demo.scpt"])
+    #expect(try offers("terminology", "learn", "-o", "") == files)
     // The names of the passes, and no file name in their place.
     #expect(try offers("decompile", "--pass", "") == DecompilePass.allCases.map(\.rawValue).sorted())
     // The file of `decompile` is given: no second one is offered.
@@ -364,7 +369,7 @@ func runTool(
     #expect(before.output.contains("«class zzzz»"))
     #expect(before.output.contains("«event ABCDwxyz»"))
 
-    let learn = runTool(["learn", root.appendingPathComponent("Apps").path], learned: saved)
+    let learn = runTool(["terminology", "learn", root.appendingPathComponent("Apps").path], learned: saved)
     #expect(learn.code == 0, "\(learn.error)")
     #expect(learn.output.contains("Probe: 1 commands, 1 terms, 0 enumerators\n"))
     #expect(learn.output.contains("1 dictionaries saved in \(saved.path)\n"))
@@ -389,7 +394,7 @@ func runTool(
     let saved = root.appendingPathComponent("saved.json")
     let output = root.appendingPathComponent("out.json")
 
-    let result = runTool(["learn", "--output", output.path, definition.path], learned: saved)
+    let result = runTool(["terminology", "learn", "--output", output.path, definition.path], learned: saved)
     #expect(result.code == 0, "\(result.error)")
     #expect(FileManager.default.fileExists(atPath: output.path))
     #expect(!FileManager.default.fileExists(atPath: saved.path))
@@ -411,14 +416,14 @@ func runTool(
     let compact = root.appendingPathComponent("compact.json")
     let small = root.appendingPathComponent("small.sref")
 
-    #expect(runTool(["learn", "--output", readable.path, definition.path]).code == 0)
-    let first = runTool(["learn", "--compact", "--output", compact.path, readable.path])
+    #expect(runTool(["terminology", "learn", "--output", readable.path, definition.path]).code == 0)
+    let first = runTool(["terminology", "learn", "--compact", "--output", compact.path, readable.path])
     #expect(first.code == 0, "\(first.error)")
     let text = try String(contentsOf: compact, encoding: .utf8)
     #expect(text.contains(#"{"code":"one1","name":"one"}"#))
     #expect(text.split(separator: "\n").count == 1)
 
-    let second = runTool(["learn", "--compact", "--compress", "--output", small.path, compact.path])
+    let second = runTool(["terminology", "learn", "--compact", "--compress", "--output", small.path, compact.path])
     #expect(second.code == 0, "\(second.error)")
     #expect(second.output.contains("One: 0 commands, 1 terms, 0 enumerators\n"))
     let stream = try Data(contentsOf: small)
@@ -427,13 +432,13 @@ func runTool(
     // The compressed file as the saved terminology of the user: `learn` adds to it.
     let other = root.appendingPathComponent("Two.sdef")
     try Data(#"<dictionary><suite name="Two" code="twoS"><class name="two" code="two2"/></suite></dictionary>"#.utf8).write(to: other)
-    let third = runTool(["learn", other.path], learned: small)
+    let third = runTool(["terminology", "learn", other.path], learned: small)
     #expect(third.code == 0, "\(third.error)")
     #expect(third.output.contains("2 dictionaries saved in \(small.path)\n"))
 }
 
 @Test func `learn fails when nothing is found`() {
-    let result = runTool(["learn", "/nonexistent/osatool-test"], learned: nil)
+    let result = runTool(["terminology", "learn", "/nonexistent/osatool-test"], learned: nil)
     #expect(result.code == 1)
     #expect(result.error.contains("/nonexistent/osatool-test: no such file or directory\n"))
     #expect(result.error.contains("no scripting definition found\n"))

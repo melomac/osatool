@@ -6,7 +6,7 @@
 #
 # Terminology/sources.txt lists the scripting definitions of
 # well-known Apple software, one path on each line. The tool itself reads
-# them (`osatool learn`) and writes
+# them (`osatool terminology learn`) and writes
 # Terminology/applications.json. Then
 # Scripts/embed-terminology.sh makes the file that is linked into the
 # next build.
@@ -28,7 +28,7 @@ cd "$(dirname "$0")/.."
 
 swift build --product osatool
 tr '\n' '\0' < Terminology/sources.txt \
-    | xargs -0 .build/debug/osatool learn --output Terminology/applications.json
+    | xargs -0 .build/debug/osatool terminology learn --output Terminology/applications.json
 if [ -n "${OSATOOL_APPLE_TOOLS:-}" ]; then
     WORK=$(mktemp -d)
     python3 Scripts/compiler-words.py Terminology/language.json Terminology/applications.json \

@@ -3,7 +3,7 @@ import Foundation
 import Terminology
 import Testing
 
-/** Tests of what `osatool learn` is built on: script suites, the scanner and the store. */
+/** Tests of what `osatool terminology learn` is built on: script suites, the scanner and the store. */
 
 private let suite = """
 {

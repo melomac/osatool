@@ -17,7 +17,7 @@ import Terminology
 
  ```swift
  var terminology = try ScriptingTerminology.builtIn()
- try terminology.add(contentsOf: savedFile)              // written by `osatool learn`
+ try terminology.add(contentsOf: savedFile)              // written by `osatool terminology learn`
  let problems = terminology.learn(from: ["/Applications/Thing.app"])
 
  var options = DecompileOptions()
@@ -48,8 +48,9 @@ public struct ScriptingTerminology: Sendable {
     }
 
     /**
-     Adds the dictionaries of a terminology file: what `osatool learn`
-     writes, in any of its forms (readable, compact, compressed).
+     Adds the dictionaries of a terminology file: what
+     `osatool terminology learn` writes, in any of its forms (readable,
+     compact, compressed).
 
      - Throws: when the data is not such a file. Nothing is added then.
      */

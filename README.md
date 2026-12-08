@@ -98,8 +98,8 @@ What this gives:
   hide the command that follows it, and no character can hide text in a
   terminal.
 * **The words of your applications:** 45 dictionaries of Apple software
-  are built in, and `osatool learn` reads the dictionaries of the
-  applications that you have: see [Terminology][].
+  are built in, and `osatool terminology learn` reads the dictionaries
+  of the applications that you have: see [Terminology][].
 * **One program:** A signed and notarized binary for Intel and Apple
   silicon, with nothing else to install, and a Swift library: see
   [Use it in another program][].
@@ -144,8 +144,8 @@ The tool has five commands:
   JSON: see [Hex Fiend template][];
 * `list` prints the name of each compiled script that a file or a
   folder holds;
-* `learn` reads the dictionaries of your applications: see
-  [Terminology][].
+* `terminology` reads the dictionaries of your applications, and
+  lists or deletes what it read: see [Terminology][].
 
 ```sh
 osatool decompile example.scpt                 # the source
@@ -166,7 +166,7 @@ osatool disassemble --json example.scpt        # the same listing, as JSON
 osatool tree example.scpt                      # what each byte of the file is
 osatool tree --json example.scpt               # the same tree, as JSON
 
-osatool learn /Applications                    # the words of your applications
+osatool terminology learn /Applications        # the words of your applications
 ```
 
 The source, the listing or the tree goes to standard output. The
@@ -207,6 +207,10 @@ CODE_SIGN_STYLE = Manual
 DEVELOPMENT_TEAM = …
 ```
 
+A signed build has the entitlements of `osatool.entitlements`: the
+application group of the team, `<team>.com.melomac.osatool`. A build
+that is not signed has none.
+
 `make brew` installs the Homebrew packages that the Makefile needs. The
 `Brewfile` lists them.
 
@@ -237,11 +241,14 @@ There are two kinds of dictionaries:
 
 * **Built in:** the AppleScript language, and the scripting definitions
   of well-known Apple software.
-* **Learned:** `osatool learn <path> ...` reads the scripting
-  definitions of your own applications.
+* **Learned:** `osatool terminology learn <path> ...` reads the
+  scripting definitions of your own applications.
 
 ```sh
-osatool learn /Applications ~/Applications
+osatool terminology learn /Applications ~/Applications
+osatool terminology list                    # the dictionaries that were learned
+osatool terminology delete Keynote          # forget one of them
+osatool terminology delete --all            # forget all of them
 ```
 
 The tool saves what it learns in
@@ -250,11 +257,17 @@ The tool saves what it learns in
 
 * A learned word never replaces a built-in word.
 * `--builtin-terminology` makes both commands ignore the saved file.
-* To forget everything that the tool learned, delete the file.
+* `terminology list` prints a line for each dictionary of the file: its
+  name, the identifier of its application, and where it was read from.
+  `terminology delete` takes any of the three.
+* A tool signed with an application group saves the file in the folder
+  of the group, so Script Decompiler app and its QuickLook extension
+  share the same file. `terminology learn` and `terminology list` print
+  the path of the file.
 
-[INTERNALS.md][] explains what `learn` reads and writes, where the tool
-prints a word and where it prints a raw code, and how the built-in
-terminology is made.
+[INTERNALS.md][] explains what `terminology learn` reads and writes,
+where the tool prints a word and where it prints a raw code, and how
+the built-in terminology is made.
 
 ## Templates
 

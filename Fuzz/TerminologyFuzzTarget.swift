@@ -6,9 +6,10 @@ import Terminology
  The entry point libFuzzer calls for the second target: the readers of
  terminology files.
 
- `osatool learn` reads files that the user names, and they can come
- from anywhere: the definitions inside an application, or a terminology
- file that was saved before. Each input is given to every reader:
+ `osatool terminology learn` reads files that the user names, and they
+ can come from anywhere: the definitions inside an application, or a
+ terminology file that was saved before. Each input is given to every
+ reader:
 
  ```
  input ─┬─ TerminologyStore        a saved file: JSON, compact JSON, or a zlib stream

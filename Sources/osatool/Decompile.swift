@@ -33,7 +33,7 @@ package struct Decompile: StreamCommand {
     @Flag(name: .customLong("code-only"), help: "Print the script from the code alone.")
     var codeOnly = false
 
-    @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'learn' saved.")
+    @Flag(name: .customLong("builtin-terminology"), help: "Use only the built-in terminology, not what 'terminology learn' saved.")
     var builtinTerminology = false
 
     @Option(help: ArgumentHelp("Print the source in colours: only in a terminal (auto), always or never.", valueName: "when"))

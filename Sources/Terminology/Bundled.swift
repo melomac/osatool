@@ -11,7 +11,7 @@ import MachO
 
  ```
  language.json       the words of the language ─┐
- applications.json   the words of applications ─┴─ osatool learn --compact --compress
+ applications.json   the words of applications ─┴─ osatool terminology learn --compact --compress
                                                             │
  terminology.sref   one terminology store, as a zlib stream  ◀─┘
         │

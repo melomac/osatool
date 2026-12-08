@@ -3241,10 +3241,10 @@ command alone, as the source has it. The compiler then adds the same
 block again. For `current application`, the tool prints alone only the
 five commands of the table above. It prints every other block for
 `current application`, and a block that is around a block of the
-compiler. A word of a script library is known when the tool learned
-the library ([6.4](#64-what-learn-reads-and-writes)). When the word is
-not known, the command cannot be printed alone: its raw form gets no
-block. The tool then prints the block:
+compiler. A word of a script library is known when the tool learned the
+library ([6.4](#64-what-terminology-learn-reads-and-writes)). When the
+word is not known, the command cannot be printed alone: its raw form
+gets no block. The tool then prints the block:
 
 | Where the command is                          | What the tool prints                                      |
 |-----------------------------------------------|-----------------------------------------------------------|
@@ -4729,9 +4729,10 @@ the terminology of the language, of the scripting additions and of the
 applications.
 
 The tool has the terminology of the language and of well-known Apple
-software built in. `osatool learn` reads the dictionaries of other
-applications: the [README][] shows the command, and
-[6.4](#64-what-learn-reads-and-writes) explains what it reads.
+software built in. `osatool terminology learn` reads the dictionaries of
+other applications: the [README][] shows the command, and
+[6.4](#64-what-terminology-learn-reads-and-writes) explains what it
+reads.
 
 ### 6.1 Where a word is known
 
@@ -4843,9 +4844,9 @@ The rules:
   the library known in the whole script, and
   `using terms from script "Tools"` makes them known in its block. The
   tool knows these words when it learned the library:
-  `osatool learn Tools.scptd` reads the `.sdef` file of the bundle
-  ([6.4](#64-what-learn-reads-and-writes)). If not, it prints the
-  codes.
+  `osatool terminology learn Tools.scptd` reads the `.sdef` file of the
+  bundle ([6.4](#64-what-terminology-learn-reads-and-writes)). If not,
+  it prints the codes.
 * **Raw codes:** When no word is known for a code at some place, the
   tool prints the raw code: `«class brow»`, `«constant ****icnv»`,
   `«event fndrfupd»`, and `«property sdsk»` for a property of the
@@ -4874,9 +4875,9 @@ A word can also have two codes, and a code can have two spellings:
 
 * In System Events, `desktop pictures folder` is `'dtp$'` and `'dtpQ'`.
   An `.sdef` file gives the second code with a `synonym` element
-  ([6.4](#64-what-learn-reads-and-writes)). The word compiles to the
-  first code, so the tool prints the second code in its raw form
-  ([6.2](#62-a-word-that-names-a-property)).
+  ([6.4](#64-what-terminology-learn-reads-and-writes)). The word
+  compiles to the first code, so the tool prints the second code in its
+  raw form ([6.2](#62-a-word-that-names-a-property)).
 * A command can list one code two times, with two spellings:
   `using delimiter` and `using delimiters`. The tool prints the first
   one.
@@ -5199,10 +5200,11 @@ application:
 | a command                                   | `keystroke`               | the command                     |
 
 The compiler sorts the elements of a definition file in this way
-(`TTerminology::ScanScriptingDefinition`, `TTermEntry::DoSubNodes`),
-and the tool keeps for each code what its word names
-([6.4](#64-what-learn-reads-and-writes)). Where the word that the tool
-has for a code is not read as this code, the tool prints the raw form.
+(`TTerminology::ScanScriptingDefinition`, `TTermEntry::DoSubNodes`), and
+the tool keeps for each code what its word names
+([6.4](#64-what-terminology-learn-reads-and-writes)). Where the word
+that the tool has for a code is not read as this code, the tool prints
+the raw form.
 
 `osacompile` was asked for the 474 words of Finder and of System
 Events, each in 25 forms of a reference, inside a `tell` block: 11,850
@@ -5288,12 +5290,12 @@ classes and for two enumerators.
 
 The tool keeps this order. When it reads a definition file, it notes
 each code that comes second for its word
-([6.4](#64-what-learn-reads-and-writes)). The printer writes such a
-code in its raw form: `«class dtpQ» of x`, `«constant dystlite»`.
-Before this rule the tool printed the word for both codes, and a
-script with the second code compiled back with the first one. System
-Events has five such codes by a synonym, and four such enumerators. The
-built-in terminology has 32 second codes and 49 second enumerators.
+([6.4](#64-what-terminology-learn-reads-and-writes)). The printer writes
+such a code in its raw form: `«class dtpQ» of x`, `«constant dystlite»`.
+Before this rule the tool printed the word for both codes, and a script
+with the second code compiled back with the first one. System Events has
+five such codes by a synonym, and four such enumerators. The built-in
+terminology has 32 second codes and 49 second enumerators.
 
 * **An included file:** The compiler reads an included file at the
   place of its `xi:include` element. System Events includes
@@ -5341,9 +5343,9 @@ built-in terminology has 32 second codes and 49 second enumerators.
     script suites of this Mac has one. A bundle with script suites
     and no program is not read by the compiler, so the order was not
     measured.
-  * **A file of an older version:** A file that an older version of
-    the tool saved has no list of second codes. Read the dictionaries
-    again with `learn` to get the words back for the first codes.
+  * **A file of an older version:** A file that an older version of the
+    tool saved has no list of second codes. Read the dictionaries again
+    with `terminology learn` to get the words back for the first codes.
 * **Two enumerators in one handler:** The compiler stores two
   enumerators with the same second half as one value, the first one
   that the handler has. `{light, «constant dystlite»}` is stored as two
@@ -5428,13 +5430,13 @@ rename `do shell script` inside a `tell` block. And
 `tell application id "com.apple.finder"` finds the built-in Finder,
 whatever identifier another application claims.
 
-### 6.4 What `learn` reads and writes
+### 6.4 What `terminology learn` reads and writes
 
 ```sh
-osatool learn /Applications ~/Applications
+osatool terminology learn /Applications ~/Applications
 ```
 
-What `learn` reads:
+What `terminology learn` reads:
 
 * A path is an application, a folder, or one definition file. The tool
   searches a folder to any depth.
@@ -5455,13 +5457,13 @@ What `learn` reads:
 dictionary. The dictionary has the name of the innermost bundle around
 the file: `Instruments` for a file of `Instruments.app` inside
 `Xcode.app`. A file in an `.osax` bundle belongs to a scripting
-addition. A script library that has words of its own is a bundle with
-an `.sdef` file: `osatool learn Tools.scptd` makes the dictionary
-`Tools`, the name that `use script "Tools"` has
-([4.7](#47-tell-blocks-that-the-compiler-adds)). The tool also keeps the identifier of an application, from
-the key `CFBundleIdentifier` of its `Info.plist`. Inside one dictionary,
-a code keeps its first word: the tool reads the `.sdef` files first,
-then the script suites.
+addition. A script library that has words of its own is a bundle with an
+`.sdef` file: `osatool terminology learn Tools.scptd` makes the
+dictionary `Tools`, the name that `use script "Tools"` has
+([4.7](#47-tell-blocks-that-the-compiler-adds)). The tool also keeps the
+identifier of an application, from the key `CFBundleIdentifier` of its
+`Info.plist`. Inside one dictionary, a code keeps its first word: the
+tool reads the `.sdef` files first, then the script suites.
 
 **An `.sdef` file** is XML: the text that `/usr/bin/sdef` prints. These
 elements give words:
@@ -5553,6 +5555,62 @@ The tool saves what it learns in
 `decompile` uses this file. `disassemble` uses it too, for the words in
 its comments.
 
+**A tool of an application group** saves what it learns in the folder
+of the group instead, so that an application of the group reads and
+writes the same file:
+
+```
+~/Library/Group Containers/<group>/Library/Application Support/terminology.json
+```
+
+The tool uses this file when both of these are true
+(`ApplicationGroup`):
+
+* The signature of the tool has the entitlement
+  `com.apple.security.application-groups`, with the group. The release
+  build has it when it is signed: `osatool.entitlements` names the
+  group `<team>.com.melomac.osatool`.
+* The group starts with the team of the signature and a period. macOS
+  then lets the tool read and write the folder, and it does not ask
+  the user.
+
+Any other tool keeps its own file: a build of `swift build` has no
+entitlement, and macOS refuses the folder of a group to a program that
+does not claim the group.
+
+The folder of the group may not be there: no application of the group
+ran yet. Then:
+
+* `decompile` and `disassemble` make nothing. They read the own file
+  of the tool, as before.
+* `terminology learn` asks macOS for the folder, and macOS makes it.
+  `terminology learn` saves the new dictionaries there, with the
+  dictionaries of the own file. It prints how many it copied. An
+  application of the group that is installed later finds the file.
+
+The tool calls `containerURL(forSecurityApplicationGroupIdentifier:)`
+for the folder. macOS refuses a folder that a program makes itself in
+`~/Library/Group Containers`, also to a program that claims the group.
+
+It is one file or the other. When the folder of the group is there,
+the tool does not read its own file any more. The own file stays where
+it is, for a tool that has no group.
+
+The tool copies its own file one time only, when it makes the folder.
+When an application made the folder first, the tool copies nothing.
+`terminology learn` takes a saved file like an application, so this
+command copies the dictionaries of the own file to the file of the
+group:
+
+```sh
+osatool terminology learn ~/Library/Application\ Support/osatool/terminology.json
+```
+
+The file of a group can have two dictionaries of one name, which the
+application keeps for two applications of that name. `terminology learn`
+leaves both as they are. When it learns an application of that name, the
+new dictionary replaces both.
+
 * When an application is scanned again, the new scan replaces the
   earlier one.
 * For each dictionary, the file has the list `terms`, with one word for
@@ -5574,20 +5632,59 @@ its comments.
 * A learned word never replaces a built-in word
   ([6.3](#63-a-dictionary-that-anyone-can-write)).
 * `--builtin-terminology` makes both commands ignore the saved file.
-* To forget everything that the tool learned, delete the file.
 
-`learn --output file` writes to that file, and does not change the saved
-file. Two options make the file smaller. The tool reads every form:
+**`terminology list`** prints the dictionaries of the saved file, one on
+each line, and then how many they are, with the path of the file:
+
+```
+Keynote  com.apple.iWork.Keynote   42 commands   310 terms   95 enumerators  /Applications/Keynote.app
+Thing    -                          4 commands    31 terms    6 enumerators  /Users/me/Thing.sdef
+2 dictionaries in /Users/me/Library/Application Support/osatool/terminology.json
+```
+
+A line has the name of the dictionary, the identifier of its
+application (`-` when it has none), how much the dictionary has, and
+where it was read from: the application of its first file, or else that
+file. The built-in dictionaries are not in the saved file, so the
+command does not print them. In a terminal, a character of a name that
+changes how the text around it is shown is printed as a mark
+([5.7](#57-characters-that-hide-text)).
+
+**`terminology delete`** takes dictionaries out of the saved file. A
+dictionary is named by one of the texts of its line:
+
+* its name, or the identifier of its application, whatever the case of
+  the letters;
+* where it was read from, or one of its files.
+
+```sh
+osatool terminology delete Keynote com.example.thing
+osatool terminology delete /Volumes/Old/Pages.app
+osatool terminology delete --all
+```
+
+A name deletes every dictionary that has it. For two applications of
+one name, the place of one of them deletes that one alone. When a text
+names no dictionary, the command deletes nothing, and its exit status
+is 1. `--all` deletes every dictionary. When no dictionary is left, the
+command deletes the saved file.
+
+Both commands work on the file that `decompile` reads: the file of the
+group when the folder of the group is there, or else the own file of
+the tool. They make no folder.
+
+`terminology learn --output file` writes to that file, and does not
+change the saved file. Two options make the file smaller. The tool reads every form:
 
 * `--compact` writes the JSON on one line, without spaces;
 * `--compress` writes the file as a zlib stream.
 
-`learn` also accepts a file that `learn` wrote, in place of an
-application. For example, this command writes a saved file again in the
-small form:
+`terminology learn` also accepts a file that `terminology learn` wrote,
+in place of an application. For example, this command writes a saved
+file again in the small form:
 
 ```sh
-osatool learn --compact --compress --output small.sref saved.json
+osatool terminology learn --compact --compress --output small.sref saved.json
 ```
 
 The built-in terminology is a file of this small form. It is stored
@@ -5632,10 +5729,10 @@ Where a plural name comes from:
   `POSIX files of x`. `Scripts/compiler-words.py` takes these two names
   out of the built-in terminology ([10.8](#108-built-in-terminology)).
 * **A script suite:** A class and an entry of `Synonyms` can give a
-  `PluralName` ([6.4](#64-what-learn-reads-and-writes)). An application
-  with script suites does not get the types of `Intrinsics.sdef`: we
-  compiled a bundle made for the test, with the suites of TextEdit, and
-  `points` is a plain name inside its block.
+  `PluralName` ([6.4](#64-what-terminology-learn-reads-and-writes)). An
+  application with script suites does not get the types of
+  `Intrinsics.sdef`: we compiled a bundle made for the test, with the
+  suites of TextEdit, and `points` is a plain name inside its block.
 * **The language:** `language.json` has only the singular names. So the
   tool has a fixed list for the classes of the language, by their code:
 
@@ -8010,9 +8107,9 @@ There are four targets:
   passes the checks, when the tool does not read this code as the system
   runs it. This option is a way to look for such instructions. It is not
   a promise.
-* **`terminology`** runs the readers of the files that `osatool learn`
-  accepts: a saved terminology file in its three forms, a `.sdef` file,
-  and a script suite.
+* **`terminology`** runs the readers of the files that `osatool
+  terminology learn` accepts: a saved terminology file in its three
+  forms, a `.sdef` file, and a script suite.
 * **`containers`** runs the readers of what holds a script
   ([1.8](#18-what-holds-a-script)): a resource file, an AppleDouble
   file, a MacBinary file, and the search for scripts inside other data.
@@ -8058,7 +8155,7 @@ compare:
 * `language.json`: the terms of the AppleScript language, from the
   terminology of the system (`OSAGetSysTerminology`);
 * `applications.json`: the dictionaries of well-known Apple software, in
-  the same format as the file that `learn` saves.
+  the same format as the file that `terminology learn` saves.
 
 The terminology of the system still lists words of old suites, such as
 `ADB address`, `row` and `USB`. The compiler refuses these words, or
@@ -8104,8 +8201,8 @@ compile. So the script creates two empty files with these names.
 `Scripts/variable-words.py` asks the compiler which of the words that
 are left name a variable ([6.2](#62-a-word-that-names-a-property)). It
 writes them into `language.json` as `variable_words`: 115 words. Only
-the dictionary of the language has this list. A file that `learn` reads
-cannot change it.
+the dictionary of the language has this list. A file that `terminology
+learn` reads cannot change it.
 
 `Scripts/dialect-keywords.py` reads the keywords of the language: the
 118 texts of the resource `TERM`, number 129, of the dialect
@@ -8143,7 +8240,7 @@ of the executable file:
 
 ```
 language.json ────┐
-applications.json ┴─ osatool learn --compact --compress ─▶ terminology.sref
+applications.json ┴─ osatool terminology learn --compact --compress ─▶ terminology.sref
 terminology.sref ─── ld -sectcreate __DATA_CONST __sref ─▶ section (__DATA_CONST,__sref)
 ```
 

@@ -9,7 +9,9 @@ import Foundation
  osatool disassemble [--strict] [--json] [--script <name> | --all] [--color <when>] <file>
  osatool tree        [--json] [--script <name> | --all] [--color <when>] <file>
  osatool list        <file>
- osatool learn       [--output <file>] <path> ...
+ osatool terminology learn  [--output <file>] <path> ...
+ osatool terminology list
+ osatool terminology delete (<name> ... | --all)
  ```
 
  ArgumentParser reads the command line and runs the subcommand. The exit
@@ -40,7 +42,7 @@ struct OSATool: ParsableCommand {
             Disassemble.self,
             Tree.self,
             ListScripts.self,
-            Learn.self,
+            TerminologyCommand.self,
         ],
     )
 }

@@ -18,6 +18,13 @@ package struct Streams {
     package var writeError: (String) -> Void
     /** The file `learn` writes and `decompile` reads. `nil`: there is none. */
     package var learnedTerminology: URL?
+    /**
+     Gives the place where `learn` saves, when the tool may have to
+     make it first (see `TerminologyPlace`). It is asked by `learn`
+     alone. `nil`, or a result of `nil`: `learn` saves in
+     `learnedTerminology`.
+     */
+    package var terminologyPlace: (() -> TerminologyPlace?)?
     /** True when what `writeOutput` writes is shown in a terminal, not kept in a file or read by a program. */
     package var outputIsTerminal: Bool
     /** The variables of the environment. `NO_COLOR` and `TERM` are read: see `ColorChoice`. */
@@ -25,34 +32,86 @@ package struct Streams {
 
     package init(
         readInput: @escaping () -> [UInt8], writeOutput: @escaping (String) -> Void, writeError: @escaping (String) -> Void,
-        learnedTerminology: URL? = nil, outputIsTerminal: Bool = false, environment: [String: String] = [:],
+        learnedTerminology: URL? = nil, terminologyPlace: (() -> TerminologyPlace?)? = nil,
+        outputIsTerminal: Bool = false, environment: [String: String] = [:],
     ) {
         self.readInput = readInput
         self.writeOutput = writeOutput
         self.writeError = writeError
         self.learnedTerminology = learnedTerminology
+        self.terminologyPlace = terminologyPlace
         self.outputIsTerminal = outputIsTerminal
         self.environment = environment
     }
 
     /**
      The streams of the process, and the user's file of learned
-     terminology: `~/Library/Application Support/osatool/terminology.json`.
+     terminology:
+
+     ```
+     the file of the application group     when the tool can use a group (see `ApplicationGroup`):
+                                           an application of the group reads the same file
+     ~/Library/Application Support/osatool/terminology.json
+                                           for any other tool
+     ```
+
+     It is one file or the other: a tool that uses the file of the
+     group does not read its own.
+
+     ```
+     the folder of the group    `decompile`, `disassemble`    `learn`
+     is not there               read the own file             the system makes the folder: the
+                                                              dictionaries of the own file are
+                                                              saved in it with the new ones
+     is there                   read the file of the group    saves in the file of the group
+     ```
+
+     So the tool takes its own file along one time, when it makes the
+     folder. The own file stays where it is, for a tool that has no
+     group. When an application made the folder first, the own file is
+     not taken: `osatool terminology learn` takes a file like an
+     application, so the own file is learned into the other one with
+     its path.
      */
     package static var standard: Streams {
         Streams(
             readInput: { [UInt8](FileHandle.standardInput.readDataToEndOfFile()) },
             writeOutput: { FileHandle.standardOutput.write(Data($0.utf8)) },
             writeError: { FileHandle.standardError.write(Data($0.utf8)) },
-            learnedTerminology: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-                .appendingPathComponent("osatool").appendingPathComponent("terminology.json"),
+            learnedTerminology: ApplicationGroup.terminologyFile(making: false)?.file ?? self.ownTerminology,
+            terminologyPlace: {
+                ApplicationGroup.terminologyFile(making: true).map { TerminologyPlace(file: $0.file, earlier: $0.isNew ? self.ownTerminology : nil) }
+            },
             outputIsTerminal: isatty(STDOUT_FILENO) != 0,
             environment: ProcessInfo.processInfo.environment,
         )
     }
 }
 
+/** Where `learn` saves what it learned. */
+package struct TerminologyPlace {
+    /** The file that `learn` writes. */
+    package var file: URL
+    /**
+     A file that the tool saved before, somewhere else. When `file`
+     is not there yet, its dictionaries are saved in `file` with the
+     new ones. `nil`: there is none.
+     */
+    package var earlier: URL?
+
+    package init(file: URL, earlier: URL? = nil) {
+        self.file = file
+        self.earlier = earlier
+    }
+}
+
 extension Streams {
+    /** The file of learned terminology of the tool alone. */
+    static var ownTerminology: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("osatool").appendingPathComponent("terminology.json")
+    }
+
     /**
      Returns the terms to use: the built-in ones, then the ones saved by
      `learn`. A learned term never replaces a built-in one.

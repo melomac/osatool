@@ -8,7 +8,7 @@ package let terminologyStoreSchemaVersion = 1
  words of applications.
 
  The dictionaries compiled into the tool and the ones a user adds with
- `osatool learn` use this same JSON format:
+ `osatool terminology learn` use this same JSON format:
 
  ```
  {
@@ -136,13 +136,22 @@ package struct TerminologyStore: Sendable {
     /**
      Adds dictionaries. One that has the name of a dictionary already in
      the store takes its place. The result is sorted by name.
+
+     A store can have two dictionaries of one name: an application
+     that shares the file keeps two applications of one name apart,
+     and the first one gives its words first. Both stay, in their
+     order, until a dictionary of that name is added: it then takes
+     the place of both.
      */
     package mutating func replace(with dictionaries: [ScriptingDictionary]) {
-        var byName: [String: ScriptingDictionary] = [:]
-        for dictionary in self.dictionaries + dictionaries {
-            byName[dictionary.name] = dictionary
-        }
-        self.dictionaries = byName.values.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+        let added = Set(dictionaries.map(\.name))
+        let all = self.dictionaries.filter { !added.contains($0.name) } + dictionaries
+        // Two dictionaries of one name keep their order.
+        self.dictionaries = all.enumerated().sorted { first, second in
+            first.element.name == second.element.name
+                ? first.offset < second.offset
+                : first.element.name.utf8.lexicographicallyPrecedes(second.element.name.utf8)
+        }.map(\.element)
     }
 }
 
