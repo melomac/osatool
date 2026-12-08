@@ -446,7 +446,7 @@ extension SourceFormatter {
      `and`, `or` and `not` join comparisons. A test with no such side
      is returned as it is.
      */
-    func test(_ predicate: any Expr?) -> (any Expr)? {
+    func test(_ predicate: any Expr?) -> any Expr? {
         switch predicate {
         case let node as Unary where node.op == .not:
             let value = self.test(node.value)

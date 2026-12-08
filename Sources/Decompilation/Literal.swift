@@ -471,7 +471,7 @@ struct LiteralPath {
      a reference to application "Finder"             the application itself: no reference
      ```
      */
-    private mutating func reference(_ vector: Vector) -> (any Expr)? {
+    private mutating func reference(_ vector: Vector) -> any Expr? {
         guard let form = Self.referenceKinds[vector.type], vector.children.count >= form.count else {
             return nil
         }
@@ -559,7 +559,7 @@ struct LiteralPath {
      a reference to item 1 of p    the value of the property `p`
      ```
      */
-    private mutating func container(_ value: Value) -> (any Expr)? {
+    private mutating func container(_ value: Value) -> any Expr? {
         if value.isNull {
             return nil
         }
@@ -588,7 +588,7 @@ struct LiteralPath {
      script object of the script: `{helper, inner}`. A function that no
      table has is kept for `Decompiler.printHeldHandlers`.
      */
-    private mutating func named(_ vector: Vector) -> (any Expr)? {
+    private mutating func named(_ vector: Vector) -> any Expr? {
         if Value.vector(vector).isTypedFunctionVector {
             let name = self.functionName(vector)
             if self.handlers.contains(ObjectIdentifier(vector)) {
@@ -736,7 +736,7 @@ struct LiteralPath {
      value can only name what is declared before it. So a holder is
      known when its property was converted: see `hold`.
      */
-    private mutating func heldName(_ value: Value) -> (any Expr)? {
+    private mutating func heldName(_ value: Value) -> any Expr? {
         guard
             let owner = self.owner,
             let holder = Self.sharedObject(value).flatMap({ self.holders[$0] })

@@ -279,7 +279,7 @@ final class SharedNames {
     }
 
     /** Reads an expression and its parts. It returns the expression unchanged. */
-    func read(_ expression: any Expr?) -> (any Expr)? {
+    func read(_ expression: any Expr?) -> any Expr? {
         guard let expression else {
             return nil
         }
@@ -459,7 +459,7 @@ final class StringEnvironment {
     }
 
     /** Rewrites an expression: its parts first, then the expression itself. */
-    func rewrite(_ expression: any Expr?) -> (any Expr)? {
+    func rewrite(_ expression: any Expr?) -> any Expr? {
         guard let expression else {
             return nil
         }
@@ -490,7 +490,7 @@ final class StringEnvironment {
     }
 
     /** Rewrites an expression at a place where at most the forms of `limit` are text: see `TextIDs`. */
-    func rewrite(_ expression: any Expr?, knowing limit: TextIDs) -> (any Expr)? {
+    func rewrite(_ expression: any Expr?, knowing limit: TextIDs) -> any Expr? {
         let outer = self.place.known
         self.place.known = min(outer, limit)
         defer {
@@ -504,7 +504,7 @@ final class StringEnvironment {
      points is not read there: `set character id 65 to x` does not
      become `set "A" to x`.
      */
-    func rewriteTarget(_ target: any Expr?) -> (any Expr)? {
+    func rewriteTarget(_ target: any Expr?) -> any Expr? {
         self.textOfID(target) == nil ? self.rewrite(target) : target
     }
 
@@ -647,7 +647,7 @@ final class StringEnvironment {
      Builds `a & b & c`, grouped from the left, from operands that are
      all text. Literals that touch each other become one literal.
      */
-    func joined(_ operands: ArraySlice<any Expr?>) -> (any Expr)? {
+    func joined(_ operands: ArraySlice<any Expr?>) -> any Expr? {
         var result: any Expr?
         var text = ""
         var hasText = false
@@ -901,7 +901,7 @@ extension CommandCall {
     }
 }
 
-extension (any Expr)? {
+extension any Expr? {
     /**
      True when the expression is a keyword with one of the given names.
 

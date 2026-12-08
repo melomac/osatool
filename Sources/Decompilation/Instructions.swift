@@ -318,7 +318,7 @@ extension State {
 
      - Returns: `nil` when the list is not of this kind.
      */
-    func sharedContainer(_ elements: [any Expr?]) -> (any Expr)? {
+    func sharedContainer(_ elements: [any Expr?]) -> any Expr? {
         guard let container = self.sharedObject(of: elements) else {
             return nil
         }
@@ -331,7 +331,7 @@ extension State {
      record that has them (`Pop`, then the count). Returns `nil` for
      any other values.
      */
-    func sharedObject(of values: [any Expr?]) -> (any Expr)? {
+    func sharedObject(of values: [any Expr?]) -> any Expr? {
         guard
             self.beforePrevious == .pop, !values.isEmpty, let container = self.sharedContainerSeen,
             values.allSatisfy({ self.isMade($0, from: container) })
@@ -1010,7 +1010,7 @@ extension State {
      Returns what receives one part of an error in an `on error` line,
      or `nil` when the line has nothing for that part.
      */
-    func errorReceiver(_ value: Value) -> (any Expr)? {
+    func errorReceiver(_ value: Value) -> any Expr? {
         var reader = ParameterReader()
         guard let pattern = reader.pattern(value) else {
             return nil

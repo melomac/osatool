@@ -1257,7 +1257,7 @@ final class State {
         let runsOnce = !(statement is JumpTo) && (statement as? Repeat)?.condition == nil
         var hasBlock = false
         var seen: Set<ObjectIdentifier> = []
-        func visit(_ expression: any Expr?) -> (any Expr)? {
+        func visit(_ expression: any Expr?) -> any Expr? {
             guard let expression, !self.told.isEmpty, seen.insert(ObjectIdentifier(expression)).inserted else {
                 return expression
             }

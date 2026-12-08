@@ -182,7 +182,7 @@ extension SourceFormatter {
      end repeat
      ```
      */
-    func oneStatement(_ body: [any Stmt]) -> (any Stmt)? {
+    func oneStatement(_ body: [any Stmt]) -> any Stmt? {
         guard
             body.count == 1,
             let statement = body.first

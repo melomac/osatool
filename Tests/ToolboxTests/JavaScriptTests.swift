@@ -74,7 +74,7 @@ import TestSupport
     }
 }
 
-@Test func `the library does not disassemble a JXA script`() throws {
+@Test func `the library does not disassemble a JXA script`() {
     #expect {
         try disassemble(TestData.bytes("jxa/hello.scpt"))
     } throws: { error in
@@ -82,7 +82,7 @@ import TestSupport
     }
 }
 
-@Test func `the size limit is for JXA scripts too`() throws {
+@Test func `the size limit is for JXA scripts too`() {
     var options = DecompileOptions()
     options.limits.maxInputBytes = 64
     #expect {

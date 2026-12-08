@@ -31,7 +31,7 @@ package extension Expr {
 }
 
 package extension List {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         for index in self.elements.indices {
             self.elements[index] = rewrite(self.elements[index])
         }
@@ -39,7 +39,7 @@ package extension List {
 }
 
 package extension Record {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         for index in self.fields.indices {
             self.fields[index].label = rewrite(self.fields[index].label)
             self.fields[index].value = rewrite(self.fields[index].value)
@@ -48,53 +48,53 @@ package extension Record {
 }
 
 package extension Unary {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.value = rewrite(self.value)
     }
 }
 
 package extension Binary {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.left = rewrite(self.left)
         self.right = rewrite(self.right)
     }
 }
 
 package extension DefaultedPattern {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.pattern = rewrite(self.pattern)
         self.value = rewrite(self.value)
     }
 }
 
 package extension Coerce {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.value = rewrite(self.value)
         self.type = rewrite(self.type)
     }
 }
 
 package extension GetExpr {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.value = rewrite(self.value)
     }
 }
 
 package extension Reference {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.value = rewrite(self.value)
     }
 }
 
 package extension CopyExpr {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.value = rewrite(self.value)
     }
 }
 
 package extension CommandCall {
     /** The target, then the value of each direct or named argument. */
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.target = rewrite(self.target)
         self.arguments.rewriteValues(rewrite)
     }
@@ -102,7 +102,7 @@ package extension CommandCall {
 
 package extension [any Argument] {
     /** Replaces the value of each direct or named argument with `rewrite(value)`. */
-    mutating func rewriteValues(_ rewrite: (any Expr?) -> (any Expr)?) {
+    mutating func rewriteValues(_ rewrite: (any Expr?) -> any Expr?) {
         for (index, argument) in self.enumerated() {
             switch argument {
             case var value as DirectArgument:
@@ -119,7 +119,7 @@ package extension [any Argument] {
 }
 
 package extension LabeledCall {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.direct = rewrite(self.direct)
         for index in self.arguments.indices {
             self.arguments[index].value = rewrite(self.arguments[index].value)
@@ -128,7 +128,7 @@ package extension LabeledCall {
 }
 
 package extension HandlerCall {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.target = rewrite(self.target)
         for index in self.arguments.indices {
             self.arguments[index] = rewrite(self.arguments[index])
@@ -137,7 +137,7 @@ package extension HandlerCall {
 }
 
 package extension Specifier {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.object = rewrite(self.object)
         self.container = rewrite(self.container)
         self.from = rewrite(self.from)
@@ -146,14 +146,14 @@ package extension Specifier {
 }
 
 package extension Whose {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.object = rewrite(self.object)
         self.predicate = rewrite(self.predicate)
     }
 }
 
 package extension ContinueExpr {
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         self.call = rewrite(self.call)
     }
 }
@@ -163,7 +163,7 @@ package extension ScriptObject {
      The values of the properties. The script objects and the handlers
      inside this one are not expressions: `rewriteExpression` enters them.
      */
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?) {
         for index in self.properties.indices {
             self.properties[index].value = rewrite(self.properties[index].value)
         }
@@ -173,33 +173,33 @@ package extension ScriptObject {
 // MARK: - Statements
 
 package extension SetStmt {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.target = rewrite(self.target)
         self.value = rewrite(self.value)
     }
 }
 
 package extension Copy {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.source = rewrite(self.source)
         self.target = rewrite(self.target)
     }
 }
 
 package extension Expression {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.value = rewrite(self.value)
     }
 }
 
 package extension ErrorStmt {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.arguments.rewriteValues(rewrite)
     }
 }
 
 package extension If {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.condition = rewrite(self.condition)
     }
 
@@ -209,7 +209,7 @@ package extension If {
 }
 
 package extension Repeat {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.times = rewrite(self.times)
         self.condition = rewrite(self.condition)
         self.collection = rewrite(self.collection)
@@ -230,7 +230,7 @@ package extension Try {
 }
 
 package extension Tell {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.target = rewrite(self.target)
     }
 
@@ -246,7 +246,7 @@ package extension Considering {
 }
 
 package extension Timeout {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.seconds = rewrite(self.seconds)
     }
 
@@ -256,7 +256,7 @@ package extension Timeout {
 }
 
 package extension JumpTo {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.unless = self.unless.flatMap { rewrite($0) }
     }
 }
@@ -268,7 +268,7 @@ package extension Unreached {
 }
 
 package extension Transaction {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.session = rewrite(self.session)
     }
 
@@ -278,7 +278,7 @@ package extension Transaction {
 }
 
 package extension UsingTerms {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.application = rewrite(self.application)
     }
 
@@ -288,13 +288,13 @@ package extension UsingTerms {
 }
 
 package extension Continue {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.call = rewrite(self.call)
     }
 }
 
 package extension Return {
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?) {
         self.value = rewrite(self.value)
     }
 }
@@ -310,7 +310,7 @@ package extension [any Stmt] {
      A script object inside an expression is entered: its properties, the
      script objects in it, and its handlers.
      */
-    func rewriteEveryExpression(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteEveryExpression(_ rewrite: (any Expr?) -> any Expr?) {
         for statement in self {
             statement.rewriteExpressions { $0?.rewriteWithChildren(rewrite) }
             for body in statement.bodies {
@@ -326,7 +326,7 @@ package extension Expr {
 
      - Returns: what `rewrite` gives for the expression.
      */
-    func rewriteWithChildren(_ rewrite: (any Expr?) -> (any Expr)?) -> (any Expr)? {
+    func rewriteWithChildren(_ rewrite: (any Expr?) -> any Expr?) -> any Expr? {
         self.rewriteChildren { $0?.rewriteWithChildren(rewrite) }
         if let object = self as? ScriptObject {
             object.rewriteContents(rewrite)
@@ -337,7 +337,7 @@ package extension Expr {
 
 private extension ScriptObject {
     /** Rewrites what a script object holds besides its own properties. */
-    func rewriteContents(_ rewrite: (any Expr?) -> (any Expr)?) {
+    func rewriteContents(_ rewrite: (any Expr?) -> any Expr?) {
         for child in self.objects {
             child.rewriteChildren { $0?.rewriteWithChildren(rewrite) }
             child.rewriteContents(rewrite)

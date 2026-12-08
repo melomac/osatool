@@ -324,7 +324,7 @@ extension State {
 
      - Returns: `nil` when the call is not of this kind.
      */
-    func labeledCall(_ stored: Value?, _ name: any Expr, _ target: any Expr, _ values: [any Expr?]) -> (any Expr)? {
+    func labeledCall(_ stored: Value?, _ name: any Expr, _ target: any Expr, _ values: [any Expr?]) -> any Expr? {
         guard
             stored?.bytes != nil,
             let text = name as? StringLiteral

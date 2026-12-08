@@ -580,7 +580,7 @@ extension SourceFormatter {
 
      - `isPlace`: true for the `it` that is the object of the place.
      */
-    func gettingTarget(_ value: any Expr?, unless isPlace: (It) -> Bool) -> (any Expr)? {
+    func gettingTarget(_ value: any Expr?, unless isPlace: (It) -> Bool) -> any Expr? {
         if let target = value as? It {
             return isPlace(target) ? nil : GetExpr(value: target)
         }

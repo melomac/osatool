@@ -30,7 +30,7 @@ package protocol Expr: Node {
      Replaces each expression directly inside this one with
      `rewrite(child)`, in order. A node without children does nothing.
      */
-    func rewriteChildren(_ rewrite: (any Expr?) -> (any Expr)?)
+    func rewriteChildren(_ rewrite: (any Expr?) -> any Expr?)
 
     /**
      True when the source has the word `the` before the expression:
@@ -43,7 +43,7 @@ package protocol Expr: Node {
 }
 
 package extension Expr {
-    func rewriteChildren(_: (any Expr?) -> (any Expr)?) {}
+    func rewriteChildren(_: (any Expr?) -> any Expr?) {}
 
     var hasArticle: Bool {
         get { false }
@@ -57,14 +57,14 @@ package protocol Stmt: Node {
      Replaces each expression the statement holds directly with
      `rewrite(expression)`, in order.
      */
-    func rewriteExpressions(_ rewrite: (any Expr?) -> (any Expr)?)
+    func rewriteExpressions(_ rewrite: (any Expr?) -> any Expr?)
 
     /** The lists of statements inside this one: a body, `else`, `on error`. */
     var bodies: [[any Stmt]] { get }
 }
 
 package extension Stmt {
-    func rewriteExpressions(_: (any Expr?) -> (any Expr)?) {}
+    func rewriteExpressions(_: (any Expr?) -> any Expr?) {}
 
     var bodies: [[any Stmt]] {
         []

@@ -197,7 +197,7 @@ extension State {
      - Returns: `nil` when there is no part, or when the parts do not
        make a pattern. The parts are then written one by one.
      */
-    func patternAssignment(of value: any Expr) -> (any Stmt)? {
+    func patternAssignment(of value: any Expr) -> any Stmt? {
         guard !self.patternParts.isEmpty else {
             return nil
         }
@@ -241,7 +241,7 @@ extension State {
      - Returns: `nil` when the parts do not fit in one pattern, or when
        some are copied and others are set.
      */
-    private func pattern(from parts: [PatternPart]) -> (any Expr)? {
+    private func pattern(from parts: [PatternPart]) -> any Expr? {
         guard parts.allSatisfy({ $0.isCopy == parts[0].isCopy }) else {
             return nil
         }

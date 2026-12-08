@@ -1327,7 +1327,7 @@ final class Decompiler {
        script object defines is named from there: `base of library`
        (see `LiteralPath.name`).
      */
-    func parentInitializer(_ parent: Value?, of table: ScriptTable, in slot: Int) -> (any Expr)? {
+    func parentInitializer(_ parent: Value?, of table: ScriptTable, in slot: Int) -> any Expr? {
         guard let parent else {
             return nil
         }

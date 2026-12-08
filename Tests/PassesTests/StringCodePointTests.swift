@@ -45,7 +45,7 @@ private func text(_ expression: any Expr?) -> String? {
  - `wrap`: gives the statements of the handler, from that `return` line.
  - `uses`: the `use` lines of the script.
  */
-private func rewritten(_ expression: any Expr, uses: [Use] = [], in wrap: (any Stmt) -> [any Stmt] = { [$0] }) -> (any Expr)? {
+private func rewritten(_ expression: any Expr, uses: [Use] = [], in wrap: (any Stmt) -> [any Stmt] = { [$0] }) -> any Expr? {
     let last = Return(value: expression)
     _ = Strings().rewrite(Script(uses: uses, handlers: [Handler(name: "t", body: wrap(last))]))
     return last.value
@@ -200,7 +200,7 @@ private func shape(_ expression: any Expr?) -> String {
     func shell(_ value: any Expr) -> CommandCall {
         standardCommand("do shell script", "sysoexec", DirectArgument(value: value))
     }
-    func direct(_ call: any Expr?) throws -> (any Expr)? {
+    func direct(_ call: any Expr?) throws -> any Expr? {
         let command = try #require(call as? CommandCall)
         return try #require(command.arguments[0] as? DirectArgument).value
     }
