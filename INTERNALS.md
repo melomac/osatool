@@ -7107,6 +7107,9 @@ there.
 | `TemplateSyntax`                        | the kinds of the text of a line: `label(_:)`, `value(_:label:)`, `Piece`      |
 | `sourceTokens(_:language:terminology:)` | a source text that is no compiled script → `[SourceToken]`                    |
 | `wrappedText(atPath:)`, `WrappedText`   | the data of a file where a source text can be: its `name`, its `bytes`        |
+| `TerminologyDictionary`                 | one dictionary: `name`, `bundleIdentifier`, `sources`, `isLanguage`, `isScriptingAddition`, `entries`, and `builtIn()`, `learned(from:)`, `saved(in:)`, `data(saving:)` |
+| `TerminologyEntry`                      | one word of a dictionary: `kind`, `name`, `code`, `detail`                    |
+| `ScriptingTerminology.init(_:)`         | the terminology of chosen dictionaries, and of no other one                   |
 
 * **The scripts of a file:** `init(examining:)` reads the start of a
   file to tell if it holds a script, so a program can call it for each
@@ -7125,6 +7128,17 @@ there.
   `TEXT` resource of a resource fork
   (`Sources/Toolbox/WrappedText.swift`). The bytes are given as they
   are: the program tells if they are text.
+* **The dictionaries:** The app shows the words of each dictionary,
+  and its user chooses the dictionaries that a script is read with
+  (`Sources/Toolbox/TerminologyDictionary.swift`). `builtIn()` gives
+  the dictionaries inside the program, `learned(from:)` reads the
+  definitions of applications as `osatool terminology learn` does, and
+  `data(saving:)` and `saved(in:)` keep what was learned in a file of
+  the same format ([10.8](#108-built-in-terminology)).
+  `ScriptingTerminology.init(_:)` makes the terminology of a list of
+  dictionaries (`Registry.init(dictionaries:)`). A dictionary that is
+  left out of the list gives no word, and the next one with its name
+  then gives all its own: two applications can have one name.
 
 ### 10.2 How `disassemble` works
 

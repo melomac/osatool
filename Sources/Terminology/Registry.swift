@@ -1553,21 +1553,55 @@ package struct Registry: Sendable {
                     + "\(BundledTerminology.segment),\(BundledTerminology.section) is missing",
             )
         }
-        let dictionaries = try TerminologyStore(data: bundled).dictionaries
-        var registry = Registry()
-        for dictionary in dictionaries where dictionary.name == languageDictionaryName {
-            registry.addLanguage(dictionary)
+        return try Registry(dictionaries: TerminologyStore(data: bundled).dictionaries)
+    }
+
+    /**
+     Creates the registry of chosen dictionaries. They give their words
+     in the order that `default()` tells, whatever their order in the
+     list:
+
+     1. the first dictionary of the language;
+     2. each dictionary of Standard Additions;
+     3. the others, in the order of the list.
+
+     A code keeps the first name it gets, and a dictionary with the
+     name of one that is there already is added to it (see `add`). So
+     a dictionary that is left out gives its place to the next one
+     with its name:
+
+     ```
+     Pages of the tool, Pages that was learned     the first one names a code, the second one the codes that are left
+     Pages that was learned, alone                 it names all its codes
+     ```
+
+     A list with no dictionary of the language makes a registry that
+     knows no word of the language. This is public on the branch
+     `app` only, through `ScriptingTerminology.init(_:)`: the app lets
+     its user choose the dictionaries.
+     */
+    package init(dictionaries: [ScriptingDictionary]) {
+        let language = dictionaries.firstIndex { $0.name == languageDictionaryName }
+        if let language {
+            self.addLanguage(dictionaries[language])
         }
-        for dictionary in dictionaries where dictionary.name == standardAdditionsName {
-            registry.add(dictionary)
-            // The name a script can use: `tell application "Standard Additions"` is not one, but a search by name is.
-            registry.dictionaries["Standard Additions"] = dictionary
-            registry.register("Standard Additions")
+        var others: [ScriptingDictionary] = []
+        for (index, dictionary) in dictionaries.enumerated() where index != language {
+            guard dictionary.name == standardAdditionsName else {
+                others.append(dictionary)
+                continue
+            }
+            let isFirst = self.dictionaries[standardAdditionsName] == nil
+            self.add(dictionary)
+            if isFirst {
+                // The name a script can use: `tell application "Standard Additions"` is not one, but a search by name is.
+                self.dictionaries["Standard Additions"] = dictionary
+                self.register("Standard Additions")
+            }
         }
-        for dictionary in dictionaries where dictionary.name != standardAdditionsName && dictionary.name != languageDictionaryName {
-            registry.add(dictionary)
+        for dictionary in others {
+            self.add(dictionary)
         }
-        return registry
     }
 }
 

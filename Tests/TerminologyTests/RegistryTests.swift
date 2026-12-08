@@ -1072,3 +1072,48 @@ private func renaming(_ name: String, identifier: String = "") throws -> Scripti
     #expect(registry.wordsThatTell(.name("One"), around: event, values: [], others: [.name("Three")]).command)
     #expect(!registry.wordsThatTell(.name("Two"), around: other, values: [], others: [.name("Three")]).command)
 }
+
+/** The dictionaries inside the tool, as its file has them. */
+private func bundledDictionaries() throws -> [ScriptingDictionary] {
+    try TerminologyStore(data: #require(BundledTerminology.store)).dictionaries
+}
+
+/** A registry of the dictionaries of the tool is the registry of the tool, whatever the order of the list. */
+@Test func `a registry of chosen dictionaries follows the order of the default one`() throws {
+    let bundled = try bundledDictionaries()
+    let standard = try Registry.default()
+    for dictionaries in [bundled, Array(bundled.reversed())] {
+        let registry = Registry(dictionaries: dictionaries)
+        #expect(registry.dictionaries.keys.sorted() == standard.dictionaries.keys.sorted())
+        #expect(registry.dictionary("Standard Additions") != nil)
+        #expect(registry.languageTerm("citm") == "text item")
+        // A word of Standard Additions is known everywhere, and a word of an application in its `tell` block.
+        #expect(registry.scriptCommand("sysoexec")?.name == "do shell script")
+        #expect(registry.term("brow") == nil)
+        #expect(registry.scoped(to: "Finder").term("brow") == "Finder window")
+    }
+}
+
+/** A dictionary that is left out gives no word, and the next one with its name gives all its own. */
+@Test func `a dictionary that is left out gives its place to the next one with its name`() throws {
+    let bundled = try bundledDictionaries()
+    // A dictionary that was learned: another word for a code of Finder, and a code that Finder does not have.
+    let learned = ScriptingDictionary(name: "Finder", terms: ["brow": "browser pane", "zzzz": "sleeper"])
+
+    let both = Registry(dictionaries: bundled + [learned]).scoped(to: "Finder")
+    #expect(both.term("brow") == "Finder window")
+    #expect(both.term("zzzz") == "sleeper")
+
+    let without = bundled.filter { $0.name != "Finder" }
+    #expect(Registry(dictionaries: without).scoped(to: "Finder").term("brow") == nil)
+
+    let alone = Registry(dictionaries: without + [learned]).scoped(to: "Finder")
+    #expect(alone.term("brow") == "browser pane")
+    #expect(alone.term("desk") == nil)
+
+    // Without Standard Additions, its words are known nowhere. Without the language, no word of the language is.
+    let bare = Registry(dictionaries: bundled.filter { $0.name != standardAdditionsName })
+    #expect(bare.scriptCommand("sysoexec") == nil)
+    #expect(bare.dictionary("Standard Additions") == nil)
+    #expect(Registry(dictionaries: bundled.filter { $0.name != languageDictionaryName }).languageTerm("citm") == nil)
+}
