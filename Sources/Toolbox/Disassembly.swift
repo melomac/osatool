@@ -66,9 +66,11 @@ public struct DisassemblyFunction: Sendable {
      The offset of the first byte of the code in the data that was
      given to `disassemble`. With the offset of an instruction, it is
      the place of the instruction in the file. `nil` for a function
-     that `disassemble` did not make.
+     that `disassemble` did not make, and for one whose code is not
+     bytes of the file as they are. Two functions that share their
+     code have one offset.
      */
-    package var codeOffset: Int?
+    public var codeOffset: Int?
 
     public init(
         offset: Int, name: String, arguments: String, owner: String = "", path: String = "",
@@ -371,10 +373,11 @@ extension Disassembly {
      and gives the text of each part with its kind. The range of a
      token counts bytes of UTF-8 in `text()`.
 
-     It is for a program of this package that draws the listing: the
-     command line prints it in colours.
+     It is for a program that draws the listing: the command line
+     prints it in colours, and the app draws it beside the source. It
+     is public on the branch `app` only.
      */
-    package func readTokens(_ body: (SourceToken, Substring) -> Void) {
+    public func readTokens(_ body: (SourceToken, Substring) -> Void) {
         let listing = self.listing()
         let utf8 = listing.text.utf8
         var index = utf8.startIndex

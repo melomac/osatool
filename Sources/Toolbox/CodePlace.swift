@@ -32,27 +32,27 @@ import AST
  A part of the source that is no code has no place: a comment, an
  empty line, a property, a `global` line.
  */
-package struct CodePlace: Sendable, Hashable {
-    package enum Kind: String, Sendable {
+public struct CodePlace: Sendable, Hashable {
+    public enum Kind: String, Sendable {
         /** A handler, from its first line to its last, or the statements of a script that are its run handler. */
         case handler
         case statement
     }
 
-    package var kind: Kind
+    public var kind: Kind
     /** Where the part is in the source text, in bytes of UTF-8: `sourceData[source]`. */
-    package var source: Range<Int>
-    /** The offset of the first byte of the code of the function in the script: what tells one function from another. */
-    package var function: Int
+    public var source: Range<Int>
+    /** The offset of the first byte of the code of the function in the script: what tells one function from another, but for two functions that share their code. */
+    public var function: Int
     /** The instructions, as offsets in the code of the function: from the first one to after the last one. */
-    package var code: Range<Int>
+    public var code: Range<Int>
 
     /** The instructions, as bytes of the script. */
-    package var bytes: Range<Int> {
+    public var bytes: Range<Int> {
         self.function + self.code.lowerBound ..< self.function + self.code.upperBound
     }
 
-    package init(kind: Kind, source: Range<Int>, function: Int, code: Range<Int>) {
+    public init(kind: Kind, source: Range<Int>, function: Int, code: Range<Int>) {
         self.kind = kind
         self.source = source
         self.function = function
@@ -60,7 +60,7 @@ package struct CodePlace: Sendable, Hashable {
     }
 }
 
-package extension DecompileResult {
+public extension DecompileResult {
     /**
      The parts of the source text that were made from code, in the
      order of the text. A part comes before the parts that are inside

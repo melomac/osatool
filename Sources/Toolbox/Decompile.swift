@@ -129,7 +129,7 @@ public struct DecompileResult: Sendable {
      from the start of that script. `nil` when the place of a stored
      script is not known.
      */
-    package var scriptRange: Range<Int>?
+    public var scriptRange: Range<Int>?
     /** The problems the tool recovered from. */
     public var diagnostics: [Diagnostic]
     /** True when the result comes from a script stored inside the input. */

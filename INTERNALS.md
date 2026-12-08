@@ -7264,9 +7264,10 @@ An annotation has the kind of what it is, where the code tells it:
   written as it is. No note says so: the listing is not text for a
   compiler.
 * **The JSON form** never has colours: it is for a program.
-* **The parts** are read by the command line alone
-  (`Disassembly.readTokens`). They are not part of what the library
-  gives to another program.
+* **The parts** are read by the command line and by the app
+  (`Disassembly.readTokens`). They are part of what the library gives
+  to another program on the branch `app` only: this branch is not
+  pushed to the public repository.
 
 A finding belongs to one function. It says where the code of that
 function is not the code of a compiler. Each finding is also a
@@ -7654,7 +7655,8 @@ follows the rule of [5.7](#57-characters-that-hide-text).
 source was read from, and where the code of each function is in the
 file. The library keeps this with the result of `decompile`
 (`DecompileResult.codePlaces`, in `Sources/Toolbox/CodePlace.swift`).
-It is not part of the public interface: its access level is `package`.
+It is part of the public interface on the branch `app` only: the app
+reads it, and this branch is not pushed to the public repository.
 
 A place is a part of the source text, with the code of that part:
 
