@@ -35,17 +35,24 @@
  An entry with no value shows bytes. The text of the tree writes the
  first ones, as a comment (`TemplateTree.listing`).
 
- The command line prints the tree in these kinds.
+ The command line prints the tree in these kinds, and the app draws
+ it in them. `TemplateSyntax` is public on the branch `app` only: this
+ branch is not pushed to the public repository.
  */
-enum TemplateSyntax {
+public enum TemplateSyntax {
     /** A part of a text that is of one kind. The parts of a text, one after the other, are the text. */
-    struct Piece: Equatable, Sendable {
-        var text: String
-        var kind: SourceToken.Kind
+    public struct Piece: Equatable, Sendable {
+        public var text: String
+        public var kind: SourceToken.Kind
+
+        public init(text: String, kind: SourceToken.Kind) {
+            self.text = text
+            self.kind = kind
+        }
     }
 
     /** The pieces of the name of a line. */
-    static func label(_ label: String) -> [Piece] {
+    public static func label(_ label: String) -> [Piece] {
         if self.isNote(label) {
             return [Piece(text: label, kind: .note)]
         }
@@ -75,7 +82,7 @@ enum TemplateSyntax {
     private static let textLabels: Set = ["Magic", "Component", "Shell line", "Bytes as UTF-16", "Text as characters", "Source text"]
 
     /** The pieces of the value of a line. `label`: the name of the line, which tells what some values are. */
-    static func value(_ value: String, label: String) -> [Piece] {
+    public static func value(_ value: String, label: String) -> [Piece] {
         if self.isNote(label) {
             return [Piece(text: value, kind: .note)]
         }

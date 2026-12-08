@@ -8462,8 +8462,9 @@ script has its `name` and its `tree`
 * **The library:** `templateTree(_:)`, in `Sources/Toolbox`, makes the
   tree, and `TemplateTree` writes it as text or as JSON. The tree is
   public on the branch `app` only: the app shows it, and this branch
-  is not pushed to the public repository. Its text and its JSON have
-  the access level `package`.
+  is not pushed to the public repository. So are `TemplateSyntax` and
+  `TemplateTree.preview(of:in:)`, which the app draws its lines with.
+  Its text and its JSON have the access level `package`.
 
 ### 10.10 Where to look
 

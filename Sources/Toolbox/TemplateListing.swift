@@ -195,8 +195,12 @@ extension TemplateTree {
         return out.marked()
     }
 
-    /** The first bytes of an entry: `fa de de ad`, and `…` when there are more. */
-    static func preview(of range: Range<Int>, in input: [UInt8]) -> String {
+    /**
+     The first bytes of an entry: `fa de de ad`, and `…` when there are
+     more. It is public on the branch `app` only: the app writes the
+     same bytes in its tree.
+     */
+    public static func preview(of range: Range<Int>, in input: [UInt8]) -> String {
         let shown = input[range.clamped(to: 0 ..< input.count)]
         let text = shown.prefix(self.previewCount).map { $0.hex(width: 2) }.joined(separator: " ")
         return shown.count > self.previewCount ? text + " …" : text
