@@ -97,8 +97,8 @@ private func look(_ attributes: [NSAttributedString.Key: Any]) -> String {
 @MainActor
 private func stylesByLook(_ language: OSALanguage) throws -> [String: [AppleStyle]] {
     var copied: Unmanaged<CFArray>?
-    try #require(ASCopySourceAttributes(language.componentInstance, &copied) == noErr)
-    let found = try #require(copied?.takeRetainedValue() as? [[String: Any]])
+    try #require(unsafe ASCopySourceAttributes(language.componentInstance, &copied) == noErr)
+    let found = try #require(unsafe copied?.takeRetainedValue() as? [[String: Any]])
     try #require(found.count == appleStyles.count, "the formatter has \(found.count) styles")
     var styles: [String: [AppleStyle]] = [:]
     for (style, attributes) in zip(appleStyles, found) {
@@ -133,15 +133,15 @@ private func forms(
 ) throws -> (apple: [(label: [AppleStyle], text: String)], tool: [(label: SourceToken.Kind, text: String)])? {
     let script = OSAScript(source: source, language: language)
     var refused: NSDictionary?
-    guard script.compileAndReturnError(&refused), let formatted = script.richTextSource else {
+    guard unsafe script.compileAndReturnError(&refused), let formatted = script.richTextSource else {
         return nil
     }
     var apple: [(label: [AppleStyle], text: String)] = []
-    formatted.enumerateAttributes(in: NSRange(location: 0, length: formatted.length)) { attributes, range, _ in
+    unsafe formatted.enumerateAttributes(in: NSRange(location: 0, length: formatted.length)) { attributes, range, _ in
         apple.append((styles[look(attributes)] ?? [], (formatted.string as NSString).substring(with: range)))
     }
     var failed: NSDictionary?
-    let data = try #require(script.compiledData(forType: "scpt", using: [], error: &failed), "\(String(describing: failed))")
+    let data = try #require(unsafe script.compiledData(forType: "scpt", using: [], error: &failed), "\(String(describing: failed))")
     var tool: [(label: SourceToken.Kind, text: String)] = []
     try decompile(data).readTokens { token, text in
         tool.append((token.kind, String(text)))

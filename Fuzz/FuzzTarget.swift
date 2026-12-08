@@ -29,8 +29,8 @@ import OSAToolbox
  */
 @_cdecl("LLVMFuzzerTestOneInput")
 public func fuzzOneInput(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CInt {
-    let input: [UInt8] = if let start, count > 0 {
-        Array(UnsafeBufferPointer(start: start, count: count))
+    let input: [UInt8] = if let start = unsafe start, count > 0 {
+        unsafe Array(UnsafeBufferPointer(start: start, count: count))
     } else {
         []
     }

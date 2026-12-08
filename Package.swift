@@ -46,30 +46,52 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.0"),
     ],
     targets: [
-        .target(name: "Extensions"),
-        .target(name: "Forks", dependencies: ["Extensions"]),
-        .target(name: "FAS", dependencies: ["Extensions"]),
-        .target(name: "Bytecode", dependencies: ["Extensions"]),
-        .target(name: "ControlFlow", dependencies: ["Bytecode", "Extensions"]),
+        .target(name: "Extensions", swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .target(name: "Forks", dependencies: ["Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .target(name: "FAS", dependencies: ["Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .target(name: "Bytecode", dependencies: ["Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .target(name: "ControlFlow", dependencies: ["Bytecode", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
         .target(
             name: "Model", dependencies: ["FAS", "Extensions"],
-            path: "Sources", exclude: sourceFolders, sources: ["Model.swift"],
+            path: "Sources", exclude: sourceFolders, sources: ["Model.swift"], swiftSettings: [
+                .strictMemorySafety(),
+            ],
         ),
         // The linker copies the terminology into the section (__DATA_CONST,__sref)
         // of every program that holds this target: see Bundled.swift.
         .target(
             name: "Terminology",
             dependencies: ["Extensions"],
+            swiftSettings: [
+                .strictMemorySafety(),
+            ],
             linkerSettings: [.unsafeFlags([
                 "-Xlinker", "-sectcreate", "-Xlinker", "__DATA_CONST", "-Xlinker", "__sref",
                 "-Xlinker", "\(Context.packageDirectory)/Terminology/terminology.sref",
             ])],
         ),
-        .target(name: "AST", dependencies: ["Terminology", "Extensions"]),
-        .target(name: "Passes", dependencies: ["AST", "Terminology", "Extensions"]),
+        .target(name: "AST", dependencies: ["Terminology", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .target(name: "Passes", dependencies: ["AST", "Terminology", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
         .target(
             name: "Decompilation",
             dependencies: ["AST", "Bytecode", "ControlFlow", "FAS", "Model", "Terminology", "Extensions"],
+            swiftSettings: [
+                .strictMemorySafety(),
+            ],
         ),
         // The linker copies the template for Hex Fiend into the section
         // (__DATA_CONST,__template) of every program that holds this target:
@@ -79,6 +101,9 @@ let package = Package(
             name: "OSAToolbox",
             dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Passes", "Terminology", "Extensions"],
             path: "Sources/Toolbox",
+            swiftSettings: [
+                .strictMemorySafety(),
+            ],
             linkerSettings: [.unsafeFlags([
                 "-Xlinker", "-sectcreate", "-Xlinker", "__DATA_CONST", "-Xlinker", "__template",
                 "-Xlinker", "\(Context.packageDirectory)/Templates/AppleScript Compiled.tcl",
@@ -91,22 +116,48 @@ let package = Package(
                 "OSAToolbox", "Terminology", "Extensions",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
+            swiftSettings: [
+                .strictMemorySafety(),
+            ],
         ),
 
         // Tests. `TestSupport` gives every test target access to Tests/testdata.
-        .target(name: "TestSupport", path: "Tests", exclude: testFolders, sources: ["TestData.swift"]),
-        .testTarget(name: "ExtensionsTests", dependencies: ["Extensions"]),
-        .testTarget(name: "ForksTests", dependencies: ["Forks", "Extensions", "TestSupport"]),
-        .testTarget(name: "FASTests", dependencies: ["FAS", "Extensions", "TestSupport"]),
-        .testTarget(name: "BytecodeTests", dependencies: ["Bytecode", "Extensions", "TestSupport"]),
-        .testTarget(name: "ControlFlowTests", dependencies: ["ControlFlow", "Bytecode", "Extensions"]),
-        .testTarget(name: "ModelTests", dependencies: ["Model", "FAS", "Extensions", "TestSupport"]),
-        .testTarget(name: "TerminologyTests", dependencies: ["Terminology", "Extensions"]),
-        .testTarget(name: "ASTTests", dependencies: ["AST", "Terminology", "Extensions"]),
-        .testTarget(name: "PassesTests", dependencies: ["Passes", "AST", "Terminology", "Extensions"]),
+        .target(name: "TestSupport", path: "Tests", exclude: testFolders, sources: ["TestData.swift"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "ExtensionsTests", dependencies: ["Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "ForksTests", dependencies: ["Forks", "Extensions", "TestSupport"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "FASTests", dependencies: ["FAS", "Extensions", "TestSupport"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "BytecodeTests", dependencies: ["Bytecode", "Extensions", "TestSupport"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "ControlFlowTests", dependencies: ["ControlFlow", "Bytecode", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "ModelTests", dependencies: ["Model", "FAS", "Extensions", "TestSupport"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "TerminologyTests", dependencies: ["Terminology", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "ASTTests", dependencies: ["AST", "Terminology", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
+        .testTarget(name: "PassesTests", dependencies: ["Passes", "AST", "Terminology", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
         .testTarget(
             name: "DecompilationTests",
             dependencies: ["Decompilation", "AST", "Bytecode", "FAS", "Model", "Terminology", "Extensions"],
+            swiftSettings: [
+                .strictMemorySafety(),
+            ],
         ),
         // The tests of the library and of the commands of the tool.
         .testTarget(
@@ -115,6 +166,9 @@ let package = Package(
                 "OSAToolbox", "osatool", "AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Terminology", "Extensions",
                 "TestSupport",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            swiftSettings: [
+                .strictMemorySafety(),
             ],
         ),
     ],
@@ -140,7 +194,7 @@ if Context.environment["OSATOOL_FUZZ"] != nil {
         path: "Fuzz",
         exclude: fuzzData + ["BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift", "ContainerFuzzTarget.swift"],
         sources: ["FuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"])],
+        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
     ))
     package.products.append(.executable(name: "osatool-fuzz-bytecode", targets: ["osatool-fuzz-bytecode"]))
     package.targets.append(.executableTarget(
@@ -149,7 +203,7 @@ if Context.environment["OSATOOL_FUZZ"] != nil {
         path: "Fuzz",
         exclude: fuzzData + ["FuzzTarget.swift", "TerminologyFuzzTarget.swift", "ContainerFuzzTarget.swift"],
         sources: ["BytecodeFuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"])],
+        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
     ))
     package.products.append(.executable(name: "osatool-fuzz-terminology", targets: ["osatool-fuzz-terminology"]))
     package.targets.append(.executableTarget(
@@ -158,7 +212,7 @@ if Context.environment["OSATOOL_FUZZ"] != nil {
         path: "Fuzz",
         exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift", "ContainerFuzzTarget.swift"],
         sources: ["TerminologyFuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"])],
+        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
     ))
     package.products.append(.executable(name: "osatool-fuzz-containers", targets: ["osatool-fuzz-containers"]))
     package.targets.append(.executableTarget(
@@ -167,6 +221,6 @@ if Context.environment["OSATOOL_FUZZ"] != nil {
         path: "Fuzz",
         exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift"],
         sources: ["ContainerFuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"])],
+        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
     ))
 }

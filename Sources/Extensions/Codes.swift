@@ -69,7 +69,7 @@ package struct Code4: Hashable, Sendable {
 extension Code4: ExpressibleByStringLiteral {
     package init(stringLiteral value: StaticString) {
         assert(value.utf8CodeUnitCount == 4, "a four-character code needs four bytes")
-        self.init(bytes: UnsafeBufferPointer(start: value.utf8Start, count: value.utf8CodeUnitCount))
+        unsafe self.init(bytes: UnsafeBufferPointer(start: value.utf8Start, count: value.utf8CodeUnitCount))
     }
 }
 
@@ -163,7 +163,7 @@ package struct EventCode: Hashable, Sendable {
 extension EventCode: ExpressibleByStringLiteral {
     package init(stringLiteral value: StaticString) {
         assert(value.utf8CodeUnitCount == 8, "an eight-character code needs eight bytes")
-        self.init(bytes: UnsafeBufferPointer(start: value.utf8Start, count: value.utf8CodeUnitCount))
+        unsafe self.init(bytes: UnsafeBufferPointer(start: value.utf8Start, count: value.utf8CodeUnitCount))
     }
 }
 

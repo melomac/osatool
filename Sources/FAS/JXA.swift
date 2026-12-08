@@ -180,7 +180,7 @@ package func javaScriptSource(_ input: [UInt8], limits: Limits = Limits()) throw
 private func javaScriptSource(inPropertyList propertyList: ArraySlice<UInt8>, at offset: Int) throws -> String {
     // Foundation says what is wrong with words of the file: its text is not printed.
     // `options: []` asks for values that cannot change: an object used many times is made once.
-    guard let value = try? PropertyListSerialization.propertyList(from: Data(propertyList), options: [], format: nil) else {
+    guard let value = try? unsafe PropertyListSerialization.propertyList(from: Data(propertyList), options: [], format: nil) else {
         throw ScriptError("read JXA property list at 0x\(offset.hex): damaged property list")
     }
     // A dictionary of the binary form can have keys that are not text.

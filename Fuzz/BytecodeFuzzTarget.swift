@@ -59,12 +59,12 @@ import Terminology
 @_cdecl("LLVMFuzzerTestOneInput")
 public func fuzzBytecode(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CInt {
     guard
-        let start,
+        let start = unsafe start,
         count > 1
     else {
         return 0
     }
-    let input = Array(UnsafeBufferPointer(start: start, count: count))
+    let input = unsafe Array(UnsafeBufferPointer(start: start, count: count))
     let variables = (0 ..< Int(input[0] & 7)).map { Value.bytes(Array("v\($0)".utf8)) }
     let code = Array(input.dropFirst())
     // The tool reads a script on a thread with a large stack: so does this.
@@ -84,7 +84,7 @@ private func check(_ condition: Bool, _ message: @autoclosure () -> String) {
 
 /** The whole number that a literal of the function is, as `Function.wholeNumber` gives it. */
 private func number(_ index: Int) -> Int? {
-    if literals.indices.contains(index), case let .integer(value) = literals[index] {
+    if unsafe literals.indices.contains(index), case let .integer(value) = unsafe literals[index] {
         return Int(exactly: value)
     }
     return nil
@@ -118,7 +118,7 @@ private func checkCode(_ code: [UInt8]) {
 }
 
 private func rebuild(_ code: [UInt8], _ variables: [Value]) {
-    let vector = functionVector("f", variables: variables, literals: literals, code: code)
+    let vector = unsafe functionVector("f", variables: variables, literals: literals, code: code)
     guard let function = Function(offset: 2, vector: vector) else {
         return
     }

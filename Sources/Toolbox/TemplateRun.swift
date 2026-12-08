@@ -26,7 +26,7 @@ enum BundledTemplate {
     static let section = "__template"
 
     /** The text of the template. It is `nil` in a program that was linked without the section. */
-    static let text: String? = Data(machOSection: section, segment: BundledTerminology.segment).map { String(decoding: $0, as: UTF8.self) }
+    static let text: String? = unsafe Data(machOSection: section, segment: BundledTerminology.segment).map { String(decoding: $0, as: UTF8.self) }
 }
 
 extension TemplateTree {
@@ -103,6 +103,7 @@ extension TemplateTree {
  `Package.swift`): a program that holds the library starts without
  Tcl too, and only the tree is missing (`isAvailable`).
  */
+@safe
 final class TemplateRun {
     private let data: [UInt8]
     /** The place of the next read. A template can move it out of the file: a read fails then. */
@@ -111,6 +112,7 @@ final class TemplateRun {
     /** The sections that are open, the last one inside the others. The first one is the top of the tree, and is no section. */
     private var open = [Section(label: "", isCollapsed: false)]
     private var count = 0
+    /** The interpreter of the run: `init` makes it, and `deinit` deletes it. */
     private let interpreter: UnsafeMutablePointer<Tcl_Interp>
     /** What each command of Tcl calls: kept for the time of the run. */
     private var bindings: [Binding] = []
@@ -123,7 +125,7 @@ final class TemplateRun {
     private let maximumCount: Int
 
     /** True when the system has Tcl. `RTLD_DEFAULT` is -2: every library that the program loaded is searched. */
-    static let isAvailable = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "Tcl_CreateInterp") != nil
+    static let isAvailable = unsafe dlsym(UnsafeMutableRawPointer(bitPattern: -2), "Tcl_CreateInterp") != nil
 
     /** A section that is not closed yet. */
     private final class Section {
@@ -177,10 +179,10 @@ final class TemplateRun {
      */
     private static let isLibraryReady: Bool = {
         var before = sigaction()
-        let isKnown = sigaction(SIGPIPE, nil, &before) == 0
-        Tcl_FindExecutable(CommandLine.arguments.first ?? "")
+        let isKnown = unsafe sigaction(SIGPIPE, nil, &before) == 0
+        unsafe Tcl_FindExecutable(CommandLine.arguments.first ?? "")
         if isKnown {
-            sigaction(SIGPIPE, &before, nil)
+            unsafe sigaction(SIGPIPE, &before, nil)
         }
         return true
     }()
@@ -190,37 +192,37 @@ final class TemplateRun {
         self.data = data
         self.seconds = seconds
         self.maximumCount = maximumCount
-        self.interpreter = Tcl_CreateInterp()
+        unsafe self.interpreter = unsafe Tcl_CreateInterp()
         // The scripts of the library of Tcl: the template runs also when they are not found.
-        _ = Tcl_Init(self.interpreter)
+        _ = unsafe Tcl_Init(self.interpreter)
         for command in Command.allCases {
             let binding = Binding(run: self, command: command)
             self.bindings.append(binding)
-            Tcl_CreateObjCommand(self.interpreter, command.rawValue, runCommand, Unmanaged.passUnretained(binding).toOpaque(), nil)
+            unsafe Tcl_CreateObjCommand(self.interpreter, command.rawValue, runCommand, Unmanaged.passUnretained(binding).toOpaque(), nil)
         }
     }
 
     deinit {
-        Tcl_DeleteInterp(self.interpreter)
+        unsafe Tcl_DeleteInterp(self.interpreter)
         Tcl_FinalizeThread()
     }
 
     /** Runs the template, and gives the tree that it made. */
     func tree(of script: String) -> TemplateTree {
         var limit = Tcl_Time()
-        Tcl_GetTime(&limit)
+        unsafe Tcl_GetTime(&limit)
         limit.sec += self.seconds
-        Tcl_LimitSetTime(self.interpreter, &limit)
-        Tcl_LimitTypeSet(self.interpreter, TCL_LIMIT_TIME)
+        unsafe Tcl_LimitSetTime(self.interpreter, &limit)
+        unsafe Tcl_LimitTypeSet(self.interpreter, TCL_LIMIT_TIME)
 
-        let status = Tcl_EvalEx(self.interpreter, script, Int32(script.utf8.count), 0)
+        let status = unsafe Tcl_EvalEx(self.interpreter, script, Int32(script.utf8.count), 0)
         // The sections that the template left open are closed.
         while self.open.count > 1 {
             self.closeSection()
         }
         if status != TCL_OK {
             // The first line says what failed; the lines after it are the calls of Tcl around it.
-            let message = String(cString: Tcl_GetStringResult(self.interpreter))
+            let message = unsafe String(cString: Tcl_GetStringResult(self.interpreter))
             self.open[0].children.append(TemplateNode(label: "Error", value: message, range: nil))
             self.count += 1
         }
@@ -267,20 +269,20 @@ final class TemplateRun {
 
     private func text(_ value: Value) -> String {
         var length: Int32 = 0
-        guard let start = Tcl_GetStringFromObj(value, &length) else {
+        guard let start = unsafe Tcl_GetStringFromObj(value, &length) else {
             return ""
         }
-        return String(decoding: UnsafeRawBufferPointer(start: start, count: Int(length)), as: UTF8.self)
+        return unsafe String(decoding: UnsafeRawBufferPointer(start: start, count: Int(length)), as: UTF8.self)
     }
 
     /** A whole number, or `nil` with the error of Tcl. */
     private func number(_ value: Value) -> Int? {
         var number = 0
-        return Tcl_GetLongFromObj(self.interpreter, value, &number) == TCL_OK ? number : nil
+        return unsafe Tcl_GetLongFromObj(self.interpreter, value, &number) == TCL_OK ? number : nil
     }
 
     private func fail(_ message: String) -> Int32 {
-        Tcl_SetObjResult(self.interpreter, Tcl_NewStringObj(message, -1))
+        unsafe Tcl_SetObjResult(self.interpreter, Tcl_NewStringObj(message, -1))
         return TCL_ERROR
     }
 
@@ -296,21 +298,21 @@ final class TemplateRun {
 
     fileprivate func perform(_ command: Command, _ arguments: [UnsafeMutablePointer<Tcl_Obj>?]) -> Int32 {
         switch command {
-        case .uint8, .byte: return self.readNumber(command, arguments, size: 1, isSigned: false)
-        case .int8: return self.readNumber(command, arguments, size: 1, isSigned: true)
-        case .uint16: return self.readNumber(command, arguments, size: 2, isSigned: false)
-        case .int16: return self.readNumber(command, arguments, size: 2, isSigned: true)
-        case .uint32: return self.readNumber(command, arguments, size: 4, isSigned: false)
-        case .int32: return self.readNumber(command, arguments, size: 4, isSigned: true)
-        case .uint64: return self.readNumber(command, arguments, size: 8, isSigned: false)
-        case .int64: return self.readNumber(command, arguments, size: 8, isSigned: true)
-        case .float: return self.readNumber(command, arguments, size: 4, isSigned: true, isReal: true)
-        case .double: return self.readNumber(command, arguments, size: 8, isSigned: true, isReal: true)
-        case .bytes: return self.readBytes(command, arguments)
-        case .entry: return self.addEntry(command, arguments)
-        case .section: return self.openSection(command, arguments)
+        case .uint8, .byte: return unsafe self.readNumber(command, arguments, size: 1, isSigned: false)
+        case .int8: return unsafe self.readNumber(command, arguments, size: 1, isSigned: true)
+        case .uint16: return unsafe self.readNumber(command, arguments, size: 2, isSigned: false)
+        case .int16: return unsafe self.readNumber(command, arguments, size: 2, isSigned: true)
+        case .uint32: return unsafe self.readNumber(command, arguments, size: 4, isSigned: false)
+        case .int32: return unsafe self.readNumber(command, arguments, size: 4, isSigned: true)
+        case .uint64: return unsafe self.readNumber(command, arguments, size: 8, isSigned: false)
+        case .int64: return unsafe self.readNumber(command, arguments, size: 8, isSigned: true)
+        case .float: return unsafe self.readNumber(command, arguments, size: 4, isSigned: true, isReal: true)
+        case .double: return unsafe self.readNumber(command, arguments, size: 8, isSigned: true, isReal: true)
+        case .bytes: return unsafe self.readBytes(command, arguments)
+        case .entry: return unsafe self.addEntry(command, arguments)
+        case .section: return unsafe self.openSection(command, arguments)
         case .endsection:
-            guard arguments.count == 1 else {
+            guard unsafe arguments.count == 1 else {
                 return self.failArguments(command, "")
             }
             guard self.open.count > 1 else {
@@ -318,19 +320,19 @@ final class TemplateRun {
             }
             self.closeSection()
         case .sectionname, .sectionvalue:
-            guard arguments.count == 2 else {
+            guard unsafe arguments.count == 2 else {
                 return self.failArguments(command, "value")
             }
             guard self.open.count > 1 else {
                 return self.fail("No active section.")
             }
             if command == .sectionname {
-                self.open[self.open.count - 1].label = self.text(arguments[1])
+                self.open[self.open.count - 1].label = unsafe self.text(arguments[1])
             } else {
-                self.open[self.open.count - 1].value = self.text(arguments[1])
+                self.open[self.open.count - 1].value = unsafe self.text(arguments[1])
             }
         case .sectioncollapse:
-            guard arguments.count == 1 else {
+            guard unsafe arguments.count == 1 else {
                 return self.failArguments(command, "")
             }
             guard self.open.count > 1 else {
@@ -338,20 +340,20 @@ final class TemplateRun {
             }
             self.open[self.open.count - 1].isCollapsed = true
         case .pos, .len:
-            guard arguments.count == 1 else {
+            guard unsafe arguments.count == 1 else {
                 return self.failArguments(command, "")
             }
-            Tcl_SetObjResult(self.interpreter, Tcl_NewWideIntObj(Tcl_WideInt(command == .pos ? self.position : self.data.count)))
+            unsafe Tcl_SetObjResult(self.interpreter, Tcl_NewWideIntObj(Tcl_WideInt(command == .pos ? self.position : self.data.count)))
         case .end:
-            guard arguments.count == 1 else {
+            guard unsafe arguments.count == 1 else {
                 return self.failArguments(command, "")
             }
-            Tcl_SetObjResult(self.interpreter, Tcl_NewBooleanObj(self.position >= self.data.count ? 1 : 0))
+            unsafe Tcl_SetObjResult(self.interpreter, Tcl_NewBooleanObj(self.position >= self.data.count ? 1 : 0))
         case .goto, .move:
-            guard arguments.count == 2 else {
+            guard unsafe arguments.count == 2 else {
                 return self.failArguments(command, command == .goto ? "offset" : "len")
             }
-            guard let number = self.number(arguments[1]) else {
+            guard let number = unsafe self.number(arguments[1]) else {
                 return TCL_ERROR
             }
             if command == .move {
@@ -361,13 +363,13 @@ final class TemplateRun {
                 self.position = number < 0 ? self.data.count.addingReportingOverflow(number).partialValue : number
             }
         case .bigEndian, .littleEndian:
-            guard arguments.count == 1 else {
+            guard unsafe arguments.count == 1 else {
                 return self.failArguments(command, "")
             }
             self.isBigEndian = command == .bigEndian
         case .minimumVersion:
             // The commands are those of Hex Fiend 2.18: a template that asks for a version is not refused.
-            guard arguments.count == 2 else {
+            guard unsafe arguments.count == 2 else {
                 return self.failArguments(command, "major[.minor[.patch]]")
             }
         }
@@ -378,8 +380,8 @@ final class TemplateRun {
     private func readNumber(_ command: Command, _ arguments: [UnsafeMutablePointer<Tcl_Obj>?], size: Int, isSigned: Bool, isReal: Bool = false) -> Int32 {
         var label: String?
         var isHexadecimal = false
-        for argument in arguments.dropFirst() {
-            let text = self.text(argument)
+        for unsafe argument in unsafe arguments.dropFirst() {
+            let text = unsafe self.text(argument)
             if text == "-hex", !isSigned {
                 isHexadecimal = true
             } else if text.hasPrefix("-") {
@@ -402,20 +404,20 @@ final class TemplateRun {
         let result: Value
         if isReal {
             let real = size == 4 ? Double(Float(bitPattern: UInt32(bits))) : Double(bitPattern: bits)
-            shown = String(format: size == 4 ? "%.9g" : "%.17g", real)
-            result = Tcl_NewDoubleObj(real)
+            shown = unsafe String(format: size == 4 ? "%.9g" : "%.17g", real)
+            unsafe result = unsafe Tcl_NewDoubleObj(real)
         } else if isSigned {
             let empty = UInt64(64 - 8 * size)
             let signed = Int64(bitPattern: bits << empty) >> Int64(empty)
             shown = String(signed)
-            result = Tcl_NewWideIntObj(Tcl_WideInt(signed))
+            unsafe result = unsafe Tcl_NewWideIntObj(Tcl_WideInt(signed))
         } else {
             shown = isHexadecimal ? "0x" + String(bits, radix: 16, uppercase: true) : String(bits)
             // A number of 64 bits without a sign can be more than what Tcl keeps in 64 bits: Tcl is given its digits, as Hex Fiend gives them.
-            result = size == 8 ? Tcl_NewStringObj(String(bits), -1) : Tcl_NewWideIntObj(Tcl_WideInt(Int64(bitPattern: bits)))
+            unsafe result = unsafe size == 8 ? Tcl_NewStringObj(String(bits), -1) : Tcl_NewWideIntObj(Tcl_WideInt(Int64(bitPattern: bits)))
         }
         // The interpreter is given the value first: it then frees the value when the tree is full.
-        Tcl_SetObjResult(self.interpreter, result)
+        unsafe Tcl_SetObjResult(self.interpreter, result)
         if let label, !self.add(label, shown, bytes: start ..< start + size) {
             return self.failTree()
         }
@@ -423,14 +425,14 @@ final class TemplateRun {
     }
 
     private func readBytes(_ command: Command, _ arguments: [UnsafeMutablePointer<Tcl_Obj>?]) -> Int32 {
-        guard arguments.count == 2 || arguments.count == 3 else {
+        guard unsafe arguments.count == 2 || arguments.count == 3 else {
             return self.failArguments(command, "len ?label?")
         }
         // A template can move the place far in front of the file: the count is then more than a number holds.
         let left = self.data.count.subtractingReportingOverflow(self.position)
         var count = left.overflow ? Int.max : max(left.partialValue, 0)
-        if self.text(arguments[1]) != "eof" {
-            guard let number = self.number(arguments[1]) else {
+        if unsafe self.text(arguments[1]) != "eof" {
+            guard let number = unsafe self.number(arguments[1]) else {
                 return TCL_ERROR
             }
             guard number > 0 else {
@@ -442,30 +444,30 @@ final class TemplateRun {
         guard let bytes = self.take(count), bytes.count <= Int(Int32.max) else {
             return self.fail("Failed to read \(count) bytes")
         }
-        if arguments.count == 3, !self.add(self.text(arguments[2]), nil, bytes: start ..< start + count) {
+        if unsafe arguments.count == 3, unsafe !self.add(self.text(arguments[2]), nil, bytes: start ..< start + count) {
             return self.failTree()
         }
         bytes.withUnsafeBufferPointer { buffer in
-            Tcl_SetObjResult(self.interpreter, Tcl_NewByteArrayObj(buffer.baseAddress, Int32(buffer.count)))
+            unsafe Tcl_SetObjResult(self.interpreter, Tcl_NewByteArrayObj(buffer.baseAddress, Int32(buffer.count)))
         }
         return TCL_OK
     }
 
     private func addEntry(_ command: Command, _ arguments: [UnsafeMutablePointer<Tcl_Obj>?]) -> Int32 {
-        guard (3 ... 5).contains(arguments.count) else {
+        guard unsafe (3 ... 5).contains(arguments.count) else {
             return self.failArguments(command, "label value ?length ?offset??")
         }
         var bytes: Range<Int>?
-        if arguments.count >= 4 {
-            guard let length = self.number(arguments[3]) else {
+        if unsafe arguments.count >= 4 {
+            guard let length = unsafe self.number(arguments[3]) else {
                 return TCL_ERROR
             }
             guard length > 0 else {
                 return self.fail("Length must be greater than 0, but was \(length).")
             }
             var start = self.position
-            if arguments.count == 5 {
-                guard let offset = self.number(arguments[4]) else {
+            if unsafe arguments.count == 5 {
+                guard let offset = unsafe self.number(arguments[4]) else {
                     return TCL_ERROR
                 }
                 guard offset >= 0 else {
@@ -476,30 +478,30 @@ final class TemplateRun {
             let end = start.addingReportingOverflow(length)
             bytes = start ..< (end.overflow || end.partialValue < start ? start : end.partialValue)
         }
-        return self.add(self.text(arguments[1]), self.text(arguments[2]), bytes: bytes) ? TCL_OK : self.failTree()
+        return unsafe self.add(self.text(arguments[1]), self.text(arguments[2]), bytes: bytes) ? TCL_OK : self.failTree()
     }
 
     private func openSection(_ command: Command, _ arguments: [UnsafeMutablePointer<Tcl_Obj>?]) -> Int32 {
-        var rest = arguments.dropFirst()
+        var rest = unsafe arguments.dropFirst()
         var isCollapsed = false
-        if let first = rest.first, self.text(first) == "-collapsed" {
+        if let first = unsafe rest.first, unsafe self.text(first) == "-collapsed" {
             isCollapsed = true
-            rest = rest.dropFirst()
+            unsafe rest = unsafe rest.dropFirst()
         }
-        guard rest.count == 1 || rest.count == 2 else {
+        guard unsafe rest.count == 1 || rest.count == 2 else {
             return self.failArguments(command, "?-collapsed? label ?body?")
         }
         guard self.count < self.maximumCount else {
             return self.failTree()
         }
         self.count += 1
-        self.open.append(Section(label: self.text(rest[rest.startIndex]), isCollapsed: isCollapsed))
-        guard rest.count == 2 else {
+        unsafe self.open.append(Section(label: self.text(rest[rest.startIndex]), isCollapsed: isCollapsed))
+        guard unsafe rest.count == 2 else {
             return TCL_OK
         }
         // With a body, the section is closed when the body ends, also when it fails.
         let depth = self.open.count
-        let status = Tcl_EvalObjEx(self.interpreter, rest[rest.startIndex + 1], 0)
+        let status = unsafe Tcl_EvalObjEx(self.interpreter, rest[rest.startIndex + 1], 0)
         if self.open.count >= depth {
             while self.open.count > depth {
                 self.closeSection()
@@ -514,9 +516,9 @@ final class TemplateRun {
 
 /** What Tcl calls for each command of a template: the command of the run that its data names. */
 private let runCommand: @convention(c) (ClientData?, UnsafeMutablePointer<Tcl_Interp>?, Int32, UnsafePointer<UnsafeMutablePointer<Tcl_Obj>?>?) -> Int32 = { data, _, count, values in
-    guard let data, let values, count > 0 else {
+    guard let data = unsafe data, let values = unsafe values, count > 0 else {
         return TCL_ERROR
     }
-    let binding = Unmanaged<TemplateRun.Binding>.fromOpaque(data).takeUnretainedValue()
-    return binding.run.perform(binding.command, Array(UnsafeBufferPointer(start: values, count: Int(count))))
+    let binding = unsafe Unmanaged<TemplateRun.Binding>.fromOpaque(data).takeUnretainedValue()
+    return unsafe binding.run.perform(binding.command, Array(UnsafeBufferPointer(start: values, count: Int(count))))
 }

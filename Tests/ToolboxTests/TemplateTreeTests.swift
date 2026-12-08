@@ -221,8 +221,8 @@ private func run(template: String, on bytes: [UInt8] = [], seconds: Int = 5, max
     var bytes: [UInt8] = []
     var template = ""
     for (index, real) in reals.enumerated() {
-        bytes += withUnsafeBytes(of: real.bitPattern.littleEndian, Array.init)
-        bytes += withUnsafeBytes(of: Float(real).bitPattern.littleEndian, Array.init)
+        bytes += unsafe withUnsafeBytes(of: real.bitPattern.littleEndian, Array.init)
+        bytes += unsafe withUnsafeBytes(of: Float(real).bitPattern.littleEndian, Array.init)
         template += "double d\(index)\nfloat f\(index)\n"
     }
     let whole: [UInt8] = [0, 1, 0x7f, 0x80, 0xfe, 0xff, 0x12, 0x34]

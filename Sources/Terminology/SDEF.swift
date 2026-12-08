@@ -152,7 +152,7 @@ package func parseSDEFDocument(
 ) throws -> (dictionary: ScriptingDictionary, includes: [String]) {
     let builder = XMLTreeBuilder()
     let parser = XMLParser(data: data)
-    parser.delegate = builder
+    unsafe parser.delegate = builder
     parser.shouldProcessNamespaces = false
     parser.shouldResolveExternalEntities = false
     if !parser.parse() || builder.root == nil {

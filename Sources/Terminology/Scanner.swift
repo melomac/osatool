@@ -204,7 +204,7 @@ func definitionFiles(under paths: [String]) -> (files: [String], problems: [Stri
                 let target = (path as NSString).resolvingSymlinksInPath
                 var isDirectory: ObjCBool = false
                 let isSearched = walked.contains { target == $0 || target.hasPrefix($0 + "/") }
-                if !isSearched, manager.fileExists(atPath: target, isDirectory: &isDirectory), isDirectory.boolValue {
+                if !isSearched, unsafe manager.fileExists(atPath: target, isDirectory: &isDirectory), isDirectory.boolValue {
                     walk(path)
                 }
             }
@@ -213,7 +213,7 @@ func definitionFiles(under paths: [String]) -> (files: [String], problems: [Stri
 
     for path in paths {
         var isDirectory: ObjCBool = false
-        guard manager.fileExists(atPath: path, isDirectory: &isDirectory) else {
+        guard unsafe manager.fileExists(atPath: path, isDirectory: &isDirectory) else {
             problems.append("\(path): no such file or directory")
             continue
         }
@@ -311,7 +311,7 @@ package extension String {
         let file = (self as NSString).appendingPathComponent("Contents/Info.plist")
         guard
             let data = try? file.definitionFileData(),
-            let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+            let list = try? unsafe PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else {
             return ("", "")
         }

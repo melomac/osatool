@@ -41,7 +41,7 @@ package enum BundledTerminology {
      The content of the section: a terminology store, as a zlib stream.
      It is `nil` in a program that was linked without the section.
      */
-    package static let store: Data? = Data(machOSection: section, segment: segment)
+    package static let store: Data? = unsafe Data(machOSection: section, segment: segment)
 }
 
 package extension Data {
@@ -54,9 +54,9 @@ package extension Data {
      */
     init?(machOSection section: String, segment: String, image: UnsafeRawPointer = #dsohandle) {
         var size: UInt = 0
-        guard let start = getsectiondata(image.assumingMemoryBound(to: mach_header_64.self), segment, section, &size) else {
+        guard let start = unsafe getsectiondata(image.assumingMemoryBound(to: mach_header_64.self), segment, section, &size) else {
             return nil
         }
-        self.init(bytes: start, count: Int(size))
+        unsafe self.init(bytes: start, count: Int(size))
     }
 }

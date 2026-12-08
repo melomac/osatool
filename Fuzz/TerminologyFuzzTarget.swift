@@ -38,8 +38,8 @@ import Terminology
  */
 @_cdecl("LLVMFuzzerTestOneInput")
 public func fuzzTerminologyInput(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CInt {
-    let input = if let start, count > 0 {
-        Data(bytes: start, count: count)
+    let input = if let start = unsafe start, count > 0 {
+        unsafe Data(bytes: start, count: count)
     } else {
         Data()
     }

@@ -178,7 +178,7 @@ package struct ScriptContainer: Sendable {
      */
     package init(at path: String, maximumFiles: Int? = nil) throws {
         var status = stat()
-        if stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR {
+        if unsafe stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR {
             self.init(kind: .folder, data: nil)
             self.readFolder(path, maximumFiles: maximumFiles)
         } else {
@@ -216,7 +216,7 @@ package struct ScriptContainer: Sendable {
     package init(examining path: String) {
         self.init(kind: .file, data: nil)
         var status = stat()
-        guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
+        guard unsafe lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
             return
         }
         self.examine(path, named: ".", size: Int(status.st_size))
@@ -331,17 +331,17 @@ package struct ScriptContainer: Sendable {
         while root.count > 1, root.hasSuffix("/") {
             root.removeLast()
         }
-        var paths: [UnsafeMutablePointer<CChar>?] = [strdup(root), nil]
-        defer { free(paths[0]) }
+        var paths: [UnsafeMutablePointer<CChar>?] = unsafe [strdup(root), nil]
+        defer { unsafe free(paths[0]) }
         // `FTS_PHYSICAL`: a link is an entry of its own, and it is not followed. `FTS_COMFOLLOW`: only the
         // folder that was given is, when it is a link.
-        guard let stream = fts_open(&paths, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, nil) else {
+        guard let stream = unsafe fts_open(&paths, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, nil) else {
             return
         }
-        defer { fts_close(stream) }
+        defer { unsafe fts_close(stream) }
         var seen = 0
-        while let entry = fts_read(stream) {
-            let kind = Int32(entry.pointee.fts_info)
+        while let entry = unsafe fts_read(stream) {
+            let kind = unsafe Int32(entry.pointee.fts_info)
             // A folder comes twice: before and after what it holds.
             if kind == FTS_DP {
                 continue
@@ -351,16 +351,16 @@ package struct ScriptContainer: Sendable {
                 self.isCut = true
                 break
             }
-            guard kind == FTS_F, let status = entry.pointee.fts_statp, let found = entry.pointee.fts_path else {
+            guard kind == FTS_F, let status = unsafe entry.pointee.fts_statp, let found = unsafe entry.pointee.fts_path else {
                 continue
             }
-            let file = String(cString: found)
+            let file = unsafe String(cString: found)
             // The path is cut by bytes: a slash and a combining mark after it are one character.
             guard file.utf8.starts(with: root.utf8) else {
                 continue
             }
             let name = String(decoding: file.utf8.dropFirst(root.utf8.count).drop { $0 == UInt8(ascii: "/") }, as: UTF8.self)
-            self.examine(file, named: name, size: Int(status.pointee.st_size))
+            unsafe self.examine(file, named: name, size: Int(status.pointee.st_size))
             if name == bundleScriptPath, !self.scripts.contains(where: { $0.name == name }) {
                 self.mainFile = file
             }
@@ -377,15 +377,15 @@ package struct ScriptContainer: Sendable {
         let isAlone = name == "."
         let prefix = isAlone ? "" : name + "/"
         if size >= Self.smallestScript {
-            let descriptor = open(path, O_RDONLY | O_NOFOLLOW)
+            let descriptor = unsafe open(path, O_RDONLY | O_NOFOLLOW)
             guard descriptor >= 0 else {
                 self.unreadFiles += 1
                 return
             }
             var head = [UInt8](repeating: 0, count: min(size, scriptHeadSize))
-            let headCount = pread(descriptor, &head, head.count, 0)
+            let headCount = unsafe pread(descriptor, &head, head.count, 0)
             var tail = [UInt8](repeating: 0, count: scriptTailSize)
-            let tailCount = size > head.count ? pread(descriptor, &tail, tail.count, off_t(size - tail.count)) : 0
+            let tailCount = unsafe size > head.count ? pread(descriptor, &tail, tail.count, off_t(size - tail.count)) : 0
             close(descriptor)
             guard headCount == head.count, tailCount == (size > head.count ? tail.count : 0) else {
                 self.unreadFiles += 1
@@ -407,7 +407,7 @@ package struct ScriptContainer: Sendable {
             }
         }
         // The size of the fork is asked first: most files have none, and the fork is then not opened.
-        let forkSize = getxattr(path, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW)
+        let forkSize = unsafe getxattr(path, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW)
         if forkSize >= Self.smallestScript, forkSize <= Self.maximumForkSize, let fork = try? readFile(path + "/" + resourceForkPath), let file = ResourceFile(fork[...]) {
             self.add(file, in: fork, prefix: prefix + resourceForkPath + "/", path: path + "/" + resourceForkPath)
         }
@@ -447,19 +447,19 @@ extension ScriptLanguage {
    `open missing.scpt: no such file or directory`.
  */
 package func readFile(_ path: String) throws -> [UInt8] {
-    guard let file = fopen(path, "rb") else {
+    guard let file = unsafe fopen(path, "rb") else {
         throw ScriptError("open \(path): \(errno.systemErrorText)")
     }
-    defer { fclose(file) }
+    defer { unsafe fclose(file) }
     var data: [UInt8] = []
     var buffer = [UInt8](repeating: 0, count: 64 * 1024)
     while true {
-        let count = fread(&buffer, 1, buffer.count, file)
+        let count = unsafe fread(&buffer, 1, buffer.count, file)
         if count > 0 {
             data.append(contentsOf: buffer[..<count])
         }
         if count < buffer.count {
-            if ferror(file) != 0 {
+            if unsafe ferror(file) != 0 {
                 throw ScriptError("read \(path): \(errno.systemErrorText)")
             }
             break
@@ -471,7 +471,7 @@ package func readFile(_ path: String) throws -> [UInt8] {
 package extension Int32 {
     /** The system text for an error number, starting with a lowercase letter. */
     var systemErrorText: String {
-        let text = String(cString: strerror(self))
+        let text = unsafe String(cString: strerror(self))
         return text.prefix(1).lowercased() + text.dropFirst()
     }
 }

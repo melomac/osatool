@@ -78,7 +78,7 @@ enum ApplicationGroup {
 
     private static func isFolder(_ url: URL) -> Bool {
         var isFolder: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue
+        return unsafe FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue
     }
 
     /**
@@ -122,15 +122,15 @@ enum ApplicationGroup {
     /** The team that signed the running tool, or `nil` for a tool that no team signed. */
     static func teamIdentifier() -> String? {
         var code: SecCode?
-        guard SecCodeCopySelf(SecCSFlags(), &code) == errSecSuccess, let code else {
+        guard unsafe SecCodeCopySelf(SecCSFlags(), &code) == errSecSuccess, let code else {
             return nil
         }
         var file: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, SecCSFlags(), &file) == errSecSuccess, let file else {
+        guard unsafe SecCodeCopyStaticCode(code, SecCSFlags(), &file) == errSecSuccess, let file else {
             return nil
         }
         var information: CFDictionary?
-        guard SecCodeCopySigningInformation(file, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess else {
+        guard unsafe SecCodeCopySigningInformation(file, SecCSFlags(rawValue: kSecCSSigningInformation), &information) == errSecSuccess else {
             return nil
         }
         return (information as? [CFString: Any])?[kSecCodeInfoTeamIdentifier] as? String

@@ -219,7 +219,7 @@ private let terminologyFiles = URL(fileURLWithPath: #filePath)
 @Test func `the program has its terminology in a section`() throws {
     let section = try #require(BundledTerminology.store)
     #expect(section.isZlibStream)
-    #expect(Data(machOSection: "__nothing", segment: BundledTerminology.segment) == nil)
+    #expect(unsafe Data(machOSection: "__nothing", segment: BundledTerminology.segment) == nil)
     let store = try TerminologyStore(data: section)
     #expect(store.dictionaries.contains { $0.name == languageDictionaryName })
     #expect(store.dictionaries.contains { $0.name == "StandardAdditions" })

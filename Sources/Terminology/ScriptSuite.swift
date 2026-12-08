@@ -30,7 +30,7 @@ import Foundation
 package func parseScriptSuite(name: String, suite: Data, terminology: Data) throws -> ScriptingDictionary {
     func propertyList(_ data: Data, _ kind: String) throws -> [String: Any] {
         do {
-            let value = try PropertyListSerialization.propertyList(from: data, options: [], format: nil)
+            let value = try unsafe PropertyListSerialization.propertyList(from: data, options: [], format: nil)
             guard let dictionary = value as? [String: Any] else {
                 throw ScriptError("the top level is not a dictionary")
             }

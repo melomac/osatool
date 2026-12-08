@@ -65,7 +65,7 @@ func `compiled oracle fixtures`(name: String) throws {
  */
 @Test func `seccon embedded payload`() throws {
     let data = try TestData.bytes("seccon.scpt")
-    let digest = SHA256.hash(data: Data(data)).map { String(format: "%02x", $0) }.joined()
+    let digest = SHA256.hash(data: Data(data)).map { unsafe String(format: "%02x", $0) }.joined()
     #expect(digest == "c32c327cf28404739a7873dae1bc8dfecc1d342f5484bd16338cc82b5d81712d")
 
     let result = try decompile(data)

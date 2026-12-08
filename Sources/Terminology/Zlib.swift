@@ -81,26 +81,26 @@ package extension Data {
      */
     private func inflated(limit: Int) throws -> Data {
         let stream = UnsafeMutablePointer<compression_stream>.allocate(capacity: 1)
-        defer { stream.deallocate() }
-        guard compression_stream_init(stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+        defer { unsafe stream.deallocate() }
+        guard unsafe compression_stream_init(stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
             throw ScriptError("expand: the stream cannot be read")
         }
-        defer { compression_stream_destroy(stream) }
+        defer { unsafe compression_stream_destroy(stream) }
         let pieceSize = 64 * 1024
         let piece = UnsafeMutablePointer<UInt8>.allocate(capacity: pieceSize)
-        defer { piece.deallocate() }
+        defer { unsafe piece.deallocate() }
         var result = Data()
-        return try self.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Data in
-            guard let start = bytes.bindMemory(to: UInt8.self).baseAddress else {
+        return try unsafe self.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Data in
+            guard let start = unsafe bytes.bindMemory(to: UInt8.self).baseAddress else {
                 throw ScriptError("expand: the data is damaged")
             }
-            stream.pointee.src_ptr = start
-            stream.pointee.src_size = bytes.count
+            unsafe stream.pointee.src_ptr = unsafe start
+            unsafe stream.pointee.src_size = bytes.count
             while true {
-                stream.pointee.dst_ptr = piece
-                stream.pointee.dst_size = pieceSize
-                let status = compression_stream_process(stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
-                let made = pieceSize - stream.pointee.dst_size
+                unsafe stream.pointee.dst_ptr = unsafe piece
+                unsafe stream.pointee.dst_size = pieceSize
+                let status = unsafe compression_stream_process(stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                let made = unsafe pieceSize - stream.pointee.dst_size
                 // No error, no end, and nothing made: the stream stops before its end.
                 guard
                     status != COMPRESSION_STATUS_ERROR,
@@ -108,7 +108,7 @@ package extension Data {
                 else {
                     throw ScriptError("expand: the data is damaged")
                 }
-                result.append(piece, count: made)
+                unsafe result.append(piece, count: made)
                 if result.count > limit {
                     throw ScriptError("expand: the data is larger than \(limit) bytes")
                 }

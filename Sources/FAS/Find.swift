@@ -118,10 +118,10 @@ package func findScripts(in data: [UInt8]) -> (scripts: [FoundScript], isCut: Bo
         }
         /** The first place of `needle` at or after `offset`. */
         func next(_ needle: [UInt8], from offset: Int) -> Int? {
-            guard offset >= 0, offset + needle.count <= buffer.count, let match = memmem(base + offset, buffer.count - offset, needle, needle.count) else {
+            guard offset >= 0, offset + needle.count <= buffer.count, let match = unsafe memmem(base + offset, buffer.count - offset, needle, needle.count) else {
                 return nil
             }
-            return base.distance(to: UnsafeRawPointer(match))
+            return unsafe base.distance(to: UnsafeRawPointer(match))
         }
         // The end of each trailer, in the order of the data.
         var ends: [Int] = []
@@ -167,7 +167,7 @@ package func findScripts(in data: [UInt8]) -> (scripts: [FoundScript], isCut: Bo
                 }
                 checks += 1
                 // The form of the trailer, read in place: this line runs for every pair of a magic and a trailer.
-                guard (end - start) % 2 == 0, buffer[end - 8] == 0, buffer[end - 7] == 1, memcmp(base + end - scriptTailSize, component, 4) == 0 else {
+                guard (end - start) % 2 == 0, unsafe buffer[end - 8] == 0, unsafe buffer[end - 7] == 1, unsafe memcmp(base + end - scriptTailSize, component, 4) == 0 else {
                     continue
                 }
                 let candidate = data[start ..< end]

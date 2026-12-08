@@ -137,7 +137,7 @@ private func sourceWithEveryByte() throws -> String {
     var items: [String] = []
     for byte in UInt8.min ... UInt8.max {
         let character = try #require(String(data: Data([byte]), encoding: .macOSRoman))
-        let digits = String(format: "%02x", byte)
+        let digits = unsafe String(format: "%02x", byte)
         items.append("«class a\(character)bc»")
         items.append("«constant test\(character)xyz»")
         items.append("«constant \(character)estk\(digits)z»")
