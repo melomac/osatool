@@ -8,11 +8,14 @@ import TestSupport
  Tests of the tree that the library makes of a file
  (`templateTree`), and of the command that prints it (`osatool tree`).
 
- The library runs the template for Hex Fiend with commands of its own
- (`TemplateRun`). The tests of the template run it with `tclsh` and
- the stand-in commands (`HexFiendTemplateTests`). The two must show
- the same tree: these tests write the tree of the library in the
- lines of the stand-in, and compare.
+ The library has the template for Hex Fiend in Swift
+ (`CompiledScriptTemplate`), on commands of its own
+ (`TemplateCommands`). The tests of the template run the file of Tcl
+ with `tclsh` and the stand-in commands (`HexFiendTemplateTests`).
+ The two must show the same tree: these tests write the tree of the
+ library in the lines of the stand-in, and compare. They are what
+ keeps the two texts of the template together: every sample, the
+ files made by hand, and files made at random.
 
  ```
  > Root                                      a section
@@ -129,16 +132,15 @@ private func expectSameLines(_ mine: [String], _ theirs: [String], sourceLocatio
     Issue.record("line \(index + 1) of \(mine.count) and \(theirs.count): the library shows \"\(shown)\", the stand-in \"\(wanted)\"", sourceLocation: sourceLocation)
 }
 
-@Test func `the program holds the template for Hex Fiend`() throws {
-    let text = try #require(BundledTemplate.text)
-    #expect(try text == String(contentsOf: templateFile, encoding: .utf8))
-    #expect(TemplateRun.isAvailable)
+/** The Tcl of the system is deprecated, and the App Store refuses a program that names it: no part of the program loads it. `RTLD_DEFAULT` is -2. */
+@Test func `the program does not use the Tcl of the system`() {
+    #expect(unsafe dlsym(UnsafeMutableRawPointer(bitPattern: -2), "Tcl_CreateInterp") == nil)
 }
 
 @Test(.enabled(if: tclshAvailable), arguments: templateScripts)
 func `the library shows the tree of the stand-in`(path: String) throws {
     let input = try TestData.bytes(path)
-    let tree = try templateTree(input)
+    let tree = templateTree(input)
     let mine = lines(of: tree, input)
     #expect(mine.count(where: { !$0.drop { $0 == " " }.hasPrefix("= ") }) == tree.count)
     #expect(tree.error == nil)
@@ -147,12 +149,21 @@ func `the library shows the tree of the stand-in`(path: String) throws {
 
 @Test(.enabled(if: tclshAvailable), arguments: templateCases)
 func `the library shows the tree of the stand-in for a file made by hand`(_ test: TemplateCase) throws {
-    let tree = try templateTree(test.bytes)
+    let tree = templateTree(test.bytes)
     let mine = lines(of: tree, test.bytes)
     try expectSameLines(mine, standInLines(of: test.bytes))
-    let shown = Set(mine.map { String($0.drop { $0 == " " }) })
+}
+
+/** What a file made by hand must show: this test needs no `tclsh`. */
+@Test(arguments: templateCases)
+func `the library shows a file made by hand`(_ test: TemplateCase) {
+    let tree = templateTree(test.bytes)
+    let shown = Set(lines(of: tree, test.bytes).map { String($0.drop { $0 == " " }) })
     for line in test.shows {
         #expect(shown.contains(line), "no line \"\(line)\"")
+    }
+    if let notes = test.notes {
+        #expect(shown.count(where: { $0.hasPrefix("Note: ") }) == notes)
     }
     if let error = test.error {
         #expect(tree.error?.contains(error) == true, "\(tree.error ?? "no error")")
@@ -165,7 +176,7 @@ func `the library shows the tree of the stand-in for a file made by hand`(_ test
 @Test(arguments: ["demo.scpt", "seccon.scpt", "showcase.scpt"])
 func `the entries of the tree are all of the file`(path: String) throws {
     let input = try TestData.bytes(path)
-    let tree = try templateTree(input)
+    let tree = templateTree(input)
     var shown = [Int](repeating: 0, count: input.count)
     var rest = tree.nodes
     var count = 0
@@ -186,169 +197,419 @@ func `the entries of the tree are all of the file`(path: String) throws {
     #expect(shown.allSatisfy { $0 == 1 })
 }
 
-// MARK: - The commands of a template
+// MARK: - Files made at random
 
-/** Runs a template of the test on bytes, and gives the tree in the lines of the stand-in. */
-private func run(template: String, on bytes: [UInt8] = [], seconds: Int = 5, maximumCount: Int = 1000) throws -> [String] {
-    try lines(of: TemplateTree(running: template, on: bytes, seconds: seconds, maximumCount: maximumCount), bytes)
-}
+/** A small random generator (SplitMix64) with a fixed seed: the files are the same at every run. */
+private struct Random {
+    var state: UInt64
 
-@Test func `a template reads numbers`() throws {
-    let bytes: [UInt8] = [0xff, 0xfe, 1, 2, 3, 4, 0, 0, 0xc0, 0x3f] + [UInt8](repeating: 0xff, count: 8) + [0x3f, 0xf8, 0, 0, 0, 0, 0, 0]
-    let template = """
-    uint8 a
-    int8 b
-    big_endian
-    uint16 -hex c
-    little_endian
-    uint16 d
-    float e
-    entry "what Tcl is given" [expr {[uint64 f] + 1}]
-    big_endian
-    double g
-    entry end [end]
-    """
-    #expect(try run(template: template, on: bytes) == [
-        "a: 255", "b: -2", "c: 0x102", "d: 1027", "e: 1.5", "f: 18446744073709551615", "what Tcl is given: 18446744073709551616", "g: 1.5", "end: 1",
-    ])
-    // A number with no label adds no line.
-    #expect(try run(template: "set a [uint8]; byte; entry sum [expr {$a + [int8]}]", on: [1, 2, 0xff]) == ["sum: 0"])
-}
-
-/** The numbers of every size, in the two orders of bytes: the library and the stand-in show the same text, and give the same value to Tcl. */
-@Test(.enabled(if: tclshAvailable)) func `the library shows numbers as the stand-in`() throws {
-    let reals: [Double] = [10000, 0.1, 1.0e300, -0.0, 1.5e-7, 123_456_789.125, .infinity, -.infinity, .nan, .leastNonzeroMagnitude]
-    var bytes: [UInt8] = []
-    var template = ""
-    for (index, real) in reals.enumerated() {
-        bytes += unsafe withUnsafeBytes(of: real.bitPattern.littleEndian, Array.init)
-        bytes += unsafe withUnsafeBytes(of: Float(real).bitPattern.littleEndian, Array.init)
-        template += "double d\(index)\nfloat f\(index)\n"
+    mutating func next() -> UInt64 {
+        self.state &+= 0x9e37_79b9_7f4a_7c15
+        var value = self.state
+        value = (value ^ (value >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        value = (value ^ (value >> 27)) &* 0x94d0_49bb_1331_11eb
+        return value ^ (value >> 31)
     }
-    let whole: [UInt8] = [0, 1, 0x7f, 0x80, 0xfe, 0xff, 0x12, 0x34]
-    for (order, command) in ["little_endian", "big_endian"].enumerated() {
-        template += command + "\n"
-        for (name, size) in [("int8", 1), ("uint8", 1), ("int16", 2), ("uint16", 2), ("int32", 4), ("uint32", 4), ("int64", 8), ("uint64", 8)] {
-            for (index, first) in whole.enumerated() {
-                bytes += [first] + [UInt8](repeating: 0xa5, count: size - 2 < 0 ? 0 : size - 2) + (size > 1 ? [whole[whole.count - 1 - index]] : [])
-                let label = "\(name)-\(order)-\(index)"
-                template += "entry \"\(label) for Tcl\" [\(name) \(label)]\n"
-                if name.hasPrefix("u") {
-                    template += "move -\(size)\n\(name) -hex \"\(label) hex\"\n"
-                }
+
+    /** A number from zero up to `bound`, which is not reached. */
+    mutating func below(_ bound: Int) -> Int {
+        Int(self.next() % UInt64(max(bound, 1)))
+    }
+
+    /** One of some values. */
+    mutating func one<T>(of values: [T]) -> T {
+        values[self.below(values.count)]
+    }
+
+    /** True one time in `count`. */
+    mutating func once(in count: Int) -> Bool {
+        self.below(count) == 0
+    }
+}
+
+private func word(_ value: Int) -> [UInt8] {
+    [UInt8(truncatingIfNeeded: value >> 8), UInt8(truncatingIfNeeded: value)]
+}
+
+private func long(_ value: UInt64) -> [UInt8] {
+    word(Int(value >> 16 & 0xffff)) + word(Int(value & 0xffff))
+}
+
+/** The five bytes in front of an object. */
+private func header(_ kind: UInt8, _ reference: Int, _ size: Int) -> [UInt8] {
+    [kind] + word(reference) + word(size)
+}
+
+/** Bytes of one of six sorts: any byte, ASCII, letters, and bytes that start or go on a character of UTF-8. */
+private func someBytes(_ count: Int, _ random: inout Random) -> [UInt8] {
+    let sort = random.below(6)
+    return (0 ..< count).map { _ in
+        let byte = UInt8(truncatingIfNeeded: random.next())
+        switch sort {
+        case 0: return byte
+        case 1: return 0x20 + byte % 0x5f
+        case 2: return random.once(in: 3) ? byte : 0x41 + byte % 26
+        case 3: return random.once(in: 2) ? 0xc0 | (byte & 0x1f) : 0x80 | (byte & 0x3f)
+        case 4: return random.once(in: 4) ? 0 : byte
+        default: return random.once(in: 2) ? 0xe0 | (byte & 0x0f) : 0x80 | (byte & 0x3f)
+        }
+    }
+}
+
+/**
+ A name with letters of many alphabets, and the key that a system
+ could keep for it: in small letters as Swift makes them, with the
+ ASCII letters changed only, one letter for one letter, not changed,
+ or in capital letters. Tcl 8.5 has an older table of letters: it
+ does not know some of these, and the template then says that the
+ system knows the name under another one.
+ */
+private func someName(_ random: inout Random) -> (key: [UInt8], value: [UInt8]) {
+    let letters: [Unicode.Scalar] = [
+        "A", "b", "Z", "É", "é", "Ω", "ω", "Ж", "ж", "İ", "ı", "ß", "Ǆ", "ǅ", "ǆ", "Σ", "ς", "Ⱥ", "ⱥ", "Ꙁ", "Ａ", "ａ",
+        "\u{212a}", "\u{212b}", "Ⴀ", "Ꭰ", "Ɐ", "Ꞌ", "😀", "_", "1", "Ḁ", "ẞ", "\u{2126}", "ϴ", "Ԁ", "Ա",
+    ]
+    var value = ""
+    for _ in 0 ... random.below(8) {
+        value.unicodeScalars.append(random.one(of: letters))
+    }
+    var key = value
+    switch random.below(5) {
+    case 0: key = value.lowercased()
+    case 1: key = String(String.UnicodeScalarView(value.unicodeScalars.map { $0.isASCII ? Unicode.Scalar(UInt8(ascii: $0) | (($0.properties.isUppercase) ? 0x20 : 0)) : $0 }))
+    case 2: key = String(String.UnicodeScalarView(value.unicodeScalars.compactMap(\.properties.lowercaseMapping.unicodeScalars.first)))
+    case 3: break
+    default: key = value.uppercased()
+    }
+    return (random.once(in: 12) ? [] : Array(key.utf8), random.once(in: 12) ? [] : Array(value.utf8))
+}
+
+/**
+ One object with the reference `reference`, of a kind that holds no
+ other object: a name, a text, a data block, a byte string, a number,
+ a word of a dictionary. A few objects are not as the loader wants
+ them: the template then stops, and the tree ends with what it says.
+ */
+private func someObject(_ reference: Int, _ random: inout Random) -> [UInt8] {
+    switch random.below(16) {
+    case 0, 1:
+        let (key, value) = random.once(in: 4) ? (someBytes(random.below(12), &random), someBytes(random.below(12), &random)) : someName(&random)
+        let size = key.count + value.count + 4 + (random.once(in: 60) ? 1 : 0)
+        return header(11, reference, size) + [random.once(in: 60) ? 49 : 48] + word(key.count) + key + word(value.count) + value
+    case 2:
+        let text = someBytes(random.below(80), &random)
+        let styles = random.below(3)
+        let table = word(random.once(in: 8) ? styles << 8 : styles) + someBytes(20 * styles + (random.once(in: 40) ? 1 : 0), &random)
+        return header(12, reference, text.count + table.count + 4) + word(text.count) + text + word(table.count) + table
+    case 3, 4, 5:
+        // A data block. A number is of any size, with zeros in front, and with the values that say true and false.
+        let dataClass: UInt8 = random.one(of: [0, 2, 6, 6, 2, 11, 13, 177, 5])
+        let count = dataClass == 177 ? random.below(60) : random.one(of: [0, 1, 2, 3, 4, 4, 4, 5, 7, 8, 8, 9, 12, 16, 17, 40])
+        var data = someBytes(count, &random)
+        if random.once(in: 3), count > 0 {
+            for index in 0 ..< random.below(count + 1) {
+                data[index] = 0
+            }
+            if random.once(in: 2) {
+                data[count - 1] = random.one(of: [0x79, 0x7a, 0, 1])
+            }
+        }
+        if random.once(in: 4) {
+            return header(18, reference, 0) + [dataClass] + long(UInt64(count)) + data
+        }
+        return header(15, reference, count) + [dataClass] + data
+    case 6:
+        let count = 94 + random.below(8) - (random.once(in: 30) ? 3 : 0)
+        return header(15, reference, count) + [8] + someBytes(count, &random)
+    case 7:
+        let data = someBytes(random.below(70), &random)
+        return random.once(in: 4) ? header(19, reference, 0) + long(UInt64(data.count)) + data : header(17, reference, data.count) + data
+    case 8, 9:
+        // A real number: any bits, a number with a few bits after its point, a power of two, a number that is not finite.
+        var bits = random.next()
+        if random.once(in: 2) {
+            let whole = Double(random.next() >> UInt64(11 + random.below(30)))
+            let parts = Double(1 << UInt64(random.below(9)))
+            bits = ((whole * parts + 1) / parts).bitPattern
+        }
+        if random.once(in: 8) {
+            // The stand-in shows a NaN with its sign and its bits, and Hex Fiend does not: only the plain one is made.
+            bits = random.one(of: [UInt64(random.below(2047)) << 52, 0x7ff0_0000_0000_0000, 0xfff0_0000_0000_0000, 0x7ff8_0000_0000_0000])
+        } else if bits >> 52 & 0x7ff == 0x7ff {
+            bits &= 0xbfff_ffff_ffff_ffff
+        }
+        return header(8, reference, random.once(in: 60) ? 4 : 8) + long(bits >> 32) + long(bits)
+    case 10:
+        return header(7, reference, 4) + someBytes(4, &random)
+    case 11:
+        let kind: UInt8 = random.one(of: [3, 9, 3, 9, 1, 2, 6])
+        return header(kind, reference, kind == 3 || kind == 9 || random.once(in: 12) ? random.one(of: [0, 0, 1, 0x8000, 0xffff, 0x100, 4]) : 0)
+    case 12:
+        let form: UInt8 = random.once(in: 25) ? 12 : random.one(of: [10, 11, 46, 47])
+        return header(10, reference, form == 11 ? 8 : form == 46 ? 24 : 4) + [form] + someBytes(form == 11 ? 8 : form == 46 ? 24 : 4, &random)
+    case 13:
+        return header(13, reference, 3) + [random.one(of: [79, 90, 104, 105, 108, 120, 3])] + someBytes(6, &random)
+    default:
+        // A text of the script: a value block around a byte string in UTF-16, with halves of pairs and characters that hide text.
+        var units = (0 ..< random.below(40)).flatMap { _ -> [UInt8] in
+            switch random.below(8) {
+            case 0: word(0xd800 + random.below(0x400))
+            case 1: word(0xdc00 + random.below(0x400))
+            case 2: word(random.below(0x20))
+            case 3: word(random.one(of: [0x200b, 0x2028, 0x202e, 0x2060, 0x2066, 0xfeff, 0x7f, 0x9f, 0xffff]))
+            case 4: word(random.below(0x10000))
+            default: word(0x20 + random.below(0x5f))
+            }
+        }
+        if random.once(in: 10) {
+            units.append(0x41)
+        }
+        return header(14, reference, 1) + [177] + word(1000 + reference) + header(17, 1000 + reference, units.count) + units
+    }
+}
+
+/**
+ A script made at random: a pointer block, and the objects that its
+ slots name. The files of the samples are what a compiler writes.
+ These have the values that a compiler does not write, and that the
+ two texts of the template must show alike: a text that is not
+ UTF-8, a number of 40 bytes, a real number that two texts give
+ back, a name whose key is in the small letters of another table.
+ */
+private func someScript(_ random: inout Random) -> [UInt8] {
+    let count = 1 + random.below(12)
+    var bytes = Array((random.once(in: 6) ? "FasdUAS 1.00" : "FasdUAS 1.101.10").utf8) + header(16, 0, count) + (1 ... count).flatMap(word)
+    for index in 1 ... count {
+        bytes += someObject(index, &random)
+    }
+    if bytes.count % 2 != 0, !random.once(in: 8) {
+        bytes.append(0)
+    }
+    return bytes + Array("ascr".utf8) + [0, 1, 0, UInt8(12 + bytes.count % 2), 0xfa, 0xde, 0xde, 0xad]
+}
+
+@Test(.enabled(if: tclshAvailable), arguments: 0 ..< 120)
+func `the library shows the tree of the stand-in for a file made at random`(seed: Int) throws {
+    var random = Random(state: UInt64(seed))
+    let bytes = someScript(&random)
+    try expectSameLines(lines(of: templateTree(bytes), bytes), standInLines(of: bytes))
+}
+
+/** Most of the files made at random are read to their end: the trees are compared for their values, not for one error. */
+@Test func `the files made at random are read`() {
+    var read = 0
+    var shown: Set<String> = []
+    for seed in 0 ..< 120 {
+        var random = Random(state: UInt64(seed))
+        let bytes = someScript(&random)
+        let tree = templateTree(bytes)
+        read += tree.error == nil ? 1 : 0
+        for line in lines(of: tree, bytes) {
+            for mark in ["known to the system as", "Inf", "e+", "e-", "class 6 (integer): -", "class 2 (special value): 0x", "\u{ab}U+", "\\x", "Bytes as UTF-16", "Text as characters"] where line.contains(mark) {
+                shown.insert(mark)
             }
         }
     }
-    template += "entry end [end]\n"
-    let mine = try run(template: template, on: bytes)
+    #expect(read > 60, "\(read)")
+    #expect(shown.count == 10, "\(shown.sorted())")
+}
+
+// MARK: - The commands of a template
+
+/** What commands make of bytes. A command that fails ends the tree with what it says, as a template that stops. */
+private func made(on bytes: [UInt8] = [], maximumCount: Int = 1000, _ body: (TemplateCommands) throws -> Void) -> TemplateTree {
+    let commands = TemplateCommands(bytes, maximumCount: maximumCount)
+    do {
+        try body(commands)
+        return commands.tree()
+    } catch {
+        return commands.tree(error: (error as? TemplateStop)?.message ?? "\(error)")
+    }
+}
+
+@Test func `the commands read numbers`() {
+    let bytes: [UInt8] = [0xff, 0xfe, 1, 2, 0xff, 0xfe, 0xff, 0xff, 0xff, 0xfe, 0x80, 0, 0, 0, 0x3f, 0xf8, 0, 0, 0, 0, 0, 0]
+    var values: [Int] = []
+    var real = 0.0
+    let tree = made(on: bytes) { hf in
+        try values.append(hf.uint8("a"))
+        // A number with no label adds no line.
+        try values.append(hf.uint8())
+        try values.append(hf.uint16("c"))
+        try values.append(hf.int16("d"))
+        try values.append(hf.uint32("e"))
+        try values.append(hf.int32("f"))
+        real = try hf.double("g")
+        try hf.entry("end", "\(hf.pos == hf.len)")
+    }
+    #expect(lines(of: tree, bytes) == ["a: 255", "c: 258", "d: -2", "e: 4294967294", "f: -2147483648", "g: 1.5", "end: true"])
+    #expect(values == [255, 254, 258, -2, 4_294_967_294, -2_147_483_648])
+    #expect(real == 1.5)
+    #expect(tree.nodes.map(\.range) == [0 ..< 1, 2 ..< 4, 4 ..< 6, 6 ..< 10, 10 ..< 14, 14 ..< 22, nil])
+}
+
+/** The numbers of every size: the library and the stand-in show the same text, and the template is given the same value. */
+@Test(.enabled(if: tclshAvailable)) func `the commands show numbers as the stand-in`() throws {
+    let reals: [Double] = [10000, 0.1, 1.0e300, -0.0, 1.5e-7, 123_456_789.125, .infinity, -.infinity, .nan, .leastNonzeroMagnitude, 1_099_514_114_116_857.25, 0x1p-1018]
+    var bytes: [UInt8] = []
+    var steps: [(name: String, label: String)] = []
+    for (index, real) in reals.enumerated() {
+        bytes += unsafe withUnsafeBytes(of: real.bitPattern.bigEndian, Array.init)
+        steps.append(("double", "d\(index)"))
+    }
+    let whole: [UInt8] = [0, 1, 0x7f, 0x80, 0xfe, 0xff, 0x12, 0x34]
+    for (name, size) in [("uint8", 1), ("int16", 2), ("uint16", 2), ("int32", 4), ("uint32", 4)] {
+        for (index, first) in whole.enumerated() {
+            bytes += [first] + [UInt8](repeating: 0xa5, count: size - 2 < 0 ? 0 : size - 2) + (size > 1 ? [whole[whole.count - 1 - index]] : [])
+            steps.append((name, "\(name)-\(index)"))
+        }
+    }
+    let template = "big_endian\n" + steps.map { "entry \"\($0.label) for Tcl\" [\($0.name) \($0.label)]\n" }.joined() + "entry end [end]\n"
+    let tree = made(on: bytes) { hf in
+        for step in steps {
+            let given: String = switch step.name {
+            case "double": try TclText.real(hf.double(step.label))
+            case "uint8": try String(hf.uint8(step.label))
+            case "int16": try String(hf.int16(step.label))
+            case "uint16": try String(hf.uint16(step.label))
+            case "int32": try String(hf.int32(step.label))
+            default: try String(hf.uint32(step.label))
+            }
+            try hf.entry("\(step.label) for Tcl", given)
+        }
+        try hf.entry("end", hf.pos == hf.len ? "1" : "0")
+    }
+    let mine = lines(of: tree, bytes)
     #expect(mine.last == "end: 1")
     #expect(mine.contains("d0: 10000"))
-    #expect(mine.contains("f1: 0.100000001"))
+    #expect(mine.contains("d0 for Tcl: 10000.0"))
     #expect(mine.contains("d8: nan"))
+    #expect(mine.contains("d10: 1099514114116857.2"))
+    #expect(mine.contains("d10 for Tcl: 1099514114116857.3"))
     try expectSameLines(mine, standInLines(of: bytes, template: template))
 }
 
-@Test func `a template reads bytes and adds entries`() throws {
-    let tree = try TemplateTree(running: """
-    bytes 2 first
-    entry made "by the template"
-    entry here value 1
-    entry there value 2 0
-    entry outside value 100 3
-    set rest [bytes eof rest]
-    entry length [string length $rest]
-    """, on: [1, 2, 3, 4, 5])
+@Test func `the commands read bytes and add entries`() {
+    var rest: [UInt8] = []
+    let tree = made(on: [1, 2, 3, 4, 5]) { hf in
+        try hf.bytes(2, "first")
+        try hf.entry("made", "by the template")
+        try hf.entry("here", "value", 1)
+        try hf.entry("there", "value", 2, 0)
+        try hf.entry("outside", "value", 100, 3)
+        rest = try hf.bytes(3, "rest")
+        try hf.entry("length", "\(rest.count)")
+    }
     #expect(lines(of: tree, [1, 2, 3, 4, 5]) == [
         "first: <0102>", "made: by the template", "here: value", "there: value", "outside: value", "rest: <030405>", "length: 3",
     ])
+    #expect(rest == [3, 4, 5])
     // An entry shows the bytes that the template names, and only those of the file.
     #expect(tree.nodes.map(\.range) == [0 ..< 2, nil, 2 ..< 3, 0 ..< 2, 3 ..< 5, 2 ..< 5, nil])
     #expect(tree.count == 7)
 }
 
-@Test func `a template makes sections`() throws {
-    let tree = try TemplateTree(running: """
-    section -collapsed A {
-        uint8 one
-        section B
-        sectionvalue "the value"
-        uint8 two
-        sectionname C
-        endsection
+@Test func `the commands make sections`() {
+    let tree = made(on: [1, 2, 3]) { hf in
+        try hf.section("A", collapsed: true)
+        try hf.uint8("one")
+        try hf.section("B")
+        try hf.sectionValue("the value")
+        try hf.uint8("two")
+        try hf.endSection()
+        try hf.endSection()
+        // The sections that a template leaves open are closed.
+        try hf.section("D")
+        try hf.section("E")
     }
-    section D
-    sectioncollapse
-    section E
-    """, on: [1, 2, 3])
-    #expect(lines(of: tree, [1, 2, 3]) == ["> A", "  one: 1", "  > C", "    = the value", "    two: 2", "> D", "  > E"])
-    #expect(tree.nodes.map(\.isCollapsed) == [true, true])
+    #expect(lines(of: tree, [1, 2, 3]) == ["> A", "  one: 1", "  > B", "    = the value", "    two: 2", "> D", "  > E"])
+    #expect(tree.nodes.map(\.isCollapsed) == [true, false])
     #expect(tree.nodes.map(\.range) == [0 ..< 2, nil])
     #expect(tree.nodes[0].children[1].range == 1 ..< 2)
     #expect(tree.count == 6)
-    #expect(tree.path(to: 1 ..< 2).map(\.label) == ["A", "C", "two"])
+    #expect(tree.path(to: 1 ..< 2).map(\.label) == ["A", "B", "two"])
     #expect(tree.path(to: 0 ..< 2).map(\.label) == ["A"])
     #expect(tree.path(to: 2 ..< 3).isEmpty)
-    for command in ["endsection", "sectionvalue a", "sectionname a", "sectioncollapse"] {
-        #expect(try TemplateTree(running: command, on: []).error == "No active section.", "\(command)")
+    #expect(made { hf in try hf.endSection() }.error == "No active section.")
+    #expect(made { hf in try hf.sectionValue("a") }.error == "No active section.")
+}
+
+@Test func `the commands move in the file`() {
+    let tree = made(on: [10, 20, 30, 40]) { hf in
+        try hf.entry("length", "\(hf.len)")
+        hf.goto(2)
+        try hf.entry("place", "\(hf.pos)")
+        hf.goto(1)
+        try hf.uint8("second")
+        // A place under zero is counted from the end of the file.
+        hf.goto(-1)
+        try hf.uint8("last")
+        try hf.entry("place", "\(hf.pos)")
+    }
+    #expect(lines(of: tree, [10, 20, 30, 40]) == ["length: 4", "place: 2", "second: 20", "last: 40", "place: 4"])
+}
+
+/** A command that fails: the sections are closed, and the tree ends with what the command says, in the words of Hex Fiend. */
+@Test func `a command that fails ends the tree with an error`() {
+    let failing: [(error: String, body: (TemplateCommands) throws -> Void)] = [
+        ("Failed to read uint32 bytes", { hf in try hf.uint32("a") }),
+        ("Failed to read uint8 bytes", { hf in hf.goto(9); try hf.uint8("a") }),
+        ("Failed to read double bytes", { hf in try hf.double() }),
+        ("Length must be greater than 0, but was 0.", { hf in try hf.bytes(0) }),
+        ("Failed to read 9 bytes", { hf in try hf.bytes(9, "a") }),
+        ("Failed to read 1 bytes", { hf in hf.goto(-9); try hf.bytes(1) }),
+        ("Length must be greater than 0, but was 0.", { hf in try hf.entry("a", "b", 0) }),
+        ("Offset must be >= 0, but was -1", { hf in try hf.entry("a", "b", 1, -1) }),
+        ("No active section.", { hf in try hf.endSection(); try hf.endSection(); try hf.endSection() }),
+    ]
+    for (error, body) in failing {
+        let tree = made(on: [1, 2]) { hf in
+            try hf.section("Open")
+            try hf.uint8("first")
+            try hf.section("Inside")
+            try body(hf)
+            try hf.uint8("after")
+        }
+        #expect(lines(of: tree, [1, 2]) == ["> Open", "  first: 1", "  > Inside", "Error: \(error)"], "\(error)")
+        #expect(tree.error == error)
+        #expect(tree.count == 4)
     }
 }
 
-@Test func `a template moves in the file`() throws {
-    #expect(try run(template: """
-    entry length [len]
-    goto 2
-    entry place [pos]
-    move -1
-    uint8 second
-    goto -1
-    uint8 last
-    entry end [end]
-    """, on: [10, 20, 30, 40]) == ["length: 4", "place: 2", "second: 20", "last: 40", "end: 1"])
-}
-
-/** A template that stops: the sections are closed, and the tree ends with what stopped it. */
-@Test(arguments: [
-    ("uint32 a", "Failed to read uint32 bytes"),
-    ("goto 9; uint8 a", "Failed to read uint8 bytes"),
-    ("bytes 0", "Length must be greater than 0, but was 0."),
-    ("bytes 9 a", "Failed to read 9 bytes"),
-    ("goto -9; bytes eof", "Failed to read 9 bytes"),
-    ("goto -9223372036854775808; bytes eof", "Failed to read 9223372036854775807 bytes"),
-    ("entry a b 0", "Length must be greater than 0, but was 0."),
-    ("entry a b 1 -1", "Offset must be >= 0, but was -1"),
-    ("int8 -hex a", "Unknown option -hex"),
-    ("uint8 a b", "wrong # args: should be \"uint8 ?-hex? ?label?\""),
-    ("endsection", "No active section."),
-    ("ascii 4 a", "invalid command name \"ascii\""),
-    ("error \"what the template says\"", "what the template says"),
-])
-func `a template that stops ends the tree with an error`(template: String, error: String) throws {
-    let tree = try TemplateTree(running: "section Open\nuint8 first\nsection Inside {\n\(template)\n}\nuint8 after", on: [1, 2])
-    #expect(lines(of: tree, [1, 2]) == ["> Open", "  first: 1", "  > Inside", "Error: \(error)"])
-    #expect(tree.error == error)
-    #expect(tree.count == 4)
-}
-
-@Test func `a template that never ends is stopped`() throws {
-    let slow = try TemplateTree(running: "uint8 a\nwhile 1 {}", on: [1], seconds: 1)
-    #expect(slow.nodes.map(\.label) == ["a", "Error"])
-    #expect(slow.error?.contains("time limit exceeded") == true, "\(slow.error ?? "no error")")
-
-    let large = try TemplateTree(running: "while 1 {entry a b}", on: [], maximumCount: 10)
+/** The two limits of a template: the lines of its tree, and the time of the work that grows faster than the file. */
+@Test func `a template stops at its limits`() throws {
+    let large = made(maximumCount: 10) { hf in
+        while true {
+            try hf.entry("a", "b")
+        }
+    }
     #expect(large.error == "the tree has more than 10 lines")
     #expect(large.count == 11)
     #expect(large.nodes.count == 11)
-    let sections = try TemplateTree(running: "while 1 {section a}", on: [], maximumCount: 10)
+    let sections = made(maximumCount: 10) { hf in
+        while true {
+            try hf.section("a")
+        }
+    }
     #expect(sections.error == "the tree has more than 10 lines")
     #expect(sections.count == 11)
-}
 
-/** A thread runs a template, frees what Tcl keeps for the thread, and runs another one. */
-@Test func `a thread runs a template after another`() throws {
-    let trees = try withLargeStack {
-        try (1 ... 3).map { try TemplateTree(running: "entry number \($0)", on: []) }
-    }
-    #expect(trees.map { $0.nodes.first?.value } == ["1", "2", "3"])
+    // The template says that it stops, with the place of the read. It cannot say so in a tree that is full.
+    let demo = try TestData.bytes("demo.scpt")
+    let full = try withLargeStack { CompiledScriptTemplate(demo, maximumCount: 10).run() }
+    #expect(full.error == "the tree has more than 10 lines")
+    #expect(full.count == 11)
+    let cut = try withLargeStack { CompiledScriptTemplate(Array(demo.prefix(300))).run() }
+    #expect(cut.error?.hasPrefix("Failed to read ") == true && cut.error?.contains(", near offset ") == true, "\(cut.error ?? "no error")")
+
+    // A whole number of 4,000 bytes: its digits are the work that grows faster than the file.
+    let number = Array("FasdUAS 1.101.10".utf8) + header(18, 0, 0) + [6] + long(4000) + [UInt8](repeating: 0xff, count: 4000) + Array("ascr".utf8) + [0, 1, 0, 12, 0xfa, 0xde, 0xde, 0xad]
+    let whole = try withLargeStack { CompiledScriptTemplate(number).run() }
+    #expect(whole.error == nil)
+    #expect(whole.nodes.first { $0.label == "Root" }?.value?.count == "long data block #0: class 6 (integer): ".count + 9633)
+    let late = try withLargeStack { CompiledScriptTemplate(number, seconds: 0).run() }
+    #expect(late.error == "time limit exceeded")
+    #expect(late.nodes.map(\.label) == ["Magic", "Magic", "Version", "Second version", "Root", "Error"])
 }
 
 // MARK: - A deep tree
@@ -415,9 +676,9 @@ private let textTree = """
 
 """
 
-@Test func `the text of a tree`() throws {
+@Test func `the text of a tree`() {
     let input = script(text: "Hi")
-    let tree = try templateTree(input)
+    let tree = templateTree(input)
     #expect(tree.text(of: input) == textTree)
 
     // The tokens are all of the text, in its order.
@@ -443,9 +704,16 @@ private let textTree = """
     #expect(kinds["fadedead"] == .number)
 }
 
-@Test func `the text of a tree shows the first bytes of an entry`() throws {
+@Test func `the text of a tree shows the first bytes of an entry`() {
     let bytes = [UInt8](0 ..< 40)
-    let tree = try TemplateTree(running: "bytes 12 few\nbytes 13 more\nsection Empty\nendsection\nentry none \"\"\nentry Note told", on: bytes)
+    let tree = made(on: bytes) { hf in
+        try hf.bytes(12, "few")
+        try hf.bytes(13, "more")
+        try hf.section("Empty")
+        try hf.endSection()
+        try hf.entry("none", "")
+        try hf.entry("Note", "told")
+    }
     #expect(tree.text(of: bytes) == """
     00000000  12  few: 00 01 02 03 04 05 06 07 08 09 0a 0b
     0000000c  13  more: 0c 0d 0e 0f 10 11 12 13 14 15 16 17 …
@@ -456,8 +724,11 @@ private let textTree = """
 }
 
 /** A text of the file is on one line, and no character of it changes what a terminal shows around it. */
-@Test func `the text of a tree marks the characters of the file`() throws {
-    let tree = try TemplateTree(running: "entry \"a\\nb\" \"one\\ntwo\\u001b\\[31m\"\nentry text \"a\\u00a0b\"", on: [])
+@Test func `the text of a tree marks the characters of the file`() {
+    let tree = made { hf in
+        try hf.entry("a\nb", "one\ntwo\u{1b}[31m")
+        try hf.entry("text", "a\u{a0}b")
+    }
     let text = tree.text(of: [])
     #expect(text == "             a«U+000A»b: one«U+000A»two«U+001B»[31m\n             text: a\u{a0}b\n")
     var marks: [String] = []
@@ -476,7 +747,15 @@ private let textTree = """
 }
 
 @Test func `the JSON form of a tree`() throws {
-    let tree = try TemplateTree(running: "uint8 a\nsection -collapsed S {\nbytes 2 b\nentry c d\n}\nsection Empty\nendsection", on: [1, 2, 3])
+    let tree = made(on: [1, 2, 3]) { hf in
+        try hf.uint8("a")
+        try hf.section("S", collapsed: true)
+        try hf.bytes(2, "b")
+        try hf.entry("c", "d")
+        try hf.endSection()
+        try hf.section("Empty")
+        try hf.endSection()
+    }
     #expect(tree.json() == """
     {
       "schema_version": 1,
@@ -501,7 +780,7 @@ private let textTree = """
     """)
     // The JSON form of every sample is JSON, with a line for each line of the tree.
     let input = try TestData.bytes("demo.scpt")
-    let demo = try templateTree(input)
+    let demo = templateTree(input)
     let read = try #require(JSONSerialization.jsonObject(with: Data(demo.json().utf8)) as? [String: Any])
     #expect(read["schema_version"] as? Int == templateTreeSchemaVersion)
     var rest = try #require(read["tree"] as? [[String: Any]])
@@ -517,7 +796,7 @@ private let textTree = """
 
 @Test func `the pieces of a line are all of its text`() throws {
     let input = try TestData.bytes("showcase.scpt")
-    var rest = try templateTree(input).nodes
+    var rest = templateTree(input).nodes
     var kinds: Set<SourceToken.Kind> = []
     while let node = rest.popLast() {
         rest.append(contentsOf: node.children)

@@ -93,10 +93,10 @@ let package = Package(
                 .strictMemorySafety(),
             ],
         ),
-        // The linker copies the template for Hex Fiend into the section
-        // (__DATA_CONST,__template) of every program that holds this target:
-        // see TemplateRun.swift. The template is run by the Tcl of the system,
-        // which is linked weakly: a program starts on a system that has none.
+        // The tree of a file is made by the template for Hex Fiend, which the
+        // target has in Swift: see CompiledScriptTemplate.swift. It links
+        // nothing for it: the Tcl of the system is deprecated, and the App
+        // Store refuses a program that names it.
         .target(
             name: "OSAToolbox",
             dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Passes", "Terminology", "Extensions"],
@@ -104,11 +104,6 @@ let package = Package(
             swiftSettings: [
                 .strictMemorySafety(),
             ],
-            linkerSettings: [.unsafeFlags([
-                "-Xlinker", "-sectcreate", "-Xlinker", "__DATA_CONST", "-Xlinker", "__template",
-                "-Xlinker", "\(Context.packageDirectory)/Templates/AppleScript Compiled.tcl",
-                "-Xlinker", "-weak_framework", "-Xlinker", "Tcl",
-            ])],
         ),
         .executableTarget(
             name: "osatool",

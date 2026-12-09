@@ -193,6 +193,11 @@ private func name(key: String, value: String) -> [UInt8] {
     return start + header(11, 0, key.count + value.count + 4) + [48] + word(key.count) + key + word(value.count) + value + trailer
 }
 
+/** The eight bytes of a real number. */
+private func real(_ value: Double) -> [UInt8] {
+    (0 ..< 8).map { UInt8(truncatingIfNeeded: value.bitPattern >> UInt64(56 - 8 * $0)) }
+}
+
 private let demo = (try? TestData.bytes("demo.scpt")) ?? []
 
 let templateCases: [TemplateCase] = [
@@ -351,6 +356,71 @@ let templateCases: [TemplateCase] = [
         bytes: TestData.withTrailer(Array("JsOsaDAS1.001.00".utf8) + scriptList, component: "ascr"),
         shows: ["Magic: JsOsaDAS", "Note: the trailer of the file names the component ascr, not jscr: the system gives the file to that component"],
         notes: 1,
+    ),
+    // What Tcl alone does with a value: the template in Swift must write the same text (`TclText`).
+    TemplateCase(
+        name: "a real number",
+        bytes: start + header(8, 0, 8) + real(10000) + [0] + trailer,
+        shows: ["Value: 10000", "= real #0: 10000.0"],
+    ),
+    // Two texts of 17 digits give this number back, and it is just between them: Tcl writes the one above.
+    TemplateCase(
+        name: "a real number in the middle of two texts",
+        bytes: start + header(8, 0, 8) + real(1_099_514_114_116_857.25) + [0] + trailer,
+        shows: ["Value: 1099514114116857.2", "= real #0: 1099514114116857.3"],
+    ),
+    // Tcl 8.5 stops one digit early for a power of two: the number has 17 digits.
+    TemplateCase(
+        name: "a real number that is a power of two",
+        bytes: start + header(8, 0, 8) + real(0x1p-1018) + [0] + trailer,
+        shows: ["Value: 3.5601181736115222e-307", "= real #0: 3.560118173611523e-307"],
+    ),
+    TemplateCase(
+        name: "a real number that is not a number",
+        bytes: start + header(8, 0, 8) + real(.nan) + [0] + trailer,
+        shows: ["Value: nan", "= real #0: NaN"],
+    ),
+    // Tcl counts with numbers of any size. It takes 2^64 from a number of 8 bytes or more that is not under 2^63.
+    TemplateCase(
+        name: "a whole number of 16 bytes",
+        bytes: start + header(15, 0, 16) + [6] + [UInt8](repeating: 0xff, count: 16) + trailer,
+        shows: ["Value: 340282366920938463444927863358058659839"],
+    ),
+    TemplateCase(
+        name: "a whole number of 8 bytes with a sign",
+        bytes: start + header(15, 0, 8) + [6] + [UInt8](repeating: 0xff, count: 8) + trailer,
+        shows: ["Value: -1"],
+    ),
+    // Tcl writes the last 64 bits of a number in base 16.
+    TemplateCase(
+        name: "a special value of 9 bytes",
+        bytes: start + header(15, 0, 9) + [2, 1, 0, 0, 0, 0, 0, 0, 0, 0x79] + [0] + trailer,
+        shows: ["Value: 0x79"],
+    ),
+    TemplateCase(
+        name: "a special value with zeros in front",
+        bytes: start + header(15, 0, 9) + [2, 0, 0, 0, 0, 0, 0, 0, 0, 0x79] + [0] + trailer,
+        shows: ["Value: false"],
+    ),
+    // The small letters of Tcl 8.5: one letter for one letter, from a table that does not know every letter of today.
+    TemplateCase(
+        name: "a name whose small letter is another letter for Swift",
+        bytes: name(key: "ii", value: "\u{130}\u{130}"),
+        shows: ["= user identifier #0: \u{130}\u{130}"],
+        notes: 0,
+    ),
+    TemplateCase(
+        name: "a name with a capital letter that Tcl 8.5 does not know",
+        bytes: name(key: "\u{a641}", value: "\u{a640}"),
+        shows: ["= user identifier #0: \u{a640}, known to the system as \u{a641}"],
+        notes: 1,
+    ),
+    // Tcl 8.5 reads a byte that is not UTF-8 as the character of its number: the key is the name in small letters.
+    TemplateCase(
+        name: "a name that is not UTF-8",
+        bytes: start + header(11, 0, 8) + [48] + word(2) + [0xe9, 0x61] + word(2) + [0xc9, 0x41] + trailer,
+        shows: ["= user identifier #0: \\xc9A"],
+        notes: 0,
     ),
 ]
 

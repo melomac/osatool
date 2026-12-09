@@ -38,7 +38,7 @@ import TestSupport
     #expect(kinds.count > 1)
 
     // The tree: the lines around the bytes of the place, and the kinds of their texts.
-    let tree = try templateTree(bytes)
+    let tree = templateTree(bytes)
     #expect(tree.error == nil)
     #expect(tree.count >= tree.nodes.count)
     let node = try #require(tree.path(to: place.bytes.lowerBound ..< place.bytes.lowerBound + 1).last)
@@ -116,7 +116,7 @@ import TestSupport
     #expect(!raw.contains("desktop") && raw.contains("desk»"))
     // The listing names a command with the dictionaries that are chosen too.
     let additions = try TestData.bytes("compiled/code_point_additions.scpt")
-    let withoutAdditions = try ScriptingTerminology(builtIn.filter { !$0.isScriptingAddition })
+    let withoutAdditions = ScriptingTerminology(builtIn.filter { !$0.isScriptingAddition })
     var comments = ""
     try disassemble(additions, options: DisassembleOptions(terminology: withoutAdditions)).readTokens { comments += $1 }
     var named = ""

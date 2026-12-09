@@ -83,7 +83,7 @@ package struct Tree: StreamCommand {
             if self.from.all {
                 var trees: [(name: String, tree: TemplateTree)] = []
                 let status = try streams.readAll(at: self.from.file, headers: !self.json, colors: self.color.isOn(streams)) { name, input, streams in
-                    let tree = try templateTree(input)
+                    let tree = templateTree(input)
                     guard self.json else {
                         return self.write(tree, of: input, streams)
                     }
@@ -97,7 +97,7 @@ package struct Tree: StreamCommand {
                 return status
             }
             let input = try streams.input(at: self.from.file, script: self.from.script)
-            let tree = try templateTree(input)
+            let tree = templateTree(input)
             guard self.json else {
                 return self.write(tree, of: input, streams)
             }

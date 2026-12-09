@@ -284,7 +284,7 @@ ln -s "$PWD/Templates/AppleScript Compiled.tcl" ~/Library/Application\ Support/c
 ```
 
 `osatool tree` prints the tree of the template without Hex Fiend. The
-tool holds the template, and runs it with the Tcl of the system:
+tool has the template a second time, in Swift, and needs no Tcl:
 
 ```
 00000000      4  Magic: Fasd

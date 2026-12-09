@@ -1248,8 +1248,8 @@ for tools that are not `osatool`:
 * **`AppleScript Compiled.tcl`:** A template for Hex Fiend. A template
   is a program. This one reads a file as the loader of the system
   does, with a table of references, and it shows each object inside
-  the object that holds it. `osatool tree` runs the same file
-  ([10.9](#109-how-tree-works)).
+  the object that holds it. `osatool tree` has the same template in
+  Swift, and prints the same tree ([10.9](#109-how-tree-works)).
 * **`applescript_compiled.ksy`:** A description for Kaitai Struct. The
   compiler of Kaitai Struct makes a parser from a description, in
   Python, in JavaScript and in other languages. The Kaitai Web IDE
@@ -7071,18 +7071,19 @@ An error describes the problem in one line. To show this line, print
 
 The [README][] shows how to add the package to another project. In an
 Xcode project, add the folder as a local package and link `OSAToolbox`.
-Two things to know:
+Three things to know:
 
 * The built-in terminology comes with the library. The linker flag of
   the package also puts the section `(__DATA_CONST,__sref)` in the
   program that uses the library. This was tested with `swift build` and
   with `xcodebuild`.
-* The template for Hex Fiend comes with the library in the same way, in
-  the section `(__DATA_CONST,__template)`. Another flag links the Tcl
-  of the system weakly ([10.9](#109-how-tree-works)).
-* SwiftPM accepts these flags only for a package that is given by a
-  path. It does not accept them for a package that is given by a
+* SwiftPM accepts this flag only for a package that is given by a
+  path. It does not accept it for a package that is given by a
   version.
+* The tree of a file needs nothing of the system. The template for Hex
+  Fiend is in the library in Swift, and the library links no Tcl
+  ([10.9](#109-how-tree-works)): the Tcl of the system is deprecated,
+  and the App Store refuses a program that names one of its functions.
 
 #### The app
 
@@ -8223,17 +8224,27 @@ OSATOOL_APPLE_TOOLS=1 swift test
   that it cannot read, it must end with an `Error` entry. These tests
   say that the template agrees with the stand-in commands, not with
   Hex Fiend itself. They run when the system has `/usr/bin/tclsh`.
-* **The tree:** The library runs the same template with commands of its
-  own ([10.9](#109-how-tree-works)). For every compiled script of
-  `Tests/testdata` and for the files made by hand, the tree of the
-  library must have the lines that the stand-in prints. A template of
-  the test reads numbers of every size: the two must show the same
-  text, and give the same value to Tcl. So the commands of the library
-  and the stand-in commands check each other. Other tests give small
-  templates to the library: each command, a template that stops, a
-  template that never ends, a tree of 200,000 nested sections. The
-  text form and the JSON form of a small file are compared byte by
-  byte.
+* **The tree:** The library has the same template in Swift, on commands
+  of its own ([10.9](#109-how-tree-works)). The tests keep the two
+  texts of the template together. For every compiled script of
+  `Tests/testdata`, for the files made by hand and for 120 files made
+  at random, the tree of the library must have the lines that the
+  stand-in prints. The files made at random have what a compiler does
+  not write: a text that is not UTF-8, a number of 40 bytes, a real
+  number that two texts give back, a name whose key is in the small
+  letters of another table. The commands read numbers of every size:
+  the library and the stand-in must show the same text, and give the
+  same value to the template. Other tests are of the commands alone:
+  each command, a command that fails, the two limits, a tree of
+  200,000 nested sections. The text form and the JSON form of a small
+  file are compared byte by byte.
+* **What Tcl does with a value:** A few texts of the tree are made by
+  Tcl itself, not by the template: a real number, a whole number of
+  any size, a text in small letters. The library writes them as Tcl
+  8.5 does (`Sources/Toolbox/TemplateTcl.swift`). The tests have
+  values with the text of Tcl, and they give many more to
+  `/usr/bin/tclsh`: 14,000 real numbers with every power of two, 600
+  whole numbers, every character of two and three bytes of UTF-8.
 * **Kaitai description:** `Templates/applescript_compiled.ksy` is a
   description, not a program. So the compiler of Kaitai Struct makes a
   parser from it, in Python, and `uv` runs that parser with
@@ -8493,12 +8504,13 @@ This is acceptable for a tool that is built from its own package.
 ### 10.9 How `tree` works
 
 `osatool tree` prints what each byte of a file is. It does not use the
-parser of the tool. It runs the template for Hex Fiend,
-`Templates/AppleScript Compiled.tcl`, and prints the tree that Hex
-Fiend would show:
+parser of the tool. It reads the file as the template for Hex Fiend
+does, `Templates/AppleScript Compiled.tcl`, and prints the tree that
+Hex Fiend would show. The template is a script of Tcl, and the tool
+has it a second time, in Swift:
 
 ```
- bytes ──▶ the template, a Tcl script ──▶ tree ──▶ text or JSON
+ bytes ──▶ the template, in Swift ──▶ tree ──▶ text or JSON
 ```
 
 ```
@@ -8545,29 +8557,52 @@ script has its `name` and its `tree`
 
 * **A second reader:** The template reads a file object after object,
   as the loader of the system does. It shares no code with the parser
-  of the tool: it is Tcl, and the parser is Swift. So `tree` shows a
-  file that `decompile` and `disassemble` refuse, and it says where the
-  reading stops.
-* **The template is in the program:** The linker copies the file of the
-  template into the section `(__DATA_CONST,__template)` of the tool, as
-  it does for the built-in terminology
-  ([10.8](#108-built-in-terminology)). So the tool and Hex Fiend run the
-  same file, and the tool needs no file beside it.
+  of the tool: it is written from the file of Tcl, line by line. So
+  `tree` shows a file that `decompile` and `disassemble` refuse, and it
+  says where the reading stops.
+* **No Tcl:** The tool once ran the file of Tcl itself, on the Tcl of
+  the system, which Hex Fiend uses too. That Tcl is deprecated, and a
+  system can come without it. The App Store refuses a program that
+  names one of its functions, also when the program links it weakly:
+  the app was refused for it. So the library links no Tcl, and the
+  tree needs nothing of the system.
+* **The template in two languages:**
+  `Sources/Toolbox/CompiledScriptTemplate.swift` is the file of Tcl in
+  Swift. Each function is one `proc` of the file, with the same name,
+  in the same order, and its lines follow the lines of the `proc`. A
+  change of one text is made in the other too. The tests run the file
+  of Tcl with `tclsh`, and compare the two trees line by line
+  ([10.6](#106-tests)): they are what keeps the two texts together.
 * **The commands of Hex Fiend:** Hex Fiend gives a template the commands
   that read the file and that add lines to the tree. These commands are
-  in the application, not in a library. `Sources/Toolbox/TemplateRun.swift`
-  has them again, on the Tcl of the system, which Hex Fiend uses too.
+  in the application, not in a library.
+  `Sources/Toolbox/TemplateCommands.swift` has them again, in Swift.
   They follow the source of Hex Fiend. Only the commands that the
-  template uses are there, and a few that are as simple.
-* **Tcl:** The Tcl of the system is deprecated, and a system can come
-  without it. The package links it weakly (`-weak_framework Tcl`). On
-  such a system the tool starts, `decompile` and `disassemble` work, and
-  `tree` alone stops with an error.
-* **Only this template runs:** A Tcl script can read and write files,
-  and start programs. So no option gives another template to the tool.
-  The template is given the bytes of the file, and nothing else.
-* **Limits:** A run stops after 30 seconds, and when the tree has more
-  than 2,000,000 lines. The template calls itself for each object
+  template uses are there.
+* **What Tcl does with a value:** Some texts of the tree are made by
+  Tcl, not by the template, and Swift would write them another way.
+  `Sources/Toolbox/TemplateTcl.swift` writes them as the Tcl of Hex
+  Fiend (8.5) does:
+
+  | Value                          | Tcl 8.5                                  | Swift                     |
+  |--------------------------------|------------------------------------------|---------------------------|
+  | the real number 10000          | `10000.0`                                | `10000.0`                 |
+  | the real number 1e300          | `1e+300`                                 | `1e+300`                  |
+  | 1099514114116857.25            | `1099514114116857.3`: the digit above    | `…857.2`: the even digit  |
+  | 2^-1018                        | `3.560118173611523e-307`: a mistake      | `3.5601181736115222e-307` |
+  | a number of 16 bytes           | all of its digits                        | no such number            |
+  | the small letter of `İ`        | `i`, one letter                          | `i̇`, two characters       |
+  | the small letter of `Ꙁ`        | `Ꙁ`: its table does not know the letter  | `ꙁ`                       |
+  | the byte `ff` read as UTF-8    | the character U+00FF                     | U+FFFD                    |
+
+  The table of small letters was read from `/usr/bin/tclsh`, one
+  character at a time, with its mistakes: the small letter of the
+  Kelvin sign is U+206B there.
+* **Limits:** The template stops when the tree has more than 2,000,000
+  lines. It reads the file once, so its time grows with the file. One
+  part grows faster: the digits of a whole number that has all the
+  bytes of a data block. That part stops after 30 seconds, as a
+  template stopped on Tcl. The template calls itself for each object
   inside an object, down to 1,024 objects: it runs on the large stack
   of the other commands. The tree is as deep. The code that prints it,
   and that frees it, does not call itself for each section.
@@ -8627,7 +8662,7 @@ script has its `name` and its `tree`
 | the kind of each word, and the colours     | `Sources/Toolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift` | `Tests/ToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift` |
 | the `strings` pass                         | `Sources/Passes/Strings.swift`                        | `Tests/PassesTests`                                 |
 | codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |
-| the tree of a file, text and JSON          | `Sources/Toolbox/TemplateRun.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift` |
+| the tree of a file, text and JSON          | `Sources/Toolbox/CompiledScriptTemplate.swift`, `TemplateCommands.swift`, `TemplateTcl.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift`, `TemplateTclTests.swift`, `HexFiendTemplateTests.swift` |
 | the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
 | where the code of a statement is           | `Sources/Toolbox/CodePlace.swift`                     | `Tests/ToolboxTests/CodePlaceTests.swift`           |
 | the kind of each word of a source text     | `Sources/Toolbox/SourceTextTokens.swift`, `AppleScriptLexer.swift`, `Sources/Terminology/SourceWords.swift` | `Tests/ToolboxTests/SourceTextTokensTests.swift`, `AppleScriptLexerTests.swift` |

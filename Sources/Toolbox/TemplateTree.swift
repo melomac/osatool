@@ -57,12 +57,13 @@ public final class TemplateNode: @unchecked Sendable {
 /**
  What the template of the library shows of a file: the tree of its
  sections and entries. The template is the one for Hex Fiend,
- `Templates/AppleScript Compiled.tcl`. It reads a compiled script
- object after object, as the loader of the system does, and it shows
- every byte of the file.
+ `Templates/AppleScript Compiled.tcl`, which the library has in Swift
+ too (`CompiledScriptTemplate`). It reads a compiled script object
+ after object, as the loader of the system does, and it shows every
+ byte of the file.
 
  ```swift
- let tree = try templateTree(script)
+ let tree = templateTree(script)
 
  // The lines around some bytes of the file.
  let path = tree.path(to: 16 ..< 17)
@@ -130,20 +131,21 @@ public struct TemplateTree: Sendable {
 }
 
 /**
- Makes the tree of a file: runs the template of the library on its
- bytes (`TemplateRun`). The call waits for the run.
+ Makes the tree of a file: reads its bytes as the template for Hex
+ Fiend does (`CompiledScriptTemplate`). The call waits for the work,
+ which is on a thread with a large stack: the template calls itself
+ for each object inside an object.
 
  The bytes can be those of any file. The template says what it finds:
  a file that is not a compiled script gives a tree that ends with an
  `Error` entry (`TemplateTree.error`), and nothing is thrown for it.
  The file is only read, never run.
 
- - Throws: when the program was linked without the template, or when
-   the system has no Tcl to run it.
+ The template is a part of the program, in Swift: the tree needs
+ nothing of the system, and no Tcl.
  */
-public func templateTree(_ input: [UInt8]) throws -> TemplateTree {
-    guard let template = BundledTemplate.text else {
-        throw ScriptError("this program was linked without the template of a compiled script")
-    }
-    return try TemplateTree(running: template, on: input)
+public func templateTree(_ input: [UInt8]) -> TemplateTree {
+    // The work throws nothing.
+    let tree = try? withLargeStack { CompiledScriptTemplate(input).run() }
+    return tree ?? TemplateTree()
 }
