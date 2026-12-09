@@ -7098,6 +7098,9 @@ there.
 | `ScriptContainer`                       | the scripts of a file: `init(examining:)`, `scripts`, `defaultScript`         |
 | `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                  |
 | `DecompileResult`                       | `codePlaces`, `scriptRange`, `isRunOnly`                                      |
+| `carriedScripts(of:options:)`           | bytes → `CarriedScript`: the script, with the scripts that it carries as data |
+| `CarriedScript`                         | one of them: `size`, `language`, `carried`, `opened`, `isDataAlone`, `isCut`  |
+| `DecompileOptions.carriedPath`          | the one of them to read, by its place in the tree                             |
 | `CodePlace`                             | a part of the source and its code: `kind`, `source`, `function`, `code`, `bytes` ([10.3](#103-how-decompile-works)) |
 | `DisassemblyFunction`                   | `codeOffset`: where the code of the function is in the file                   |
 | `Disassembly`                           | `readTokens(_:)`: the parts of the listing, each with its kind ([10.2](#102-how-disassemble-works)) |
@@ -7114,6 +7117,28 @@ there.
 * **The scripts of a file:** `init(examining:)` reads the start of a
   file to tell if it holds a script, so a program can call it for each
   file of a folder. `bytes()` reads the script itself.
+* **The scripts that a script carries:** `decompile` opens a loader by
+  itself, and one more script with `forceEmbeddedUnwrap`
+  ([10.3](#103-how-decompile-works)). A program that shows a file lets
+  its reader choose any script of the file, so
+  `carriedScripts(of:options:)` gives the tree of all of them
+  (`Sources/Toolbox/CarriedScripts.swift`): each script with the ones
+  that it carries, and `opened`, the one that `decompile` opens in its
+  place. `carriedPath` reads one script by its place in the tree:
+
+  ```
+  set res to run script «data scpt…»              the input: a loader        []
+    set res to do shell script «data scpt…»       the script that it runs    [0]
+      use framework "Foundation" …                the script in its data     [0, 0]
+  ```
+
+  The script is read itself, and what it carries is not opened.
+  `scriptRange` is its place in the input, as for a script that
+  `decompile` opens. The tree is 16 scripts deep and has 64 scripts at
+  most (`maximumCarriedDepth`, `maximumCarriedScripts`): a script whose
+  scripts are not all there has `isCut`. `decompile` opens 8 scripts by
+  itself and no more, and a script that is asked for by its place is
+  read deeper than that: its reader chose it.
 * **A run-only script:** `isRunOnly` is true for a compiled AppleScript
   that was saved without its source text. Script Editor does not open
   such a script, and the tool reads it as any other.

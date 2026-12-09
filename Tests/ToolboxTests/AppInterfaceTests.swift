@@ -52,6 +52,28 @@ import TestSupport
     #expect(TemplateSyntax.Piece(text: "x", kind: .plain).kind == .plain)
 }
 
+/** A script that carries another one: the tree of all of them, and each one read by its place in the tree. */
+@Test func `the app reads the scripts that a script carries with what the library makes public`() throws {
+    let bytes = try TestData.bytes("seccon.scpt")
+    let tree = try carriedScripts(of: bytes, options: DecompileOptions())
+    #expect(tree.size == bytes.count && tree.language == .appleScript)
+    // The script is a loader: the library opens the one that it runs by itself.
+    #expect(tree.opened == 0 && !tree.isDataAlone && !tree.isCut)
+    let carried = try #require(tree.carried.first)
+    #expect(carried == CarriedScript(size: carried.size, language: .appleScript))
+    #expect(carried.carried.isEmpty && carried.opened == nil)
+    #expect(maximumCarriedDepth > 0 && maximumCarriedScripts > 0)
+
+    var options = DecompileOptions()
+    options.carriedPath = []
+    let loader = try decompile(bytes, options: options)
+    #expect(loader.scriptRange == 0 ..< bytes.count)
+    options.carriedPath = [0]
+    let inner = try decompile(bytes, options: options)
+    #expect(inner.scriptRange?.count == carried.size)
+    #expect(try inner.source == decompile(bytes).source && inner.source != loader.source)
+}
+
 /** A file that holds a text and no compiled script: the kinds of its words, and the text that another file wraps. */
 @Test func `the app reads a source text with what the library makes public`() {
     #expect(sourceTokens("tell me to return 1", language: .appleScript).first?.kind == .keyword)

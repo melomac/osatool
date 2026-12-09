@@ -57,6 +57,24 @@ public struct DecompileOptions: Sendable {
      */
     public var comments: Bool
     /**
+     The script to read, of scripts that are stored one inside the
+     other: the place of each one among those that the script around
+     it carries, from the input (`CarriedScript.carried`).
+
+     ```
+     nil       the input, by the rules of `decompile`
+     []        the input itself: what it carries is not opened
+     [0]       the first script that the input carries
+     [0, 1]    the second script that this one carries
+     ```
+
+     The script is read itself, and what it carries is not opened. The
+     code of the scripts around it is not in the result
+     (`omitsOuterCode`), loaders or not. The other two options about
+     stored scripts do nothing then.
+     */
+    public var carriedPath: [Int]?
+    /**
      For the tests: forms that every expression of the code gets, as a
      stored source made by hand could give them. See
      `RebuildOptions.forcedForms`.
@@ -66,11 +84,12 @@ public struct DecompileOptions: Sendable {
     public init(
         strict: Bool = false, disableEmbeddedUnwrap: Bool = false, forceEmbeddedUnwrap: Bool = false,
         limits: Limits = Limits(), terminology: ScriptingTerminology? = nil, passes: [DecompilePass] = [],
-        comments: Bool = true,
+        comments: Bool = true, carriedPath: [Int]? = nil,
     ) {
         self.strict = strict
         self.disableEmbeddedUnwrap = disableEmbeddedUnwrap
         self.forceEmbeddedUnwrap = forceEmbeddedUnwrap
+        self.carriedPath = carriedPath
         self.limits = limits
         self.terminology = terminology
         self.passes = passes
@@ -257,6 +276,9 @@ public struct StrictDecompilationError: LocalizedError, CustomStringConvertible,
  a script too. Of several scripts held by one script, the first one in
  the file is opened.
 
+ `carriedScripts(of:options:)` tells all the scripts that are stored
+ one inside the other, and `carriedPath` reads any one of them.
+
  A compiled JavaScript for Automation (JXA) script has no bytecode: it
  holds its source text, also when it is run-only. The result is that
  text as it is stored, and its `language` is `.javaScript`. The options
@@ -298,8 +320,18 @@ let maximumEmbeddedScripts = 8
 
  - `opened`: how many scripts around this one were opened to reach it.
  */
-func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: Int = 0) throws -> DecompileResult {
+func decompileOnThisThread(_ input: [UInt8], options asked: DecompileOptions, opened: Int = 0) throws -> DecompileResult {
+    var options = asked
+    if options.carriedPath?.isEmpty == true {
+        // The script that was asked for is this one: it is read itself.
+        options.carriedPath = nil
+        options.disableEmbeddedUnwrap = true
+    }
     if isJavaScript(input) {
+        // A JavaScript script holds a text: it carries no script.
+        if options.carriedPath != nil {
+            throw ScriptError(noSuchCarriedScript)
+        }
         var result = try DecompileResult(source: javaScriptSource(input, limits: options.limits.parseLimits), language: .javaScript)
         result.scriptRange = 0 ..< input.count
         // The trailer decides which language the system reads. A file that starts as a compiled
@@ -322,8 +354,9 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         Diagnostic(stage: .parse, message: $0)
     }
     // `isAlone`: the data is all of the input, not what a script carries.
-    func open(_ payload: [UInt8], _ options: DecompileOptions, isAlone: Bool = false) throws -> DecompileResult {
-        if opened >= maximumEmbeddedScripts {
+    // `isAsked`: the reader asked for this script. The number of scripts that are opened without that has a limit.
+    func open(_ payload: [UInt8], _ options: DecompileOptions, isAlone: Bool = false, isAsked: Bool = false) throws -> DecompileResult {
+        if opened >= maximumEmbeddedScripts, !isAsked {
             throw ScriptError("more than \(maximumEmbeddedScripts) scripts are stored one inside the other")
         }
         var nested = try decompileOnThisThread(payload, options: options, opened: opened + 1)
@@ -338,6 +371,18 @@ func decompileOnThisThread(_ input: [UInt8], options: DecompileOptions, opened: 
         if options.strict, !nested.diagnostics.isEmpty {
             throw StrictDecompilationError(source: nested.source, diagnostics: nested.diagnostics)
         }
+        return nested
+    }
+    // The reader asked for one script of those that this one carries, or for one inside it.
+    if let path = options.carriedPath, let index = path.first {
+        let carried = document.root.carriedScripts
+        guard path.count <= maximumCarriedDepth, carried.indices.contains(index) else {
+            throw ScriptError(noSuchCarriedScript)
+        }
+        var inner = options
+        inner.carriedPath = Array(path.dropFirst())
+        var nested = try open(carried[index], inner, isAsked: true)
+        nested.omitsOuterCode = true
         return nested
     }
     // A file that is the data alone has no code of its own.
