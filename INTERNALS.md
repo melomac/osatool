@@ -8188,6 +8188,19 @@ OSATOOL_APPLE_TOOLS=1 swift test
   `osacompile` for the fork, and `osadecompile` for its answer.
   `OSATOOL_APPLE_TOOLS=1 Scripts/update-forks.sh` writes the files
   again.
+* **Severed scripts:** `Tests/testdata/severed` holds files that hold
+  more than one script, to try a reader of scripts on them. Two hold
+  scripts side by side: `two-forks.scpt.bin` is a MacBinary file with
+  `demo.scpt` as its data fork and `forks/hello.rsrc` as its resource
+  fork, and `two-resources.rsrc` is a resource file with the script of
+  `forks/hello.rsrc` and the one of `forks/hello-javascript.rsrc`. Four
+  hold scripts one inside the other, all made from `seccon.scpt`:
+  `does-more.scpt` does more than run the script that it carries,
+  `loader-of-does-more.scpt` is the loader with that script as its
+  data, `does-more-twice.scpt` is that script with itself as its data,
+  and `too-deep.scpt` is ten loaders, more than the tool opens.
+  `Tests/ToolboxTests/SeveredScriptsTests.swift` makes the four again
+  and compares the bytes.
 * **Fuzz inputs:** `Tests/testdata/fuzz` holds inputs that once made the
   tool crash, or print without end.
 * **Styled text:** `Tests/testdata/styled-text.scpt` holds a text in the
