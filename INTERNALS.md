@@ -8204,6 +8204,15 @@ OSATOOL_APPLE_TOOLS=1 swift test
   and compares the bytes.
 * **Fuzz inputs:** `Tests/testdata/fuzz` holds inputs that once made the
   tool crash, or print without end.
+* **Proofs of concept:** `Tests/testdata/poc` holds a script whose code
+  was changed by hand, so that it does not run what its source says.
+  `guard-skipped.applescript` asks a question in a dialog, then shows a
+  second dialog. `guard-skipped.original.scpt` is that source as the
+  compiler wrote it. `guard-skipped.scpt` is the same file with three
+  bytes changed: the code starts with a jump to the second dialog
+  (`59 00 12` in place of `6b 6b 1e`), so the question is never asked.
+  The tool tells that jump in a diagnostic, at the offset 0 of the
+  code.
 * **Styled text:** `Tests/testdata/styled-text.scpt` holds a text in the
   form that old versions of Script Editor stored: MacRoman bytes with a
   style table. No current tool writes a text in this form, so the file

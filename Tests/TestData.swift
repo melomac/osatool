@@ -23,6 +23,7 @@ import Foundation
  ├─ forks/                     a resource fork with a script, as a file, and its AppleDouble file
  ├─ severed/                   files that hold more than one script: side by side, or one inside the other
  ├─ fuzz/                      inputs found by the fuzzer, kept as regression tests
+ ├─ poc/                       a script whose code was changed by hand: source, compiled form, changed form
  ├─ hexfiend/                  the commands of Hex Fiend for tclsh, to test the template
  └─ kaitai/                    the runner of a parser of Kaitai Struct, to test the description
  ```
