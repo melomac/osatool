@@ -876,6 +876,22 @@ package final class ScriptObject: Expr {
     package var comments = Comments()
     /** True when its declarations are printed with the empty lines of the source: see `Script.keepsLayout`. */
     package var keepsLayout = false
+    /**
+     Where the file stores a script object that it holds whole: the
+     offset of the first byte of its block, and the slot of its name in
+     the table around it. `nil` and empty for an object that a handler
+     makes, which is code.
+     */
+    package var block: Int?
+    package var stored: [StoredSlot] = []
+    /**
+     For an object that a handler makes: all of the code of its
+     initializer, and the statement of the initializer around it that
+     makes this one, when it is inside another such object. See
+     `MemberCode`.
+     */
+    package var initializer: MemberCode?
+    package var definition: MemberCode?
 
     package var properties: [Property] {
         get { self.members.compactMap(\.property) }

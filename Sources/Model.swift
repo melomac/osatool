@@ -130,6 +130,12 @@ package final class ScriptTable {
     package var source: Value = .null
     /** True when the wrapper has a slot for the stored source: a script whose wrapper is of another form says nothing of it. */
     package var hasSourceSlot = false
+    /**
+     The block of the script, or of the script object, that holds the
+     table: its slots are the name, the stored source, the parent and
+     the table. `nil` for a table with no such block around it.
+     */
+    package var wrapper: Vector?
 
     package init(
         raw: Vector = Vector(), path: String = "root", entryOffset: Int = 0, name: Value? = nil,
@@ -295,6 +301,7 @@ package func normalize(_ document: Document) throws -> CompiledScript {
     if top.hasType, top.type == 15, top.children.count == 5 {
         table.source = top.children[2]
         table.hasSourceSlot = true
+        table.wrapper = top
     }
     var finder = ScriptObjectFinder(top: top, own: OwnNames(in: document.root))
     // Without the property, the slot holds a marker for the default parent. AppleScript 1.0 stored another one.
@@ -526,6 +533,7 @@ struct ScriptObjectFinder {
             self.seen.enter(raw)
             table.path = place.text + ".vector[4]"
             table.source = vector.children[2]
+            table.wrapper = vector
             // The root wrapper is the default: the source has no property then.
             if !vector.children[3].isNull, vector.children[3].vector !== self.top {
                 table.parent = vector.children[3]

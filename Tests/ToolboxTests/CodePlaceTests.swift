@@ -123,8 +123,9 @@ func placedTexts(_ result: DecompileResult) -> [(place: CodePlace, text: String)
     let result = try decompile(TestData.bytes("comments/run_only_script_object.scpt"))
     let places = placedTexts(result)
     let outer = try #require(places.first { $0.text.hasPrefix("on make_counter(start)") })
-    let statement = try #require(places.first { $0.text.hasPrefix("script counter") })
-    let inner = try #require(places.first { $0.text.hasPrefix("on bump()") })
+    // The same text is also the initializer of the object, and the instruction that defines its handler: see below.
+    let statement = try #require(places.first { $0.place.kind == .statement && $0.text.hasPrefix("script counter") })
+    let inner = try #require(places.first { $0.place.kind == .handler && $0.text.hasPrefix("on bump()") })
     #expect(outer.place.kind == .handler && statement.place.kind == .statement && inner.place.kind == .handler)
     #expect(statement.place.function == outer.place.function)
     #expect(inner.place.function != outer.place.function)
@@ -227,6 +228,87 @@ let compiledFixturePaths: [String] = {
         }
     }
     #expect(checked > 100)
+}
+
+/**
+ `comments/run_only_script_object.scpt`: a handler makes a script
+ object. The system runs a function of the object for that, its
+ initializer, which answers the event `ascr` `init`:
+
+ ```
+ function "make_counter"        PushLiteral "counter" … DefineActor … PopVariable "counter"    0x00 ..< 0x08
+ function event("ascr","init")  PushParentVariable "start", PopVariable "n", StoreResult       0x00 ..< 0x07
+                                DefineProcedure                                                0x07 ..< 0x0a
+                                Return
+ function "bump"                …
+ ```
+
+ The text of the object is the statement of `make_counter` that makes
+ it, and all of the code of the initializer, which is told first: it
+ is around the statement. A property is a statement of the
+ initializer, and the instruction that defines a handler is around the
+ handler.
+ */
+@Test func `a script object that a handler makes has the code of its initializer`() throws {
+    let data = try TestData.bytes("comments/run_only_script_object.scpt")
+    let result = try decompile(data)
+    let listing = try disassemble(data)
+    let names = listing.functions.compactMap { function in
+        function.codeOffset.map { ($0, function.name.contains("\"init\"") ? "the initializer" : function.name.replacingOccurrences(of: "\"", with: "")) }
+    }
+    let functions = Dictionary(names) { first, _ in first }
+    /** `handler make_counter 0x0..<0xb: on make_counter(start)`. */
+    let told = placedTexts(result).map { place, text in
+        let code = "0x\(String(place.code.lowerBound, radix: 16))..<0x\(String(place.code.upperBound, radix: 16))"
+        let line = text.split(separator: "\n").first.map(String.init) ?? ""
+        return "\(place.kind) \(functions[place.function] ?? "?") \(code): \(line.components(separatedBy: " --").first ?? line)"
+    }
+    #expect(told == [
+        "handler make_counter 0x0..<0xb: on make_counter(start)",
+        "handler the initializer 0x0..<0xb: script counter",
+        "statement make_counter 0x0..<0x8: script counter",
+        "statement the initializer 0x0..<0x7: property n : start",
+        "statement the initializer 0x7..<0xa: on bump()",
+        "handler bump 0x0..<0x15: on bump()",
+        "statement bump 0x0..<0xe: set n to n + 1",
+        "statement bump 0xe..<0x14: return n",
+        "statement make_counter 0x8..<0xa: return counter",
+    ])
+    // The two places of the object have the same text, and so have the two of its handler.
+    let places = result.codePlaces
+    #expect(places[1].source == places[2].source && places[4].source == places[5].source)
+}
+
+/**
+ An object that such an object makes is a statement of the initializer
+ around it, and it has an initializer of its own:
+ `compiled/script_objects.scpt` has `script |item|` in a handler of
+ `script Workflow`, which a handler makes.
+ */
+@Test func `every instruction of an initializer is of a place`() throws {
+    var checked = 0
+    for path in compiledFixturePaths {
+        let input = try TestData.bytes(path)
+        guard let result = try? decompile(input), result.language == .appleScript, let range = result.scriptRange, let listing = try? disassemble(Array(input[range])) else {
+            continue
+        }
+        let places = result.codePlaces
+        for function in listing.functions where function.name.contains("\"ascr\",\"init\"") {
+            guard let offset = function.codeOffset else {
+                continue
+            }
+            let own = places.filter { $0.function == offset }
+            // A file with no source that the printer wrote has no place at all.
+            guard !places.isEmpty else {
+                continue
+            }
+            #expect(own.count(where: { $0.kind == .handler }) == 1, "\(path): the initializer at \(offset)")
+            let size = function.instructions.last.map { $0.offset + $0.rawHex.count / 2 } ?? 0
+            #expect(own.first { $0.kind == .handler }?.code == 0 ..< size, "\(path): the initializer at \(offset)")
+            checked += 1
+        }
+    }
+    #expect(checked >= 4)
 }
 
 /**

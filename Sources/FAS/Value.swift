@@ -369,6 +369,21 @@ package final class Vector: Container {
      */
     package var bytePlaces: [Int: Int] = [:]
 
+    /**
+     The offset of the first byte of the block in the data that was
+     parsed: the byte of its kind. The hashbang line of a script file
+     is counted. `nil` for a vector that the parser did not read from
+     the file.
+
+     ```
+     0000061a  10 0003 0009 …     a pointer block of 9 references: place = 0x61a
+     ```
+
+     With the index of a child, it tells where the file stores that
+     child: a property of a table, an item of the list of imports.
+     */
+    package var place: Int?
+
     /** The result of `items`, kept until the vector changes. */
     private var keptItems: [Value]?
 

@@ -213,20 +213,34 @@ package struct SourceFormatter {
         let prefix = self.margin(indent)
         switch member {
         case let .use(use):
-            return prefix + self.use(use) + self.endComment(use.comments.opening)
+            return prefix + self.noting(use.stored, self.use(use)) + self.endComment(use.comments.opening)
         // A line is read again as the lexer reads it: see `readable`.
         case let .globals(declaration):
             return prefix + self.readable { $0.line(declaration) }
         case let .property(property):
-            let line = self.readable { "property " + $0.propertyName(property) + " : " + $0.expr(property.value) }
-            return prefix + line + self.endComment(property.comments.opening)
+            var line = self.readable { "property " + $0.propertyName(property) + " : " + $0.expr(property.value) }
+            // A property of an object that a handler makes is a statement of the initializer of the object.
+            if let code = property.code {
+                line.note(function: code.offset, code: code.range, from: 0)
+            }
+            return prefix + self.noting(property.stored, line) + self.endComment(property.comments.opening)
         case let .object(object):
-            return self.scriptObject(object, indent)
+            var text = self.scriptObject(object, indent)
+            // An object that the initializer of another one makes: its statement there, then its own initializer.
+            if let code = object.definition {
+                text.note(function: code.offset, code: code.range, from: prefix.size)
+            }
+            return self.notingInitializer(of: object, text, indent)
         case let .handler(handler):
             var inner = self
             inner.variableCodes = handler.variableCodes
             if !handler.isImplicit {
-                return inner.handlerBlock(handler, indent)
+                var text = inner.handlerBlock(handler, indent)
+                // Noted after the handler, with the same text: the place is around the handler, which keeps its lines.
+                if let code = handler.definition {
+                    text.note(function: code.offset, code: code.range, from: prefix.size)
+                }
+                return text
             }
             if handler.body.isEmpty {
                 return nil
@@ -260,6 +274,44 @@ package struct SourceFormatter {
     }
 
     /**
+     Notes that `text` is a declaration that the file stores in
+     `slots`, or in the block at `block`, and that is no code: a
+     property, a `use` line, a line of a script object. The text has no
+     margin, and no comment of the source at its end.
+     */
+    func noting(_ slots: [StoredSlot], block: Int? = nil, _ text: SourceText) -> SourceText {
+        var text = text
+        text.note(slots: slots, block: block, from: 0)
+        return text
+    }
+
+    /**
+     Notes that `text` is a script object that a handler makes, with
+     all of the code of its initializer: the text after the margin of
+     its first line.
+
+     The statement that makes the object has the same text, and it is
+     noted before: this place is around it. So the lines of the object
+     stay those of the statement, and the instructions of the
+     initializer that are of no property lead to all of the object:
+
+     ```
+     script counter             the statement of the handler: DefineActor
+         property n : start     a statement of the initializer
+     end script
+                                the initializer: its function, its Return
+     ```
+     */
+    func notingInitializer(of object: ScriptObject, _ text: SourceText, _ indent: Int) -> SourceText {
+        guard let code = object.initializer, !code.range.isEmpty else {
+            return text
+        }
+        var text = text
+        text.note(function: code.offset, code: code.range, isHandler: true, from: self.margin(indent).size)
+        return text
+    }
+
+    /**
      Notes that `text` is a statement, with its instructions: the text
      after the margin of its first line. Nothing is noted for a
      statement that is no code.
@@ -273,6 +325,10 @@ package struct SourceFormatter {
         }
         var text = text
         text.note(function: code.offset, code: range, from: self.margin(indent).size)
+        // The statement that makes a script object: the initializer of the object is noted around it.
+        if let object = (statement as? Expression)?.value as? ScriptObject {
+            return self.notingInitializer(of: object, text, indent)
+        }
         return text
     }
 
@@ -541,6 +597,9 @@ package struct SourceFormatter {
      Prints a script object, from `script name` to `end script`. A
      comment of the source can end these two lines, and the comments
      after its last declaration are a block before `end script`.
+
+     The two lines of an object that the file stores whole are noted
+     with its block (`ScriptObject.block`): they are no code.
      */
     func scriptObject(_ node: ScriptObject, _ indent: Int) -> SourceText {
         let prefix = self.margin(indent)
@@ -551,8 +610,12 @@ package struct SourceFormatter {
         let body = lines.isEmpty ? SourceText() : lines.joined(separator: "\n") + "\n"
         // A script object made in a handler can have no name.
         // `script code` is a property of the language: see `readable`.
-        let header: SourceText = node.name.isEmpty ? "script" : self.readable { "script " + $0.name(node.name) }
-        return prefix + header + self.endComment(node.comments.opening) + "\n" + body + prefix + "end script" + self.endComment(node.comments.closing)
+        var header: SourceText = node.name.isEmpty ? "script" : self.readable { "script " + $0.name(node.name) }
+        var end: SourceText = "end script"
+        // An object that the file stores whole is no code: its two lines are its block.
+        header = self.noting(node.stored, block: node.block, header)
+        end = self.noting(node.stored, block: node.block, end)
+        return prefix + header + self.endComment(node.comments.opening) + "\n" + body + prefix + end + self.endComment(node.comments.closing)
     }
 }
 

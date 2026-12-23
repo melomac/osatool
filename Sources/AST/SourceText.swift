@@ -57,6 +57,32 @@ package enum PieceKind: UInt8, Sendable, CaseIterable {
 }
 
 /**
+ A slot of a block of the file: where the file stores one object.
+
+ ```
+ 0000061a  pointer block, 9 references     block 0x61a
+ 00000625    [3]: #32                      index 3
+ ```
+
+ - `block`: the offset in the file of the first byte of the block,
+   which is the byte of its kind.
+ - `index`: the slot of the object in the block: 0 for its first
+   reference.
+
+ The object is stored after the references of the block, or in another
+ place of the file when a slot that is read before names it too.
+ */
+package struct StoredSlot: Sendable, Hashable {
+    package var block: Int
+    package var index: Int
+
+    package init(block: Int, index: Int) {
+        self.block = block
+        self.index = index
+    }
+}
+
+/**
  A part of a source text, and the code that the part was made from: a
  statement, or a whole handler.
 
@@ -73,6 +99,15 @@ package enum PieceKind: UInt8, Sendable, CaseIterable {
  - `code`: the instructions, as offsets in the code of the function.
 
  See `HandlerCode` for what the code of a statement is.
+
+ A declaration that is no code has a place too: a property, a `use`
+ line, the two lines of a script object. It has no function and no
+ instruction. It has what the file stores for it:
+
+ ```
+ property greeting : "Hello"    start 0, end 27    the slot of its name, the slot of its value
+ script helper                  start 29, end 42   the block of the script object, and the slot of its name
+ ```
  */
 package struct SourcePlace: Sendable, Equatable {
     package var start: Int
@@ -81,6 +116,15 @@ package struct SourcePlace: Sendable, Equatable {
     package var code: Range<Int>
     /** True for a whole handler, false for a statement. */
     package var isHandler = false
+    /** For a declaration that is no code: the slots of the file that store it. Empty for a statement and for a handler. */
+    package var slots: [StoredSlot] = []
+    /** For a line of a script object that the file stores whole: the offset in the file of the first byte of its block. `nil` for any other part. */
+    package var block: Int?
+
+    /** True for a declaration that is no code. */
+    package var isDeclaration: Bool {
+        !self.slots.isEmpty || self.block != nil
+    }
 }
 
 /**
@@ -120,6 +164,8 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
      The parts of the text that were made from code, in the order they
      were noted: the statements of a block, then the block. So the end
      of a part is never before the end of the part noted before it.
+     The declarations that the file stores as data are noted with them
+     (`SourcePlace.slots`).
      */
     package private(set) var places: [SourcePlace] = []
 
@@ -206,6 +252,20 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
         let end = Swift.min(end ?? self.size, self.size)
         if start >= 0, start < end {
             self.places.append(SourcePlace(start: start, end: end, function: function, code: code, isHandler: isHandler))
+        }
+    }
+
+    /**
+     Notes that a part of the text is a declaration that the file
+     stores in `slots`, or that is the block at `block`: the bytes from
+     `start` to `end`, or to the end of the text. Nothing is noted for
+     a part that is empty, nor for a declaration with no slot and no
+     block.
+     */
+    package mutating func note(slots: [StoredSlot], block: Int? = nil, from start: Int, to end: Int? = nil) {
+        let end = Swift.min(end ?? self.size, self.size)
+        if !slots.isEmpty || block != nil, start >= 0, start < end {
+            self.places.append(SourcePlace(start: start, end: end, function: 0, code: 0 ..< 0, slots: slots, block: block))
         }
     }
 

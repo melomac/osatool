@@ -87,6 +87,10 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
         case let .scriptObjects(tables):
             for object in tables {
                 let node = decompiler.scriptObject(object, [rootScope])
+                // The name of an entry that holds a list of objects is the name of no one of them.
+                if tables.count == 1, let slot = decompiler.nameSlot(of: entry, in: table) {
+                    node.stored = [slot]
+                }
                 decompiler.give(comments.take(SourceTag.scriptObject, DeclarationName(object.name)), to: node, in: object.entryOffset)
                 output.members.append(.object(node))
             }
@@ -350,6 +354,13 @@ final class Decompiler {
      end: it can define more handlers than the ones that were met.
      */
     var initializerDefinitions: [ObjectIdentifier: [Int]] = [:]
+    /**
+     For each of these functions, where it defines each handler: the
+     instruction, by the literal (`State.definedCode`). It is there
+     also for a function that was not read to its end, with the
+     handlers that were met.
+     */
+    var initializerDefinitionCode: [ObjectIdentifier: [Int: Range<Int>]] = [:]
 
     init(script: CompiledScript, options: RebuildOptions) {
         self.script = script
@@ -546,6 +557,8 @@ final class Decompiler {
                 line.alias.isEmpty
             {
                 line.alias = property.name
+                // The line is stored in two places: its item of the list of imports, and this entry.
+                line.stored += property.stored
                 // The lines of the list come first. A line whose entry is after a property is printed
                 // after it, as the source has it: the entries are in the order of the source.
                 if self.output.members[(index + 1)...].contains(where: { $0.use == nil }) {
@@ -558,7 +571,9 @@ final class Decompiler {
                 }
                 return
             }
-            self.output.members.append(.use(Use(name: library.name, alias: property.name)))
+            var line = Use(name: library.name, alias: property.name)
+            line.stored = property.stored
+            self.output.members.append(.use(line))
             return
         }
         self.give(comments.take(SourceTag.property, DeclarationName(nameValue)), to: &property, in: entry.offset)
@@ -803,9 +818,14 @@ final class Decompiler {
 
      A problem in a handler is recorded as a diagnostic and the handler
      is left out.
+
+     The object keeps where the file stores it: its block, and the slot
+     of its name when an entry of the table around holds it alone
+     (`ScriptObject.block`).
      */
     func scriptObject(_ table: ScriptTable, _ parentScopes: [NameScope]) -> ScriptObject {
         let object = ScriptObject(name: table.name.identifier(or: unnamedScriptObject))
+        object.block = table.wrapper?.place
         let scope = NameScope(table.names.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") })
         let scopes = [scope] + parentScopes
         let comments = self.declarationComments(of: table)
@@ -830,6 +850,10 @@ final class Decompiler {
             case let .scriptObjects(tables):
                 for child in tables {
                     let node = self.scriptObject(child, scopes)
+                    // The name of an entry that holds a list of objects is the name of no one of them.
+                    if tables.count == 1, let slot = self.nameSlot(of: entry, in: table) {
+                        node.stored = [slot]
+                    }
                     self.give(comments.take(SourceTag.scriptObject, DeclarationName(child.name)), to: node, in: child.entryOffset)
                     object.members.append(.object(node))
                 }
@@ -1279,31 +1303,73 @@ final class Decompiler {
      - any other code: a property named with a word of the language or
        of an application, such as `property size : 3`;
      - a plain identifier: a property with that name.
+
+     The property keeps where the file stores it (`slots`).
      */
     func property(_ entry: Entry, of table: ScriptTable) -> Property? {
         guard let nameValue = entry.name else {
             return nil
         }
+        var property: Property
         if nameValue.isConstant("pare") {
-            let parent = Keyword(code: .four("pare"), fallback: "parent")
-            return self.parentInitializer(table.parent, of: table, in: entry.offset).map { Property(keyword: parent, value: $0) }
+            guard let value = self.parentInitializer(table.parent, of: table, in: entry.offset) else {
+                return nil
+            }
+            property = Property(keyword: Keyword(code: .four("pare"), fallback: "parent"), value: value)
+        } else {
+            self.literalPath.owner = table
+            defer { self.literalPath.owner = nil }
+            let value = self.rootInitializer(entry.value, in: entry.offset)
+            // A property after this one can take its list, its record or its text by this name, and what
+            // is inside: see `LiteralPath.heldName`.
+            if self.holdable(entry) != nil {
+                self.literalPath.hold(entry.value, of: nameValue, in: table)
+            }
+            if let keyword = nameValue.propertyKeyword {
+                property = Property(keyword: keyword, value: value)
+            } else {
+                let name = nameValue.identifier(or: "")
+                if name.isEmpty {
+                    return nil
+                }
+                property = Property(name: name, value: value)
+            }
         }
-        self.literalPath.owner = table
-        defer { self.literalPath.owner = nil }
-        let value = self.rootInitializer(entry.value, in: entry.offset)
-        // A property after this one can take its list, its record or its text by this name, and what
-        // is inside: see `LiteralPath.heldName`.
-        if self.holdable(entry) != nil {
-            self.literalPath.hold(entry.value, of: nameValue, in: table)
+        property.stored = self.slots(of: entry, in: table)
+        return property
+    }
+
+    /**
+     Where the file stores an entry of a table, for the line of the
+     source that is printed from it:
+
+     ```
+     the table     [1] ──▶ the names     [1] greeting     the name of the entry
+                   [3] "Hello"                            its value
+     the wrapper   [3] the parent                         for `property parent`: the value is there
+     ```
+
+     The names are a block of their own: the entry at `offset` has the
+     name `offset - 2`. None for a table that was not read from a file.
+     */
+    func slots(of entry: Entry, in table: ScriptTable) -> [StoredSlot] {
+        var slots = self.nameSlot(of: entry, in: table).map { [$0] } ?? []
+        if let place = table.raw.place {
+            slots.append(StoredSlot(block: place, index: entry.offset))
         }
-        if let keyword = nameValue.propertyKeyword {
-            return Property(keyword: keyword, value: value)
+        if entry.name?.isConstant("pare") == true, let wrapper = table.wrapper, let place = wrapper.place, wrapper.children.count > 3 {
+            slots.append(StoredSlot(block: place, index: 3))
         }
-        let name = nameValue.identifier(or: "")
-        if name.isEmpty {
+        return slots
+    }
+
+    /** Where the file stores the name of an entry of a table: its slot in the names of the table. `nil` for a table that was not read from a file. */
+    func nameSlot(of entry: Entry, in table: ScriptTable) -> StoredSlot? {
+        let index = entry.offset - 2
+        guard table.raw.children.count > 1, let names = table.raw.children[1].vector, let place = names.place, index >= 0, index < names.itemCount else {
             return nil
         }
-        return Property(name: name, value: value)
+        return StoredSlot(block: place, index: index + (names.hasType ? 1 : 0))
     }
 
     /**
@@ -1410,26 +1476,36 @@ final class Decompiler {
 
      A library with a name (`use tools : script "Tools"`) also has an
      entry of the table: see `rootValue`.
+
+     Each line keeps where the file stores it (`Use.stored`): its item
+     of the list, or the entry of the list for `use AppleScript`.
      */
     func extractUses(_ entry: Entry) {
         guard let outer = entry.value.vector else {
             return
         }
+        /** Adds a line, which the file stores in `slots`. */
+        func add(_ use: Use, _ slots: [StoredSlot]) {
+            var use = use
+            use.stored = slots
+            self.output.members.append(.use(use))
+        }
         guard outer.children.count > 2, let list = outer.children[2].vector else {
             // `use AppleScript` asks for nothing: the entry is there, and its list has no item.
             if outer.hasType, outer.type == 4 {
-                self.output.members.append(.use(Use(version: true)))
+                add(Use(version: true), self.slots(of: entry, in: self.script.table))
             }
             return
         }
         let start = list.hasType ? 1 : 0
-        for child in list.children.dropFirst(start) {
+        for (index, child) in list.children.enumerated().dropFirst(start) {
             guard let binding = child.binding else {
                 continue
             }
+            let slots = list.place.map { [StoredSlot(block: $0, index: index)] } ?? []
             if binding.key.isConstant("vers") {
                 if let version = self.literal(binding.value, in: entry.offset) as? StringLiteral {
-                    self.output.members.append(.use(Use(name: version.value, version: true)))
+                    add(Use(name: version.value, version: true), slots)
                 }
                 continue
             }
@@ -1440,7 +1516,7 @@ final class Decompiler {
             }
             if case .descriptor = binding.value {
                 if let application = self.literal(binding.value, in: entry.offset) as? Application {
-                    self.output.members.append(.use(Use(name: application.name, application: true, versionText: asked)))
+                    add(Use(name: application.name, application: true, versionText: asked), slots)
                 }
                 continue
             }
@@ -1455,11 +1531,11 @@ final class Decompiler {
                 // `use application id "com.apple.finder"`: the class, the text, and the key form.
                 if let name = self.literal(descriptor.children[3], in: entry.offset) as? StringLiteral {
                     let isIdentifier = descriptor.children[4].isConstant("ID  ")
-                    self.output.members.append(.use(Use(name: name.value, application: true, isIdentifier: isIdentifier, versionText: asked)))
+                    add(Use(name: name.value, application: true, isIdentifier: isIdentifier, versionText: asked), slots)
                 }
             } else if descriptor.type == 24, descriptor.children.count > 3, descriptor.children[2].isConstant("frmk") {
                 if let name = self.literal(descriptor.children[3], in: entry.offset) as? StringLiteral {
-                    self.output.members.append(.use(Use(name: name.value, framework: true)))
+                    add(Use(name: name.value, framework: true), slots)
                 }
             } else if descriptor.type == 24, descriptor.children.count > 3, descriptor.children[2].isConstant("scpt") {
                 // `use script "Tools"`, with a name or not. A line with a name also has an entry of
@@ -1468,10 +1544,10 @@ final class Decompiler {
                     if let block = descriptor.children[3].node {
                         self.libraryLines[ObjectIdentifier(block)] = self.output.members.count
                     }
-                    self.output.members.append(.use(Use(name: name.value, versionText: asked)))
+                    add(Use(name: name.value, versionText: asked), slots)
                 }
             } else if descriptor.isScriptingAdditionsImport {
-                self.output.members.append(.use(Use(scriptingAdditions: true)))
+                add(Use(scriptingAdditions: true), slots)
             }
         }
     }
@@ -1568,6 +1644,9 @@ final class Decompiler {
         // Code that was not read to its end can define more handlers than the ones met.
         if isInitializer, isWhole {
             self.initializerDefinitions[ObjectIdentifier(function.raw)] = state.definedLiterals
+        }
+        if isInitializer {
+            self.initializerDefinitionCode[ObjectIdentifier(function.raw)] = state.definedCode
         }
         // The comments of the file are put among the statements that the code gave. In code that
         // no compiler wrote, the lines that the tool adds must not be taken for those of the file.
@@ -1902,6 +1981,7 @@ final class Decompiler {
             _ = try self.read(run, inner)
             inner.places.noteRanges(of: part.body, end: run.end(ofInstructionAt:), in: &state.hiddenCode)
             state.definedLiterals.append(contentsOf: inner.definedLiterals)
+            state.definedCode.merge(inner.definedCode) { first, _ in first }
             out.append(contentsOf: part.body)
             if let next = plan.continuation(of: run) {
                 let place = plan.place(next)
@@ -2825,10 +2905,17 @@ final class Decompiler {
         var defined: [Int]?
         // The names of the `global` lines to place: see `globalLine`.
         var globals: [String] = []
+        // Where the initializer defines each handler, by its literal: see `MemberCode`.
+        var definitions: [Int: Range<Int>] = [:]
         do {
             let handler = try function(initializer, parentScopes, isInitializer: true)
             // The names that the statements were made with: two variables of one name are printed as two (see `distinctNames`).
             names = self.handlerUse[ObjectIdentifier(handler)]?.locals ?? names
+            // All of the code of the initializer is the object: see `SourceFormatter.notingInitializer`.
+            if let code = handler.code, code.size > 0 {
+                object.initializer = MemberCode(offset: code.offset, range: 0 ..< code.size)
+            }
+            definitions = self.initializerDefinitionCode.removeValue(forKey: ObjectIdentifier(raw)) ?? [:]
             globals = self.addMembers(handler, to: object, of: initializer, names: names)
             // The properties and the script objects of the object take their comments, by their names.
             object.members = object.members.map { member in
@@ -2872,6 +2959,10 @@ final class Decompiler {
                     self.report(initializer.offset, "a script object defines the handler \(handler.name.quoted) twice: the system keeps the one defined last")
                 }
                 printed[key] = handler
+                // The instruction of the initializer that defines the handler.
+                if let offset = initializer.codeOffset, let range = definitions[index] {
+                    handler.definition = MemberCode(offset: offset, range: range)
+                }
                 // The line of a handler is in the object, or further out, when the function that makes the object says so.
                 if initializer.holdsGlobalLinesOfInnerFunctions {
                     globals += self.takeGlobalLines(of: handler, keeping: names).filter { !globals.contains($0) }
@@ -2937,8 +3028,19 @@ final class Decompiler {
         }
         // What is not the value of a property: see above.
         var others: [any Stmt] = []
+        /** The instructions of a statement of the initializer: see `MemberCode`. */
+        func code(of statement: any Stmt) -> MemberCode? {
+            handler.code.flatMap { code in code.range(of: statement).map { MemberCode(offset: code.offset, range: $0) } }
+        }
+        /** Adds a property, which a statement of the initializer gives its value. */
+        func add(_ property: Property, from statement: any Stmt) {
+            var property = property
+            property.code = code(of: statement)
+            object.members.append(.property(property))
+        }
         for statement in handler.body {
             if let nested = (statement as? Expression)?.value as? ScriptObject {
+                nested.definition = code(of: statement)
                 object.members.append(.object(nested))
                 continue
             }
@@ -2950,7 +3052,7 @@ final class Decompiler {
                 continue
             }
             if let keyword = set.target as? Keyword {
-                object.members.append(.property(Property(keyword: keyword, value: set.value)))
+                add(Property(keyword: keyword, value: set.value), from: statement)
                 continue
             }
             // A property is a variable of the initializer. Another name is a variable from outside.
@@ -2962,10 +3064,10 @@ final class Decompiler {
                 continue
             }
             if let keyword = keywords[variable.name] {
-                object.members.append(.property(Property(keyword: keyword, value: set.value)))
+                add(Property(keyword: keyword, value: set.value), from: statement)
                 continue
             }
-            object.members.append(.property(Property(name: variable.name, value: set.value)))
+            add(Property(name: variable.name, value: set.value), from: statement)
         }
         // The lines `local` and `global` go with statements that run: see above.
         let runs = others.contains { !($0 is Comment) && !($0 is Declaration) }

@@ -27,6 +27,11 @@ import TestSupport
     let place = try #require(result.codePlaces.first { $0.kind == .statement })
     #expect(place.bytes == place.function + place.code.lowerBound ..< place.function + place.code.upperBound)
     #expect(CodePlace(kind: place.kind, source: place.source, function: place.function, code: place.code) == place)
+    // A line that is no code, with the slots of the file that store it.
+    if let declared = result.declarationPlaces.first, let slot = declared.slots.first {
+        #expect(DeclarationPlace(source: declared.source, slots: declared.slots, block: declared.block) == declared)
+        #expect(DeclarationPlace.Slot(block: slot.block, index: slot.index) == slot)
+    }
 
     // The listing: the function of the place, and the kinds of its parts.
     let listing = try disassemble(bytes)

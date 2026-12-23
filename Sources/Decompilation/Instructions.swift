@@ -541,6 +541,9 @@ extension State {
     func defineHandler(_ literal: Int, _ inst: Instruction) throws {
         if self.isInitializer {
             self.definedLiterals.append(literal)
+            if self.definedCode[literal] == nil {
+                self.definedCode[literal] = inst.offset ..< inst.offset + inst.length
+            }
             // The compiler defines the handlers of a script object one after the other, in no block.
             guard self.blocks.count > 1 else {
                 return

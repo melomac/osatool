@@ -501,6 +501,8 @@ final class State {
     var isInitializer = false
     /** For that function: the literals that it defines as handlers of the object, in order. See `Decompiler.actor`. */
     var definedLiterals: [Int] = []
+    /** For each of these literals, the instruction that defines it, as offsets in the code of the function: the first one, for a literal that is defined twice. */
+    var definedCode: [Int: Range<Int>] = [:]
     /** True once an instruction was found to run with other values than the ones read: see `Decompiler.stackCheck`. */
     var usesOtherValues = false
     /**

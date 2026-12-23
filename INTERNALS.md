@@ -7098,11 +7098,12 @@ there.
 |-----------------------------------------|-------------------------------------------------------------------------------|
 | `ScriptContainer`                       | the scripts of a file: `init(examining:)`, `scripts`, `defaultScript`         |
 | `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                  |
-| `DecompileResult`                       | `codePlaces`, `scriptRange`, `isRunOnly`                                      |
+| `DecompileResult`                       | `codePlaces`, `declarationPlaces`, `scriptRange`, `isRunOnly`                 |
 | `carriedScripts(of:options:)`           | bytes → `CarriedScript`: the script, with the scripts that it carries as data |
 | `CarriedScript`                         | one of them: `size`, `language`, `carried`, `opened`, `isDataAlone`, `isCut`  |
 | `DecompileOptions.carriedPath`          | the one of them to read, by its place in the tree                             |
 | `CodePlace`                             | a part of the source and its code: `kind`, `source`, `function`, `code`, `bytes` ([10.3](#103-how-decompile-works)) |
+| `DeclarationPlace`                      | a property, a `use` line or a line of a script object, and where the file stores it: `source`, `slots`, `block` ([10.3](#103-how-decompile-works)) |
 | `DisassemblyFunction`                   | `codeOffset`: where the code of the function is in the file                   |
 | `Disassembly`                           | `readTokens(_:)`: the parts of the listing, each with its kind ([10.2](#102-how-disassemble-works)) |
 | `templateTree(_:)`                      | bytes → `TemplateTree` ([10.9](#109-how-tree-works))                          |
@@ -7824,8 +7825,34 @@ other, or one after the other.
   script are its run handler.
 * **A script object that a handler makes:** It is in the text of one
   statement of that handler. Each of its handlers is another function.
-* **No place:** A comment of the file, an empty line, a property, a
-  `global` line, a label and a note of the tool are no code.
+  The system makes the object with one more function, its initializer,
+  which answers the event `ascr` `init`: it gives each property its
+  value, and it defines each handler. So three more kinds of places
+  are told, and a text can have two of them:
+
+  ```
+  script counter             handler      the initializer: all of its code
+                             statement    the handler around: DefineActor
+      property n : start     statement    the initializer: the value, PopVariable
+      on bump()              statement    the initializer: DefineProcedure
+                             handler      bump
+      end bump
+  end script
+  ```
+
+  Of two places of the same text, the first one of the list is around
+  the other. The initializer is around the statement that makes the
+  object, and the instruction that defines a handler is around that
+  handler: a program that gives each line to the smallest place keeps
+  the lines where they were, and goes from an instruction of the
+  initializer that is of no property to all of the object. The
+  decompiler keeps these instructions with what it makes from them
+  (`MemberCode`: `Property.code`, `Handler.definition`,
+  `ScriptObject.initializer`, `ScriptObject.definition`).
+* **No place:** A comment of the file, an empty line, a `global` line,
+  a label and a note of the tool are no code. A property, a `use` line
+  and a script object that no handler makes are no code either: see
+  the declarations below.
 * **A script inside the file**
   ([5.6](#56-a-script-inside-a-script)): The places are counted in the
   script that is printed. `DecompileResult.scriptRange` says where that
@@ -7842,6 +7869,57 @@ handler of the tree keeps them (`HandlerCode`). The printer makes the
 text of a statement from the texts of its parts. It notes the place
 when the text of the statement is whole, and a place moves with its
 text when the text is put in a larger one (`SourceText.places`).
+
+**Declarations:** A property and a `use` line are no code: the file
+stores them as data. The library tells where
+(`DecompileResult.declarationPlaces`, in the same file), for a program
+that shows the source beside the bytes of the file:
+
+```
+use framework "Foundation"     source 0 ..< 26     its item of the list of imports
+property greeting : "Hello"    source 28 ..< 55    its name, in the names of the table
+                                                   its value, in the table
+```
+
+A place of this kind has the line, with no margin and no comment of
+the file, and slots. A slot is a block of the file and an index in it:
+the block names its objects by references, one for each slot.
+
+```
+0000061a  pointer block, 9 references     the table: the block at 0x61a
+00000625    [3]: #32                      the value of `greeting`: the slot 3
+```
+
+* **The block:** The offset in the file of its first byte, the byte of
+  its kind. The parser notes it for each block that it reads
+  (`Vector.place`), and the line `#!` is counted, as for a function.
+* **The object:** It is stored after the references of its block, or in
+  another place when a slot that is read before names it too: a script
+  that keeps its source text has the text of a property there first.
+  The tree of the file has every block with its slots
+  ([10.9](#109-how-tree-works)), so the block and the index are enough
+  to find the bytes.
+* **A property:** The slot of its name, in the names of its table, and
+  the slot of its value, in the table: the entry 3 has the name 1. The
+  value of `property parent` is in the block of the script, so that
+  line has the slot of the parent too.
+* **A `use` line:** The slot of its item in the list of imports. `use
+  AppleScript` has no item: it has the slots of the list. A library
+  with a name is a property too, and it has the slots of both.
+* **A script object:** One that the file stores whole is no code. Its
+  two lines, `script helper` and `end script`, have a place each, with
+  the same block: the offset of the block of the object
+  (`DeclarationPlace.block`), which holds all that is inside the
+  object. They also have the slot of its name, in the names of the
+  table around it, when an entry of that table holds the object alone.
+* **A script object that a handler makes:** It is code, and so are its
+  properties: they are places of the code, and they have no place of
+  this kind.
+
+The decompiler keeps the slots with each line that it reads from a
+table (`Property.stored`, `Use.stored`, `ScriptObject.block`), and the
+printer notes them with the text of the line, among the places of the
+code (`SourcePlace.slots`, `SourcePlace.block`).
 
 **Strict mode:** Without strict mode, the tool continues after a
 problem, and reports it. In strict mode, the first problem of a function

@@ -110,6 +110,12 @@ final class Parser {
     var bytePlaces: [Int16: Int] = [:]
     /** The same for the last object that was read, stored or not. `nil` when it is not bytes of the file. */
     var lastBytePlace: Int?
+    /**
+     The offset in the file of the header of the object whose body is
+     read next: of the byte of its kind. A block keeps it
+     (`Vector.place`). `nil` for a body that is read with no header.
+     */
+    var headerPlace: Int?
     /** See `Document.scriptPlaces`. */
     var scriptPlaces: [Range<Int>] = []
 
@@ -259,6 +265,7 @@ final class Parser {
         }
         self.depth += 1
         defer { depth -= 1 }
+        self.headerPlace = self.start + header.offset
         return try self.loadBody(header.ref, header.index, header.inlined)
     }
 
@@ -373,9 +380,15 @@ final class Parser {
      A reference to an object that is not stored is not found: the next
      object of the stream is loaded for it. A container is stored before
      its children are loaded, because a child can point back to it.
+
+     A block keeps the place of its header in the file, when the
+     header was read just before (`headerPlace`).
      */
     func loadBody(_ ref: Int16, _ index: UInt8, _ size: UInt16) throws -> Value {
         try self.countObject()
+        // The place is the one of this object alone: an object inside it has its own header.
+        let place = self.headerPlace
+        self.headerPlace = nil
         switch index {
         case 1:
             return try size == 0 ? .null : self.loadOldSpecial(size)
@@ -384,7 +397,7 @@ final class Parser {
         case 3:
             return .integer(Int64(Int16(bitPattern: size)))
         case 4, 14:
-            return try self.loadValueBlock(ref, size)
+            return try self.loadValueBlock(ref, size, at: place)
         case 6:
             return try self.loadRecord(ref, size)
         case 7:
@@ -411,7 +424,7 @@ final class Parser {
         case 15:
             return try self.loadDataBlock(ref, size)
         case 16:
-            return try self.loadPointerBlock(ref, size)
+            return try self.loadPointerBlock(ref, size, at: place)
         case 17:
             return try self.registeredBytes(ref, .bytes(self.readValueBytes(Int(size))))
         case 18:
@@ -521,9 +534,10 @@ final class Parser {
             └────────── parent ────────────────┘
      ```
      */
-    func loadPointerBlock(_ ref: Int16, _ size: UInt16) throws -> Value {
+    func loadPointerBlock(_ ref: Int16, _ size: UInt16, at place: Int?) throws -> Value {
         let vector = Vector()
-        try register(ref, .vector(vector))
+        vector.place = place
+        try self.register(ref, .vector(vector))
         if let count = try self.referenceCount(size, plus: 0, of: "pointer block") {
             var places: [Int: Int] = [:]
             vector.children = try self.loadRefs(count, 0, places: &places)
@@ -567,7 +581,7 @@ final class Parser {
         return nil
     }
 
-    func loadValueBlock(_ ref: Int16, _ size: UInt16) throws -> Value {
+    func loadValueBlock(_ ref: Int16, _ size: UInt16, at place: Int?) throws -> Value {
         let tag = try u8()
         if size == 0, tag == 15 {
             try self.register(ref, .secondActor)
@@ -575,7 +589,8 @@ final class Parser {
         }
         // Registered before its children: see `loadPointerBlock`.
         let vector = Vector(type: tag, hasType: true)
-        try register(ref, .vector(vector))
+        vector.place = place
+        try self.register(ref, .vector(vector))
         guard let count = try self.referenceCount(size, plus: 1, of: "value block") else {
             // Slot 0 is kept, as for any block.
             vector.children = [.null]

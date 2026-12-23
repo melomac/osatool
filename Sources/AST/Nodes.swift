@@ -300,6 +300,8 @@ package struct Use {
     package var versionText: String
     /** The comments of the source before the line and at its end. */
     package var comments = Comments()
+    /** Where the file stores the line: its item of the list of imports, and its entry of the table when it has a name. Empty for a line that was not read from a file. */
+    package var stored: [StoredSlot] = []
 
     package init(
         name: String = "", alias: String = "", framework: Bool = false, scriptingAdditions: Bool = false,
@@ -365,11 +367,42 @@ package struct Property {
     package var value: any Expr?
     /** The comments of the source before the property and at the end of its line. */
     package var comments = Comments()
+    /** Where the file stores the property: the slot of its name, and the slot of its value. Empty for a property that a handler sets when it makes its script object, which is code. */
+    package var stored: [StoredSlot] = []
+    /** The instructions that give the property its value, for a property of a script object that a handler makes. `nil` for a property that the file stores as data. */
+    package var code: MemberCode?
 
     package init(name: String = "", keyword: Keyword? = nil, value: any Expr? = nil) {
         self.name = name
         self.keyword = keyword
         self.value = value
+    }
+}
+
+/**
+ The instructions that a line of a script object was made from, when a
+ handler makes the object. The system then runs a function of the
+ object, its initializer, which gives each property its value and
+ defines each handler:
+
+ ```
+ script counter                 the initializer: all of the code of its function
+     property n : start         0x00 ..< 0x07    PushParentVariable, PopVariable, StoreResult
+     on bump() … end bump       0x07 ..< 0x0a    DefineProcedure: the handler is another function
+ end script
+ ```
+
+ - `offset`: the offset in the file of the first byte of the code of
+   the initializer.
+ - `range`: the instructions, as offsets in that code.
+ */
+package struct MemberCode: Sendable, Equatable {
+    package var offset: Int
+    package var range: Range<Int>
+
+    package init(offset: Int, range: Range<Int>) {
+        self.offset = offset
+        self.range = range
     }
 }
 
@@ -502,6 +535,8 @@ package final class Handler: Node {
      that was not read from the code of a file.
      */
     package var code: HandlerCode?
+    /** The instruction that defines the handler, for a handler of a script object that a handler makes: see `MemberCode`. */
+    package var definition: MemberCode?
 
     package init(
         name: String = "", eventCode: EventCode? = nil, parameters: [Parameter] = [],
