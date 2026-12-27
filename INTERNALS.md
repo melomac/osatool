@@ -4196,7 +4196,8 @@ them. They are two variables for the system:
 The tool prints these three lines, with the bars. No source compiles to
 this code: the compiler takes the two names for one variable, and the
 answer of these lines is then "second!". The tool does not report such
-a file.
+a file. The `strings` pass follows no variable with these letters
+([10.4](#104-how-the-strings-pass-works)).
 
 #### A name of `on error` that no variable has
 
@@ -8070,11 +8071,16 @@ These values are proven to be text:
 * the result of `do shell script`, when the command is sent to the
   script itself;
 * `quoted form of x` and `POSIX path of x`;
-* `ASCII character n`, sent to the script itself, where `n` is a whole
-  number from 0 to 127 that is written in the code: the pass replaces
-  it by its character;
+* `ASCII character n`, sent to the script itself, where `n` is a known
+  whole number from 0 to 127;
+* a call to a handler of the script that only builds text, with the
+  conditions below: the pass replaces it by the text;
 * a constant of the language, and a text made from code points, with
   the conditions below.
+
+The pass reads `do shell script` and `ASCII character` only when no
+handler of the file answers the command: see
+[Commands that the script answers](#commands-that-the-script-answers).
 
 The pass follows the value of a variable only where no other code can
 change that variable. So it does not follow:
@@ -8082,7 +8088,10 @@ change that variable. So it does not follow:
 * a property, or a name of an enclosing script;
 * a variable that is set by a pattern (`set {a, b} to …`);
 * in the run handler of the script, a global that another handler
-  declares with `global`, or uses as `my a`.
+  declares with `global`, or uses as `my a`;
+* a variable whose letters are those of two names of the file: `foo`
+  and `|Foo|` are two names for the system ([1.6](#16-identifiers)),
+  and the pass does not tell one from the other.
 
 The pass does not follow a variable that the handler declares with
 `global`. In a handler that has `a reference to`, or a script object,
@@ -8100,6 +8109,10 @@ What the pass knows about a variable depends on the blocks:
 | `try`                                                                 | nothing: the body can stop anywhere  |
 | `tell`, `considering`, `ignoring`, `with timeout`, `using terms from` | the same as in the enclosing block   |
 | `with transaction`                                                    | nothing: the pass does not read it   |
+
+One form of `repeat` keeps what the pass knows: a loop that only
+appends the items of a list to a text. See
+[A loop that appends to a text](#a-loop-that-appends-to-a-text).
 
 In a handler whose order or values are not those of a compiler
 ([5.1](#51-code-that-does-not-run-in-the-order-it-is-read),
@@ -8213,7 +8226,7 @@ pass leaves every other value as it is written:
 | `character id 55296`, or `-1` | error -1728                            |
 | `text id {104, 105}`          | the compiler refuses this form         |
 
-With a value that is not written in the code, as in `character id n`,
+With a value that the pass does not know, as in `character id n`,
 the form gives a text or an error. So the pass joins the pieces around
 it: `"a" & character id n & "b" & "c"` is printed as
 `"a" & character id n & "bc"`.
@@ -8222,6 +8235,316 @@ The answers of AppleScript in this section do not come from the three
 sources of this document. They were checked on macOS 27.2 with
 `osascript`, on small scripts that only compute text, numbers and
 lists: no shell command, no other application, no file.
+
+#### Commands that the script answers
+
+A command with no target goes to the script first. A handler with the
+name of the command answers it, and the system does not:
+
+```applescript
+return ASCII character 65    -- "mine", not "A"
+
+on ASCII character n
+    return "mine"
+end ASCII character
+```
+
+The pass reads three commands: `ASCII character`, `ASCII number` and
+`do shell script`. With such a handler, the first one does not give the
+character, and the last one can give a list:
+`(do shell script "x") & "a"` is then a list, not a text.
+
+| Where the handler is | The code for which it answers                                                              |
+|----------------------|--------------------------------------------------------------------------------------------|
+| in the script        | all the code of the file, also the handlers of a script object                             |
+| in a script object   | the handlers of the object, and a handler of the script that is called through the object |
+
+The rule of the pass is simpler: when a handler for a command is in
+any place of the file, the pass reads that command in no place of the
+file. It prints `ASCII character 65` as it is written, it does not take
+the result of `do shell script` for a text, and it reads no handler
+that is made of the command.
+
+The pass does not see one case: a script in another file that is the
+parent of this one can answer the command.
+
+#### A loop that appends to a text
+
+A script can also build a text with a loop, in the handler that uses
+the text:
+
+```applescript
+set command to ""
+repeat with n in {108, 115}
+    set command to command & character id n
+end repeat
+do shell script command & " -l"    -- printed as: do shell script "ls -l"
+```
+
+After a `repeat` block the pass knows nothing, because it does not
+count how many times the body runs. This loop is the exception: the
+list tells it. The loop stays in the output as it is written. The pass
+uses the text only in the lines after the loop.
+
+The pass reads the loop only when all of this is true:
+
+* **One statement:** The body of the loop is one statement, and it
+  appends to a variable: `set x to x & …`.
+* **The text before the loop:** The pass follows that variable, and
+  knows its text.
+* **What is appended:** Each item of the list, or `character id` of
+  each item. A number can be added to the item, or subtracted from it:
+  `character id (n - 3)`. The form `character id` must be text at this
+  place: see [Text made from code points](#text-made-from-code-points).
+* **The list:** It is written in the line of the loop, or it is in a
+  variable that no other name can reach yet (see **A list can change**
+  below). Its items are texts between quotes when the loop appends the
+  item, and whole numbers that are code points when the loop makes a
+  character.
+
+The variable of the loop is a reference to an item of the list. `&`
+and `character id` read the item itself, so the loop above gives
+`"ls"`. With no item, the loop does not run, and the text stays as it
+was.
+
+The pass does not read an item of another type. `&` makes a text of a
+number with the settings of the Mac: `"a" & 2.5` is `"a2,5"` on a Mac
+that writes numbers with a comma. `character id` rounds a real number
+and makes a number of a text
+([Text made from code points](#text-made-from-code-points)).
+
+After the loop, its variable is still a reference to the last item. So
+the pass does not follow that variable, and it forgets every list:
+
+```applescript
+set s to ""
+set codes to {104, 105}
+repeat with n in codes
+    set s to s & character id n
+end repeat
+set contents of n to 72
+return string id codes    -- "hH"
+```
+
+#### Calls that build text
+
+A script can keep a text in pieces, and build it in a handler:
+
+```applescript
+on joinParts(parts)
+    set out to ""
+    repeat with part in parts
+        set out to out & part
+    end repeat
+    return out
+end joinParts
+
+do shell script joinParts({"cu", "rl"})    -- printed as: do shell script "curl"
+```
+
+The pass reads the handlers of the script before it changes any code.
+It knows the forms below. It finds a form by what the handler does: the
+name of the handler and the names of its variables do not matter. The
+handler stays in the output, so the reader can check the text.
+
+| What the handler does                                                                           | Where the form comes from                   |
+|-------------------------------------------------------------------------------------------------|---------------------------------------------|
+| It returns `string id` or `character id` of its parameter                                       | `Otemachi` in `seccon.scpt`                 |
+| It starts with `""` and appends each text of a list                                             | `deobfuscateStringList` in `demo.scpt`      |
+| It starts with `""` and appends a character for each number of a list                           | `Roppongi` in `seccon.scpt`                 |
+| The same, with a number added to each number of the list, or subtracted from it                 | [Red Canary's analysis of Atomic Stealer][] |
+| It takes `id of` a text, changes each number of that list in the same way, and returns `string id` of the list | [SentinelOne's analysis of XCSSET][] |
+| It takes `ASCII number` of each character of a text, changes that number in steps, and appends `ASCII character` of the result | a script of XCSSET |
+
+The number that is added or subtracted is written in the handler, or
+it is the second parameter. For this number, for a code point and for
+`ASCII character`, the pass follows a variable that holds a whole
+number. It also computes the opposite of a number, a sum and a
+difference. Each step must fit in a signed integer of 32 bits: beyond
+that range AppleScript gives a real number, and `2147483647 + 1` is
+`2.147483648E+9`. Each result must be a Unicode code point.
+
+In the form with `id of`, the pass reads the code points of the text
+in order, and changes nothing else in them. `id of "A"` is the number
+65, not a list, and the loop of the handler then fails. So the text
+must have two code points or more.
+
+**The form with ASCII numbers:** The handler reads each character of
+the text by its index, and changes its number in steps:
+
+```applescript
+on unshift(source)
+    set out to ""
+    set span to (ASCII number "~") - (ASCII number " ") + 1
+    repeat with i from 1 to length of source
+        set c to character i of source
+        try
+            set n to ASCII number c
+            set m to n - 8
+            if m < (ASCII number " ") then
+                set m to m + span
+            end if
+            set out to out & (ASCII character m)
+        on error
+            set out to out & c
+        end try
+    end repeat
+    return out
+end unshift
+
+return unshift("w{i|wwt( wzs{)")    -- printed as: return "osatool works!"
+```
+
+* **The loop:** It goes from 1 to `length of` the parameter, and its
+  first statement takes `character i of` the parameter.
+* **A step:** It adds a number to the number of the character, or
+  subtracts one from it. It can be in an `if` block that compares the
+  number with a limit (`<`, `>`, `≤` or `≥`). Such a block has one
+  statement and no `else` part. A handler has at most 16 steps.
+* **The numbers:** Each one is a constant: a whole number, the second
+  parameter of the handler, `ASCII number` of one ASCII character that
+  is written in the code, or a sum or a difference of these. It can
+  be in a variable that the handler sets before the loop.
+* **The `try` block:** It is optional. After `on error`, the handler
+  does nothing, or it appends the character as it is.
+
+The two commands work on code points only for ASCII. So the pass
+replaces the call only when each character of the text is ASCII, and
+each result is a number from 0 to 127. Then no statement of the loop
+can fail, and the `try` block catches nothing. For every other text
+the call stays as it is written:
+
+| Value                               | What AppleScript gives                               |
+|-------------------------------------|------------------------------------------------------|
+| `ASCII number "é"`                  | 142, the number of the character in MacRoman         |
+| a character that MacRoman has not   | 63, the number of `?`                                |
+| `ASCII character 128`               | `Ä`, the character with that number in MacRoman      |
+| `ASCII character 256`, or `-1`      | error -1720                                          |
+| `ASCII number "AB"`                 | 65, the number of the first character                |
+| `ASCII number ""`                   | 0                                                    |
+
+For the numbers from 0 to 127, `ASCII character` gives the character
+with that code point, and `ASCII number` gives the number back: all
+128 were compared. A text of ASCII characters has one character for
+each code point, also for a carriage return before a line feed.
+
+A handler that counts the characters in another way (`count of`), or
+that changes the number with another operation, is not read.
+
+**A list can change:** A second name can reach the same list.
+
+```applescript
+set codes to {79, 75}
+set other to codes
+set item 1 of other to 72
+set t to string id codes    -- "HK", not "OK"
+```
+
+So the pass keeps a list of numbers or of texts that is set to a plain
+variable up to the first read of that name only, and only among
+statements that run one time and in order. `result` is a second name
+too. An assignment stores its value there, and a handler that is
+called can read it, even a handler with no parameter. So the pass
+forgets every list at a read of `result`, and at a call that it does
+not replace. A list stays a list in the output: only an expression
+that makes text becomes a text.
+
+**The handler that a call runs:** The pass replaces a call only when
+it is sure that the call runs the handler that it read.
+
+* **The target:** The script is the target of the call: `my f(x)`, or
+  `f(x)` where `it` is the script.
+* **The place:** The call is not in a script object, where it can reach
+  a handler of that object. It is not in a handler whose order or
+  values are not those of a compiler.
+* **One handler:** One handler of the script has this name, in any
+  letter case. No property, no script object and no variable of the
+  file has it. A handler is a value, and `set f to g` gives the name
+  another handler.
+* **No script object:** No script object of the file has a handler or a
+  property with this name. A script object inherits the handlers of the
+  script, and in such a handler `me` is the script object:
+
+  ```applescript
+  on caller()
+      return my joinParts({"a", "b"})
+  end caller
+
+  script child
+      on joinParts(parts)
+          return "other"
+      end joinParts
+  end script
+
+  child's caller()    -- "other": the handler of `child` runs
+  ```
+
+* **The same name:** The call and the handler have the same name,
+  letter for letter. A call reaches a handler only when the file stores
+  the same key for the two ([1.6](#16-identifiers)): `my foo(x)` does
+  not reach `on |Foo|(x)`, and `my |Foo|(x)` does not reach
+  `on Foo(x)`.
+* **No second name:** The file stores no second name with the letters
+  of the handler, of its parameters or of its variables, as `foo` and
+  `|Foo|`.
+
+The whole body of the handler must be one of the forms: its
+parameters, its first assignment, the statements of its loop and the
+value that it returns. The variables that it sets must be locals.
+With one more statement, or with an argument that is not known, the
+call stays as it is written.
+
+**A `local` line:** The handler can start with a `local` line. The tool
+prints one where a variable of the handler has the name of a property
+or of a global of the script
+([2.4](#24-names-four-ways-to-reach-a-value)), and where the source
+had one that the table of the variables shows
+([7.3](#73-what-is-known-to-differ-from-apples-tools)). The line only
+makes its names locals, so the pass does not count it as a statement,
+and a name of the line can be a name of the script:
+
+```applescript
+property x : "kept"
+
+on shift(t)
+    local x
+    set x to id of t
+    repeat with c in x
+        set contents of c to c - 1
+    end repeat
+    return string id x
+end shift
+
+return {shift("jk"), x}    -- {"ij", "kept"}
+```
+
+A `local` line that names a parameter changes nothing: the parameter
+keeps its value. A handler with a `global` line is not read.
+
+A call also stays after `continue`, as the object of `a reference to`,
+and as the target of `set` or of `copy`. `continue f(x)` runs the
+handler of the parent. The pass still joins the text in the arguments
+of such a call: `continue f("a" & "b")` is printed as
+`continue f("ab")`.
+
+When the file reads `result` in any place, the pass replaces no call.
+A handler that runs changes `result`, and the code after the call can
+read it: `{joinParts({"a", "b"}), result}` gives `{"ab", "ab"}`.
+
+The pass never runs a handler.
+
+The pass does not see one case: a script in another file can have this
+script as its parent, and define the handler again.
+
+**The allowance:** A few lines can make a very long text, because each
+line can use the text of the line before twice. So the pass copies at
+most 16 MiB of known text for one script: the text of a variable that
+it puts in a chain of `&`, the text that a loop appends to, and the
+text whose characters a handler changes. After that, the variable or
+the call stays as it is written.
+
+These facts were checked on macOS 27.3 with `osascript`, on small
+scripts that only compute text, numbers and lists.
 
 ### 10.5 Limits
 
@@ -8393,8 +8716,14 @@ OSATOOL_APPLE_TOOLS=1 swift test
   and compares the bytes.
 * **Fuzz inputs:** `Tests/testdata/fuzz` holds inputs that once made the
   tool crash, or print without end.
-* **Proofs of concept:** `Tests/testdata/poc` holds a script whose code
-  was changed by hand, so that it does not run what its source says.
+* **Proofs of concept:** `Tests/testdata/poc/string-helpers.applescript`
+  builds `"osatool works!"` with three handlers and a character ID.
+  Its run-only copy was made with `osacompile -x`. The test reads the
+  code with and without the pass. `string-loops.applescript` builds the
+  same text with two loops and a handler that changes ASCII numbers.
+  That handler has a `local` line, for a variable with the name of a
+  property. The same folder holds a script whose code was changed by
+  hand, so that it does not run what its source says.
   `guard-skipped.applescript` asks a question in a dialog, then shows a
   second dialog. `guard-skipped.original.scpt` is that source as the
   compiler wrote it. `guard-skipped.scpt` is the same file with three
@@ -8467,8 +8796,8 @@ OSATOOL_APPLE_TOOLS=1 swift test
     from the network.
 * **Samples:** Real-world samples can be malware, so they stay outside
   the repository. `OSATOOL_SAMPLES=/path/to/samples swift test` also
-  runs the tool on every compiled script that it finds under that
-  folder.
+  disassembles each compiled script under that folder and decompiles
+  it in strict mode with and without the `strings` pass.
 * **Apple's tools:** `OSATOOL_APPLE_TOOLS=1 swift test` also uses
   Apple's tools to check the source of every fixture, of every probe
   and of the showcase (see [7.1](#71-two-checks)). These tests do not
@@ -8858,7 +9187,7 @@ script has its `name` and its `tree`
 | files made at random that hold a script    | `Fuzz/ContainerFuzzTarget.swift`                      | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift` |
 | the source printer                         | `Sources/AST/Format.swift` and the files beside it    | `Tests/ASTTests`                                    |
 | the kind of each word, and the colours     | `Sources/Toolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift` | `Tests/ToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift` |
-| the `strings` pass                         | `Sources/Passes/Strings.swift`                        | `Tests/PassesTests`                                 |
+| the `strings` pass                         | `Sources/Passes/Strings.swift`, `StringDecoders.swift` | `Tests/PassesTests`                                 |
 | codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |
 | the tree of a file, text and JSON          | `Sources/Toolbox/CompiledScriptTemplate.swift`, `TemplateCommands.swift`, `TemplateTcl.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift`, `TemplateTclTests.swift`, `HexFiendTemplateTests.swift` |
 | the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
@@ -8871,6 +9200,8 @@ The comments in these sources give more details than this document. For
 each fact, they name the function of the system.
 
 [README]: README.md
+[Red Canary's analysis of Atomic Stealer]: https://redcanary.com/blog/threat-intelligence/intelligence-insights-march-2026/
+[SentinelOne's analysis of XCSSET]: https://www.sentinelone.com/blog/xcsset-malware-update-macos-threat-actors-prepare-for-life-without-python/
 [GitHub test]: https://github.com/melomac/osatool/actions/workflows/test.yml "GitHub: melomac/osatool test action"
 [libFuzzer]: https://llvm.org/docs/LibFuzzer.html "libFuzzer – a library for coverage-guided fuzz testing"
 [IDA Pro]: https://hex-rays.com/ida-pro "IDA turns any binary into readable code you can explore, debug and automate"

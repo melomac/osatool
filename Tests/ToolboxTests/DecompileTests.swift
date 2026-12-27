@@ -247,3 +247,42 @@ func `compiled oracle fixtures`(name: String) throws {
     let short = try decompile(script([0xe0] + [[UInt8]](repeating: [0xe0, 0x25], count: 1000).joined() + [0x0f]))
     #expect(short.source.components(separatedBy: #""the payload""#).count == 1002)
 }
+
+/** The run-only proof of concept computes only text. No script is run by the test. */
+@Test func `the strings pass reads the text helpers of a run-only script`() throws {
+    let bytes = try TestData.bytes("poc/string-helpers.scpt")
+    let original = try decompile(bytes, options: DecompileOptions(strict: true))
+    #expect(original.isRunOnly)
+    let plain = original.source
+    let folded = try decompile(bytes, options: DecompileOptions(strict: true, passes: [.strings])).source
+    #expect(plain.contains("set wordOne to fromNumbers(valuesList, delta)"))
+    #expect(plain.contains("set wordTwo to my fromText(\"ØÓÓÐ\")"))
+    #expect(plain.contains("set wordThree to my joinParts(parts)"))
+    #expect(folded.contains("set wordOne to \"osa\""))
+    #expect(folded.contains("set wordTwo to \"tool\""))
+    #expect(folded.contains("set wordThree to \"works\""))
+    #expect(folded.contains("return \"osatool works!\""))
+    #expect(folded.contains("set contents of v to v - (102 - 2)"))
+}
+
+/**
+ A second run-only proof of concept: two loops build a text, and a
+ handler changes the ASCII number of each character. The loops and the
+ handler stay in the output: only the call is replaced. The handler has
+ a `local` line, for a variable with the name of a property of the
+ script. No script is run by the test.
+ */
+@Test func `the strings pass follows the loops of a run-only script that hides a text`() throws {
+    let bytes = try TestData.bytes("poc/string-loops.scpt")
+    let original = try decompile(bytes, options: DecompileOptions(strict: true))
+    #expect(original.isRunOnly)
+    let plain = original.source
+    let folded = try decompile(bytes, options: DecompileOptions(strict: true, passes: [.strings])).source
+    #expect(plain.contains("return unshift(wordOne & wordTwo)"))
+    #expect(folded.contains("return \"osatool works!\""))
+    let kept = ["set wordOne to wordOne & character id n", "set wordTwo to wordTwo & part", "set out to out & (ASCII character m)", "    local out\n"]
+    for line in kept {
+        #expect(plain.contains(line), "\(line)")
+        #expect(folded.contains(line), "\(line)")
+    }
+}

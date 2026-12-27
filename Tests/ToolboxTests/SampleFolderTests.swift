@@ -17,8 +17,8 @@ import Testing
  starts with `FasdUAS `; other files are skipped. Files with the same
  content are run once.
 
- Every script must disassemble, and must decompile in strict mode: no
- error and no diagnostic. Without the variable the test is skipped.
+ Every script must disassemble and decompile in strict mode, both with
+ and without the strings pass. Without the variable the test is skipped.
  */
 @Test(.enabled(if: ProcessInfo.processInfo.environment["OSATOOL_SAMPLES"] != nil))
 func `every compiled script of the sample folder decompiles`() throws {
@@ -45,6 +45,7 @@ func `every compiled script of the sample folder decompiles`() throws {
         do {
             _ = try disassemble(input)
             _ = try decompile(input, options: DecompileOptions(strict: true))
+            _ = try decompile(input, options: DecompileOptions(strict: true, passes: [.strings]))
         } catch let error as StrictDecompilationError {
             failures.append("\(url.path): " + error.diagnostics.map(\.description).joined(separator: "; "))
         } catch {

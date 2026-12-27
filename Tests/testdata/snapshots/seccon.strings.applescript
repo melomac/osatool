@@ -45,8 +45,8 @@ on Iidabashi(candidate)
     set montana to 95
     set arkansas to {U1F41D:1987, U1F99C:64104, U1F11D:5411, U1F41C:56473, len:16, U1F41B:19734}
     set ohio to {U1F41D:62601, U1F99C:65475, U1F11D:65339, len:6}
-    set mississippi to my Roppongi(southdakota)
-    set louisiana to my Otemachi(northdakota)
+    set mississippi to "SECCON{"
+    set louisiana to "}"
     set georgia to my Jimbocho(mississippi)
     set florida to my Jimbocho(louisiana)
     set utah to virginia's |length|() as integer

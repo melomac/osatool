@@ -10,7 +10,7 @@ on run
     set envInfo to my collectEnvironmentInfo()
     my logMessage("Collected environment info: " & (envInfo as string))
     set obfuscated to {"do", " ", "she", "ll", " ", "sc", "ri", "pt", " \"ec", "ho", " \"\"He", "llo", " fr", "om", " obf", "usc", "at", "ed", " co", "mm", "an", "d\"\"\""}
-    set cmd to my deobfuscateStringList(obfuscated)
+    set cmd to "do shell script \"echo \"\"Hello from obfuscated command\"\"\""
     my logMessage("About to run (safe) obfuscated command…")
     try
         set cmdResult to do shell script cmd

@@ -149,7 +149,7 @@ The tool has five commands:
 
 ```sh
 osatool decompile example.scpt                 # the source
-osatool decompile --pass strings example.scpt  # join text that was split
+osatool decompile --pass strings example.scpt  # recover text from fragments and character codes
 osatool decompile --strict example.scpt        # a diagnostic is an error
 osatool decompile --code-only example.scpt     # from the code alone
 osatool decompile --no-unwrap loader.scpt      # the loader, not its script
@@ -181,6 +181,12 @@ they are the text alone.
 * `osatool --version` prints the version of the tool.
 * [INTERNALS.md][] explains what the tool prints in each case, its
   limits, and what a file that was changed by hand can do.
+
+Try `osatool decompile --pass strings Tests/testdata/poc/string-helpers.scpt`.
+The run handler ends with `return "osatool works!"`. The pass recognizes
+the helpers that join a list of pieces or shift character codes. It
+leaves their definitions in the source so you can check the result.
+See [how the pass works][] for the forms it accepts.
 
 ### With make
 
@@ -410,6 +416,7 @@ that `osatool` is built on:
 [Use it in another program]: #use-it-in-another-program
 [What makes this project better?]: #what-makes-this-project-better
 [INTERNALS.md]: INTERNALS.md
+[how the pass works]: INTERNALS.md#104-how-the-strings-pass-works
 [LICENSE]: LICENSE
 [NOTICE]: NOTICE
 [AppleScript Compiled.tcl]: Templates/AppleScript%20Compiled.tcl
