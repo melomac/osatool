@@ -7208,7 +7208,7 @@ there.
 
 | Name                                    | What the app reads of it                                                      |
 |-----------------------------------------|-------------------------------------------------------------------------------|
-| `ScriptContainer`                       | the scripts of a file: `init(examining:)`, `scripts`, `defaultScript`         |
+| `ScriptContainer`                       | the scripts of a file or of a bundle: `init(examining:)`, `init(at:maximumFiles:)`, `scripts`, `defaultScript`, `isCut` |
 | `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                  |
 | `DecompileResult`                       | `codePlaces`, `declarationPlaces`, `scriptRange`, `isRunOnly`                 |
 | `carriedScripts(of:options:)`           | bytes → `CarriedScript`: the script, with the scripts that it carries as data |
@@ -7231,6 +7231,11 @@ there.
 * **The scripts of a file:** `init(examining:)` reads the start of a
   file to tell if it holds a script, so a program can call it for each
   file of a folder. `bytes()` reads the script itself.
+* **The scripts of a bundle:** an applet can keep compiled scripts in
+  other files than its main script, under any name.
+  `init(at:maximumFiles:)` finds every script of a folder, as `list`
+  does, so the app shows the same names. The app gives a bound, and
+  `isCut` tells that the search stopped there.
 * **The scripts that a script carries:** `decompile` opens a loader by
   itself, and one more script with `forceEmbeddedUnwrap`
   ([10.3](#103-how-decompile-works)). A program that shows a file lets

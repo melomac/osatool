@@ -113,9 +113,10 @@ public struct ContainedScript: Sendable {
  only the four forms above are known there.
 
  On the branch `app`, the type is public with what the app reads of
- it: `init(examining:)`, `scripts` and `defaultScript`. The app lists
- the files of a folder, and opens the script of a file. This branch is
- not pushed to the public repository.
+ it: `init(at:maximumFiles:)`, `init(examining:)`, `scripts`,
+ `defaultScript` and `isCut`. The app lists the files of a folder,
+ opens the script of a file, and lists the scripts of a bundle. This
+ branch is not pushed to the public repository.
  */
 public struct ScriptContainer: Sendable {
     /** What was given. */
@@ -149,7 +150,7 @@ public struct ScriptContainer: Sendable {
      */
     package var mainFile: String?
     /** True when the search stopped at one of its bounds: there can be more scripts. */
-    package var isCut = false
+    public internal(set) var isCut = false
     /** How many files of a folder could not be opened. */
     package var unreadFiles = 0
 
@@ -182,11 +183,12 @@ public struct ScriptContainer: Sendable {
        file is looked at once and no link is followed, so the work is
        in proportion to the folder. A bound is for a caller that must
        answer in a short time. `isCut` then says that the search
-       stopped there.
+       stopped there. The app is such a caller: it gives a bundle and
+       a bound, and it shows the scripts that `list` prints.
      - Throws: `ScriptError` when the file cannot be read, with the
        text of the system: `open missing.scpt: no such file or directory`.
      */
-    package init(at path: String, maximumFiles: Int? = nil) throws {
+    public init(at path: String, maximumFiles: Int? = nil) throws {
         var status = stat()
         if unsafe stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR {
             self.init(kind: .folder, data: nil)
