@@ -832,6 +832,83 @@ gives both forms to `UASInternUserIdentifier`). Two identifiers with the
 same key are the same variable, or the same handler, even when their
 values differ.
 
+A name between bars keeps its letters in the key: the compiler stores
+`|Foo|` with the key `Foo` and no value. So the same letters can be two
+names:
+
+```
+ Foo        key "foo", value "Foo"
+ |Foo|      key "Foo", no value
+```
+
+A call reaches a handler only when the two keys are the same bytes:
+
+```applescript
+my joinparts(x)     -- with `on joinParts(x)`: one key, `joinparts`
+my foo(x)           -- with `on |Foo|(x)`: two keys, error -1708
+my |Foo|(x)         -- with `on Foo(x)`: two keys, error -1708
+```
+
+It is the same for what a script declares: `property Foo` and
+`property |Foo|` are two properties, and `on Hand()` and `on |Hand|()`
+are two handlers.
+
+Inside one handler, the compiler does more before it writes the file.
+It takes two names for one name when only the case of the letters A to
+Z differs, with or without bars, and it writes the identifier of the
+first one in the code. It changes no other letter, and it does not put
+an accent in another form:
+
+```
+ total, Total, |TOTAL|      one variable
+ |é|, |É|                   two variables
+ |é|, |é|                   two variables, when the second is `e` and an accent (U+0301)
+ |k|, |K|                   two variables, when the second is the kelvin sign (U+212A)
+```
+
+The compiler does this for the name in a call too:
+
+```applescript
+on run
+    return (my |Hand|("x")) & (my Hand("y"))    -- "barsxbarsy"
+end run
+
+on Hand(x)
+    return "plain" & x
+end Hand
+
+on |Hand|(x)
+    return "bars" & x
+end |Hand|
+```
+
+The code of the run handler has the key `Hand` for the two calls. The
+stored source ([2.6](#26-the-stored-source)) keeps each name as it was
+typed, so Apple's tools print `my Hand("y")` for a call that runs
+`|Hand|`. The tool prints the name that the code has: `my |Hand|("y")`.
+
+**How the tool shows a name:** The tool has one name for an identifier:
+its value, or its key when the value is empty. A name whose key has a
+capital letter A to Z is a name between bars. The tool prints it between
+bars in every place, and the compiler then makes the same key again
+([7.4](#74-how-the-source-must-be-written)).
+
+A file can store `Foo` in the two forms above. The two identifiers
+would be shown with the same letters. So the tool shows the one without
+bars by its key:
+
+```applescript
+property foo : "p"      -- the source had `property Foo`
+property |Foo| : "q"
+```
+
+For this, the parser notes each key that has a capital letter. When
+such a key is also the value of another identifier, the parser reads
+the file a second time, and it shows that identifier by its key.
+
+These facts were checked with `osascript` and `osadecompile`, on small
+scripts that only build text.
+
 A word of a dictionary is a **code identifier:** `'pnam'` for `name`.
 The name of a command is an event. The body of a code identifier starts
 with one byte, which gives its form:
@@ -4104,6 +4181,23 @@ and reports it. The tool accepts two keys for a value: the value with
 its ASCII letters in lower case, as the system makes it, and the value
 with all its letters in lower case.
 
+#### Two names that differ only by capital letters
+
+In the code of one handler, the compiler never writes the keys `foo`
+and `Foo` ([1.6](#16-identifiers)). A file changed by hand can have
+them. They are two variables for the system:
+
+```
+ set |Foo| to "first"
+ set foo to "second"
+ return |Foo| & "!"          "first!"
+```
+
+The tool prints these three lines, with the bars. No source compiles to
+this code: the compiler takes the two names for one variable, and the
+answer of these lines is then "second!". The tool does not report such
+a file.
+
 #### A name of `on error` that no variable has
 
 The runtime finds the variables of `on error` by their names
@@ -6368,6 +6462,13 @@ statement.
   the arguments, the labels are those of that call:
   `display dialog "a" buttons f(buttons)`,
   `display dialog (display alert |buttons|)`.
+* **A name with a capital letter between bars:** Apple's tools print
+  each name as the stored source has it. The tool prints the name that
+  the code has ([1.6](#16-identifiers)). In one handler, the compiler
+  takes `Hand` after `|Hand|` for the same name: Apple's tools print
+  `my Hand("y")`, and the tool prints `my |Hand|("y")`, the handler
+  that the call runs. When a file stores the two names `Foo` and
+  `|Foo|`, the tool prints the first one in lower case: `foo`.
 * **`local` lines:** The tool prints a `local` line where the name
   needs one ([2.4](#24-names-four-ways-to-reach-a-value)), and where
   the table of the variables needs one. A name that no instruction
@@ -6529,6 +6630,11 @@ argument. The source can write such a name with colons.
   tool writes the same parentheses.
 * **Bars:** Before a colon, a part of the name that is a word of the
   language needs bars, as in every other place: `|error|:`, `|count|:`.
+* **A name stored with a capital letter:** The compiler writes the name
+  of the form with colons in lower case in the file. A name that the
+  file stores with a capital letter is another name
+  ([1.6](#16-identifiers)): the tool prints it between bars, with its
+  `_` and with parentheses: `on |Do_this_|(x)`.
 
 #### Comments and empty lines
 
@@ -6804,9 +6910,11 @@ words of the language itself:
 #### Names and bars
 
 * **A plain name:** A name with no bars has only letters, digits and
-  `_`, and it does not start with a digit. Every other name is written
-  between bars: `|my name|`. Between bars, a bar and a backslash are
-  written after a backslash: `|a\|b|`, `|a\\b|`.
+  `_`, and it does not start with a digit. The letters and the digits
+  are those of ASCII: the compiler refuses `set été to 1` (error
+  -2741). Every other name is written between bars: `|my name|`,
+  `|été|`. Between bars, a bar and a backslash are written after a
+  backslash: `|a\|b|`, `|a\\b|`.
 * **Capital letters:** A name keeps the capital letters that it has
   where it is first written.
 * **Words that need bars:** A word that the language or Standard
@@ -6831,10 +6939,13 @@ words of the language itself:
   `on |styles|()`, and `if not |arranged| then` inside a block for
   Finder. In every other place the name has no bars: `return nearest`
   ([6.2](#62-a-word-that-names-a-property)).
-* **A name with a capital letter:** For such a name, the compiler takes
-  the name with bars and the name without bars for two variables:
-  `Subject` and `|Subject|`. So when such a name needs bars in one
-  place, the tool prints it with bars in the whole script.
+* **A name with a capital letter:** For such a name, the name with bars
+  and the name without bars are two names for the system: `Subject` and
+  `|Subject|` ([1.6](#16-identifiers)). So the tool prints a name that
+  the file stores with a capital letter between bars in the whole
+  script: `set |Foo| to 1`, `on |Hand|()`, `{|Rec|:1}`,
+  `given |Label|:x`. And when another name with a capital letter needs
+  bars in one place, the tool prints it with bars in the whole script.
 * **Keywords of two words:** The first word of the keywords below is a
   plain name when it stands alone. It needs bars only before the second
   word: `display dialog |start| with icon 1`. The first word of the

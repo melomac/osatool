@@ -980,3 +980,41 @@ on t()
     set g to shout of 1 given mid:f(), loud:true, soft:false
     return {a, b, c, d, e, g}
 end t
+--- names that the file stores with a capital letter
+property |Kept| : "p"
+
+on run
+    set |Foo| to "1"
+    set Bar to "2"
+    set |My Name| to "3"
+    set |été| to "4"
+    set {|Rec|:r} to {|Rec|:"5"}
+    return |Foo| & Bar & |My Name| & |été| & r & |Kept| & my |Hand|(|Foo|) & (labeled of me given |Label|:"6") & my |Do_this_|("7")
+end run
+
+on |Hand|(x)
+    return x
+end |Hand|
+
+on labeled given |Label|:x
+    return x
+end labeled
+
+on |Do_this_|(x)
+    return x
+end |Do_this_|
+--- a name with a capital letter between bars and the same name without bars
+property foo : "p"
+property |Foo| : "q"
+
+on run
+    return foo & |Foo| & my |Hand|("x")
+end run
+
+on hand(x)
+    return "plain" & x
+end hand
+
+on |Hand|(x)
+    return "bars" & x
+end |Hand|

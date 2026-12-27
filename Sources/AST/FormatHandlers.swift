@@ -101,6 +101,11 @@ extension SourceFormatter {
      parameter: `tableView_objectValueForTableColumn_row_(tv, c, r)`.
      Apple's tools always print it with colons.
 
+     The compiler writes the name of this form in lower case in the
+     file. A name that the file stores with a capital letter is another
+     name (see `Script.barredNames`): it keeps its parentheses, and it
+     is written between bars.
+
      - Returns: `nil` for any other handler.
      */
     func colonHeader(_ handler: Handler) -> (header: SourceText, end: SourceText)? {
@@ -108,6 +113,7 @@ extension SourceFormatter {
             !handler.isRunHandler,
             handler.eventCode == nil,
             handler.name.hasSuffix("_"),
+            !self.barredNames.contains(handler.name),
             !handler.parameters.isEmpty,
             handler.parameters.allSatisfy({ $0.label == nil })
         else {

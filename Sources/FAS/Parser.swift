@@ -79,10 +79,19 @@ package func parse(_ input: [UInt8], options: ParseOptions) throws -> Document {
     if input.count > options.limits.maxInputBytes {
         throw ScriptError("FAS stream exceeds \(options.limits.maxInputBytes)-byte limit")
     }
-    let parser = Parser(data: input, options: options)
-    let document = try parser.parse()
+    var parser = Parser(data: input, options: options)
+    var document = try parser.parse()
+    // Two identifiers of the file would be shown with the same letters: the file is read
+    // again, and the one whose key is in lower case is shown by its key. See `Document.barredNames`.
+    let sameLetters = parser.barredKeys.flatMap { parser.keysOfValues[$0] ?? [] }
+    if !sameLetters.isEmpty {
+        parser = Parser(data: input, options: options)
+        parser.keysToShow = Set(sameLetters)
+        document = try parser.parse()
+    }
     document.diagnostics.append(contentsOf: parser.diagnostics)
     document.scriptPlaces = parser.scriptPlaces
+    document.barredNames = Set(parser.barredKeys.map { String(decoding: $0, as: UTF8.self) })
     return document
 }
 
@@ -100,6 +109,22 @@ final class Parser {
     var hasOldSpecials = false
     /** The identifiers whose value is not their key, reported once each: see `loadUserIdentifier`. */
     var otherNames: Set<[UInt8]> = []
+    /**
+     The keys that have a capital letter A to Z, for the identifiers
+     that are shown by their key: see `Document.barredNames`.
+     */
+    var barredKeys: Set<[UInt8]> = []
+    /**
+     For each value that an identifier is shown by, when it is not the
+     key itself: the keys that the file stores with it.
+     */
+    var keysOfValues: [[UInt8]: Set<[UInt8]>] = [:]
+    /**
+     The keys of the identifiers that are shown by their key, whatever
+     their value is: see `Document.barredNames`. `parse(_:options:)`
+     gives them, for the second reading of a file.
+     */
+    var keysToShow: Set<[UInt8]> = []
     /** The size of the hashbang line in front of the script. The reader starts after it, and a place in the file counts it. */
     var start = 0
     /**
@@ -811,6 +836,10 @@ final class Parser {
 
      So a value that is not its key in another letter case is not
      used: the key is the name, and that is reported.
+
+     A name that is its key, with a capital letter A to Z, is a name
+     that the source has between bars: it is noted (`barredKeys`), and
+     the document has these names (`Document.barredNames`).
      */
     func loadUserIdentifier(_ size: UInt16) throws -> Value {
         let tag = try u8()
@@ -827,10 +856,9 @@ final class Parser {
             throw ScriptError("oversized user identifier value")
         }
         var value = try readN(Int(valueLength))
-        if valueLength == 0 {
+        if valueLength == 0 || self.keysToShow.contains(key) {
             value = key
-        }
-        if valueLength != 0, !key.isKey(of: value) {
+        } else if !key.isKey(of: value) {
             // The name to print is the one the system knows the identifier by.
             if self.otherNames.insert(key + [0] + value).inserted {
                 let message = "an identifier is shown as \(value.quoted) and kept as \(key.quoted): the system knows it by the second name, which is the one printed"
@@ -840,6 +868,11 @@ final class Parser {
                 }
             }
             value = key
+        } else if value != key {
+            self.keysOfValues[value, default: []].insert(key)
+        }
+        if value == key, key.hasCapitalLetter {
+            self.barredKeys.insert(key)
         }
         let payload = UInt32(keyLength) + UInt32(valueLength) + 4
         if payload != UInt32(size) {
@@ -996,5 +1029,14 @@ extension [UInt8] {
             return true
         }
         return self == Array(String(decoding: name, as: UTF8.self).lowercased().utf8)
+    }
+
+    /**
+     True when these bytes, the key of an identifier, have a capital
+     letter A to Z. The compiler writes such a key only for a name
+     between bars: see `Document.barredNames`.
+     */
+    var hasCapitalLetter: Bool {
+        self.contains { $0 >= 0x41 && $0 <= 0x5a }
     }
 }

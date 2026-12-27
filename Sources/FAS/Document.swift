@@ -51,6 +51,32 @@ package final class Document {
      that was parsed, in the order of the file.
      */
     package var scriptPlaces: [Range<Int>] = []
+    /**
+     The names that the source has between bars because of a capital
+     letter, as the tree has them: `Foo` for `|Foo|`.
+
+     The compiler writes the key of a name without bars in lower case,
+     and the key of a name between bars as it is typed:
+
+     ```
+     Foo        key "foo", value "Foo"
+     |Foo|      key "Foo", no value
+     ```
+
+     The system knows an identifier by its key, so these are two
+     names: `my |Foo|()` does not reach `on Foo()` (error -1708). A
+     name that is shown by its key is in this set when the key has a
+     capital letter A to Z. The printer writes such a name between
+     bars in every place, and the compiler then makes the same key
+     again.
+
+     A file can hold the two identifiers above. Both would be shown as
+     `Foo`, and nothing after the parser could tell one from the other.
+     So the parser reads such a file a second time, and shows the first
+     one by its key: `foo`, and `Foo` for the second one. Each name of
+     this set is then the name of one key only.
+     */
+    package var barredNames: Set<String> = []
 
     package init(version: [UInt8] = [0, 0, 0, 0], root: Value = .null, diagnostics: [Diagnostic] = []) {
         self.version = version

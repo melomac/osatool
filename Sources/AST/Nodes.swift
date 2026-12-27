@@ -246,6 +246,13 @@ package final class Script: Node {
      its `use` lines first, wherever the author wrote them.
      */
     package var keepsLayout = false
+    /**
+     The names of the file that are printed between bars in every
+     place, because the file stores them with a capital letter: `Foo`
+     for `|Foo|`. See `Document.barredNames`. Only the script of a
+     whole file has them, for itself and for the script objects in it.
+     */
+    package var barredNames: Set<String> = []
 
     package var uses: [Use] {
         get { self.members.compactMap(\.use) }

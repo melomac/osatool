@@ -436,6 +436,72 @@ import Testing
     """)
 }
 
+/**
+ The compiler writes the key of a name without bars in lower case, and
+ the key of a name between bars as it is typed. So `|Foo|` and `Foo` are
+ two names for the system, and a name that the file stores with a capital
+ letter (`Script.barredNames`) has bars in every place: a property, a
+ handler, a parameter, a call, a label. Another name with the same
+ letters stays as it is.
+
+ A name with one `_` for each parameter is printed with colons, and the
+ compiler writes such a name in lower case. Stored with a capital
+ letter, it is another name: it keeps its parentheses.
+
+ Checked with `osacompile` and `osadecompile`, on small scripts that only
+ build text.
+ */
+@Test func `a name that the file stores with a capital letter has bars everywhere`() throws {
+    let formatter = try SourceFormatter(terms: Registry.default())
+    let one = NumberLiteral(integer: 1)
+    func script() -> Script {
+        Script(
+            properties: [Property(name: "Kept", value: StringLiteral(value: "p"))],
+            handlers: [
+                Handler(name: "Hand", parameters: [Parameter(name: "Foo")], body: [
+                    SetStmt(target: Variable(name: "foo"), value: Variable(name: "Foo")),
+                    SetStmt(target: Variable(name: "x"), value: Record(fields: [RecordField(label: StringLiteral(value: "Rec"), value: Variable(name: "Total"))])),
+                    Return(value: HandlerCall(name: "Hand", target: Me(), arguments: [Variable(name: "Kept")]), explicit: true),
+                ] as [any Stmt]),
+                Handler(name: "Do_", parameters: [Parameter(name: "a")], body: [
+                    Return(value: HandlerCall(name: "Do_", target: Variable(name: "x"), arguments: [one]), explicit: true),
+                ] as [any Stmt]),
+            ],
+        )
+    }
+    let stored = script()
+    stored.barredNames = ["Kept", "Hand", "Foo", "Rec", "Do_"]
+    #expect(formatter.script(stored) == """
+    property |Kept| : "p"
+
+    on |Hand|(|Foo|)
+        set foo to |Foo|
+        set x to {|Rec|:Total}
+        return my |Hand|(|Kept|)
+    end |Hand|
+
+    on |Do_|(a)
+        return x's |Do_|(1)
+    end |Do_|
+
+    """)
+    // The same tree for a file that stores these names in lower case.
+    #expect(formatter.script(script()) == """
+    property Kept : "p"
+
+    on Hand(Foo)
+        set foo to Foo
+        set x to {Rec:Total}
+        return my Hand(Kept)
+    end Hand
+
+    on Do:a
+        return x's Do:1
+    end Do:
+
+    """)
+}
+
 /** `considering` and `ignoring` blocks, with the words joined as the language does. */
 @Test func `considering and ignoring blocks`() {
     let formatter = SourceFormatter()
@@ -564,6 +630,18 @@ import Testing
     #expect("a|b".identifier == #"|a\|b|"#)
     #expect(#"a\b"#.identifier == #"|a\\b|"#)
     #expect("plain".identifier == "plain")
+}
+
+/**
+ The compiler takes only the letters and the digits of ASCII in a name
+ without bars: `set été to 1` is error -2741. Checked with `osacompile`.
+ */
+@Test func `a name with a character that is not ASCII is between bars`() {
+    let names = ["été", "αβγ", "名前", "x²", "ｆｏｏ", "a١"]
+    for name in names {
+        #expect(name.identifier == "|" + name + "|", "\(name)")
+    }
+    #expect("total_2".identifier == "total_2")
 }
 
 /**

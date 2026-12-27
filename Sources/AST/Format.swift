@@ -70,7 +70,11 @@ package struct SourceFormatter {
 
     /** True in the copy that prints a piece again with every name of `joiningWords` between bars: see `before`. */
     var barsJoiningNames = false
-    /** The names that have bars everywhere in the script: see `script`. */
+    /**
+     The names that have bars everywhere in the script: those that the
+     file stores with a capital letter (`Script.barredNames`), and
+     those that `script` finds.
+     */
     var barredNames: Set<String> = []
     /** Where `name` notes the names for `barredNames`, while a script is printed the first time. */
     var notes: NameNotes?
@@ -137,9 +141,13 @@ package struct SourceFormatter {
      variables for the compiler: `Subject` and `|Subject|`. So the
      script is printed once to find these names (see `name`), and once
      more with bars around them everywhere.
+
+     A name that the file stores with a capital letter has bars
+     everywhere from the first print: see `Script.barredNames`.
      */
     package func script(_ script: Script) -> SourceText {
         var whole = self
+        whole.barredNames = script.barredNames
         whole.terms = self.terms?.using(script.uses.compactMap(\.dictionaryName), scriptingAdditions: script.uses.loadScriptingAdditions)
         whole.scriptTerms = whole.terms
         whole.additionsTerms = script.uses.loadScriptingAdditions ? nil : self.terms?.using(script.uses.compactMap(\.dictionaryName))
@@ -153,7 +161,7 @@ package struct SourceFormatter {
             return first
         }
         whole.notes = nil
-        whole.barredNames = notes.names
+        whole.barredNames.formUnion(notes.names)
         return text()
     }
 
@@ -386,7 +394,8 @@ package struct SourceFormatter {
         }
         // The compiler takes `Start` and `|Start|` for two variables
         // when the name has a capital letter. So a name like that has
-        // bars everywhere when it has bars somewhere: in front of `with`
+        // bars everywhere when it has bars somewhere: in the source that
+        // was compiled (see `Script.barredNames`), in front of `with`
         // (see `before`), or in a `tell` block (see `script`).
         if hasCapital, joins || self.barredNames.contains(text) {
             return barred

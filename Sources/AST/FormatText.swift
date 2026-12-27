@@ -97,6 +97,14 @@ extension String {
      A name made of letters, digits and `_` (not starting with a digit), and
      which is not a reserved word, is written as is. Any other name is
      written between bars: `|my name|`.
+
+     The letters and the digits are those of ASCII. The compiler takes
+     no other character in a name without bars:
+
+     ```
+     set été to 1          error -2741
+     set |été| to 1
+     ```
      */
     var identifier: String {
         self.identifier(.variable).text
@@ -109,7 +117,9 @@ extension String {
         }
         var valid = !reservedWords.contains(self.lowercased())
         for (index, scalar) in self.unicodeScalars.enumerated() {
-            if !(scalar.isLetter || scalar == "_" || (index > 0 && scalar.isDecimalDigit)) {
+            let isLetter = ("a" ... "z").contains(scalar) || ("A" ... "Z").contains(scalar)
+            let isDigit = index > 0 && ("0" ... "9").contains(scalar)
+            if !(isLetter || scalar == "_" || isDigit) {
                 valid = false
                 break
             }

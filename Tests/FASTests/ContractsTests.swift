@@ -221,6 +221,52 @@ func contractParser(_ data: [UInt8]) -> Parser {
     }
 }
 
+/**
+ The compiler writes the key of a name without bars in lower case, and
+ the key of a name between bars as it is typed: `Foo` has the key `foo`
+ and the value `Foo`, and `|Foo|` has the key `Foo` and no value. The
+ two are shown as `Foo`. The parser notes the key with a capital letter,
+ and it shows the other one by its key when it is told to. See
+ `Document.barredNames`.
+
+ The keys were read in files made by `osacompile`.
+ */
+@Test func `a key with a capital letter is noted, and a key can be shown in place of its value`() throws {
+    func encode(_ key: String, _ value: String) -> [UInt8] {
+        [48] + bigEndian16(key.utf8.count) + Array(key.utf8) + bigEndian16(value.utf8.count) + Array(value.utf8)
+    }
+    let names: [(key: String, value: String)] = [
+        ("Foo", ""),
+        ("foo", "Foo"),
+        ("total", "Total"),
+        ("my name", ""),
+        ("été", "Été"),
+    ]
+    // The name that is shown for each identifier, read with `parser`.
+    func shown(_ parser: Parser) throws -> [String] {
+        try names.map { name in
+            let encoded = encode(name.key, name.value)
+            parser.reader = ByteReader(encoded)
+            let value = try parser.loadBody(-1, 11, UInt16(encoded.count - 1))
+            return try String(decoding: #require(value.bytes), as: UTF8.self)
+        }
+    }
+
+    let first = contractParser([])
+    #expect(try shown(first) == ["Foo", "Foo", "Total", "my name", "Été"])
+    // Only the key `Foo` has a capital letter A to Z, and it is the value of the key `foo`.
+    #expect(first.barredKeys == [Array("Foo".utf8)])
+    #expect(first.keysOfValues[Array("Foo".utf8)] == [Array("foo".utf8)])
+    #expect(first.keysOfValues[Array("Total".utf8)] == [Array("total".utf8)])
+
+    // The second reading of such a file: the key `foo` is shown, and nothing is reported.
+    let second = contractParser([])
+    second.keysToShow = [Array("foo".utf8)]
+    #expect(try shown(second) == ["Foo", "foo", "Total", "my name", "Été"])
+    #expect(second.barredKeys == [Array("Foo".utf8)])
+    #expect(second.diagnostics.isEmpty)
+}
+
 @Test func `composite object contracts`() throws {
     // Case "value-block-and-pointer-order".
     do {

@@ -352,12 +352,16 @@ extension SourceFormatter {
      True for a call that is printed with a colon after each part of the
      name: `text's stringByAppendingString:other`. A method of an
      Objective-C object has one `_` in its name for each argument.
+
+     Not a name that the file stores with a capital letter: see
+     `colonHeader`.
      */
     func isInterleaved(_ node: HandlerCall) -> Bool {
         guard
             node.target != nil,
             !node.arguments.isEmpty,
-            node.name.hasSuffix("_")
+            node.name.hasSuffix("_"),
+            !self.barredNames.contains(node.name)
         else {
             return false
         }

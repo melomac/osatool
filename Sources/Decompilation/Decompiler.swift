@@ -62,6 +62,7 @@ package struct RebuiltScript {
 package func run(_ script: CompiledScript, options: RebuildOptions) throws -> RebuiltScript {
     let decompiler = Decompiler(script: script, options: options)
     let output = decompiler.output
+    output.barredNames = script.document.barredNames
     let table = script.table
     // The `use` lines are read first: they change how a handler is read.
     for entry in table.entries where entry.kind.isValue && entry.name?.isConstant("pimr") == true {
