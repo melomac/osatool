@@ -435,6 +435,77 @@ package final class Statement: Container {
     }
 }
 
+/**
+ The containers that the parser stored under a reference, kept to take
+ the graph apart when the work on it is done.
+
+ Swift frees an object when nothing holds it any more. The graph can
+ have loops, and the containers of a loop hold each other, so Swift
+ never frees them:
+
+ ```
+ root script ──▶ table ──▶ script object
+      ▲                         │
+      └───────── parent ────────┘
+ ```
+
+ An ordinary script has such a loop as soon as it has a script object.
+ Its whole graph would stay in memory until the program ends: about
+ 0.5 MB for a script of 80 KB, each time it is parsed.
+
+ A loop is closed by a reference to an object that was read before,
+ and only an object that is stored under a reference is found that way
+ (`Parser.lookup`). So every loop goes through one of these containers.
+ When each of them holds nothing, no loop is left, and Swift frees
+ everything.
+ */
+package struct StoredContainers {
+    private var pairs: [Pair] = []
+    private var bindings: [Binding] = []
+    private var vectors: [Vector] = []
+    private var statements: [Statement] = []
+
+    package init() {}
+
+    /** Keeps a value when it is a container. */
+    package mutating func keep(_ value: Value) {
+        switch value {
+        case let .pair(pair): self.pairs.append(pair)
+        case let .binding(binding): self.bindings.append(binding)
+        case let .vector(vector): self.vectors.append(vector)
+        case let .statement(statement): self.statements.append(statement)
+        default: break
+        }
+    }
+
+    /**
+     Empties every container, then forgets them all.
+
+     The containers are still held here while they are emptied, so none
+     of them is freed from inside another one: a graph of any depth is
+     taken apart without a call inside a call.
+     */
+    package mutating func takeApart() {
+        for pair in self.pairs {
+            pair.head = .null
+            pair.tail = .null
+        }
+        for binding in self.bindings {
+            binding.key = .null
+            binding.value = .null
+            binding.extra = .null
+            binding.next = .null
+        }
+        for vector in self.vectors {
+            vector.children = []
+        }
+        for statement in self.statements {
+            statement.children = []
+        }
+        self = StoredContainers()
+    }
+}
+
 package extension [UInt8] {
     /**
      The compiled script that a block of raw data holds, when it holds

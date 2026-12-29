@@ -77,10 +77,40 @@ package final class Document {
      this set is then the name of one key only.
      */
     package var barredNames: Set<String> = []
+    /** The containers of the graph that can be part of a loop: see `takeApart`. */
+    var containers = StoredContainers()
 
     package init(version: [UInt8] = [0, 0, 0, 0], root: Value = .null, diagnostics: [Diagnostic] = []) {
         self.version = version
         self.root = root
         self.diagnostics = diagnostics
+    }
+
+    /**
+     Takes the graph of the document apart, so that Swift can free it.
+     The code that parsed a file calls it when its work on the graph
+     is done:
+
+     ```swift
+     let document = try parse(input, options: options)
+     defer { document.takeApart() }
+     ```
+
+     The graph of a script can have loops, and Swift never frees a
+     loop: see `StoredContainers`. A document that goes away without
+     this call leaves its graph in memory until the program ends.
+
+     After the call the document has no root, and a container that was
+     taken from the graph before is empty. The other properties stay as
+     they are.
+
+     The call is not made when the document goes away (in a `deinit`).
+     Swift can free a document right after its last use, when a value
+     taken from it is still read: `document.root.vector` would then be
+     an empty container, and only in an optimized build.
+     */
+    package func takeApart() {
+        self.root = .null
+        self.containers.takeApart()
     }
 }

@@ -98,6 +98,8 @@ private func carriedTree(of input: [UInt8], options: DecompileOptions, depth: In
         return found
     }
     let document = try FAS.parse(input, options: ParseOptions(strict: false, limits: options.limits.parseLimits))
+    // The graph can have loops, which Swift does not free. The scripts that it carries are copies of their bytes.
+    defer { document.takeApart() }
     let carried = document.root.carriedScripts
     guard !carried.isEmpty else {
         return found

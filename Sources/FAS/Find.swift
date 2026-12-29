@@ -179,7 +179,7 @@ package func findScripts(in data: [UInt8]) -> (scripts: [FoundScript], isCut: Bo
                 readable -= candidate.count
                 let bytes = Array(candidate)
                 let isScript = switch kind {
-                case .appleScript: (try? parse(bytes, options: ParseOptions())) != nil
+                case .appleScript: isCompiledScript(bytes)
                 case .javaScript: (try? javaScriptSource(bytes)) != nil
                 }
                 if isScript {

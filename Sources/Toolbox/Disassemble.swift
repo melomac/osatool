@@ -67,6 +67,8 @@ func disassembleOnThisThread(_ input: [UInt8], options: DisassembleOptions) thro
         throw ScriptError("a JavaScript for Automation (JXA) script holds source text, not bytecode: use 'decompile' to print it")
     }
     let document = try FAS.parse(input, options: ParseOptions(strict: options.strict, limits: options.limits.parseLimits))
+    // The graph can have loops, which Swift does not free. The listing holds no value of the graph.
+    defer { document.takeApart() }
     let script = try normalize(document)
     var diagnostics = document.diagnostics.map(Diagnostic.init)
     // The end of a file says what the file is for the system: see `appleScriptTrailerProblem`.

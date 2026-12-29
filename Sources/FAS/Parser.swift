@@ -55,6 +55,10 @@ func endOfHashbang(_ data: [UInt8]) -> Int? {
  the framework does. The first one must be more than "0.97", and the
  second one (the first one again when there is no second) at most "1.10".
 
+ The graph of the document can have loops, which Swift never frees. The
+ caller takes the graph apart when its work on it is done: see
+ `Document.takeApart`.
+
  - Throws: `ScriptError` when the data is not a compiled script, is cut short,
    or goes over a limit. In strict mode, also on the first recovered problem.
  */
@@ -85,6 +89,8 @@ package func parse(_ input: [UInt8], options: ParseOptions) throws -> Document {
     // again, and the one whose key is in lower case is shown by its key. See `Document.barredNames`.
     let sameLetters = parser.barredKeys.flatMap { parser.keysOfValues[$0] ?? [] }
     if !sameLetters.isEmpty {
+        // The graph of the first reading is not used.
+        document.takeApart()
         parser = Parser(data: input, options: options)
         parser.keysToShow = Set(sameLetters)
         document = try parser.parse()
@@ -93,6 +99,18 @@ package func parse(_ input: [UInt8], options: ParseOptions) throws -> Document {
     document.scriptPlaces = parser.scriptPlaces
     document.barredNames = Set(parser.barredKeys.map { String(decoding: $0, as: UTF8.self) })
     return document
+}
+
+/**
+ True when the data is read as a compiled script, with no error. The
+ graph that was read is not kept.
+ */
+package func isCompiledScript(_ input: [UInt8]) -> Bool {
+    guard let document = try? parse(input, options: ParseOptions()) else {
+        return false
+    }
+    document.takeApart()
+    return true
 }
 
 final class Parser {
@@ -143,6 +161,8 @@ final class Parser {
     var headerPlace: Int?
     /** See `Document.scriptPlaces`. */
     var scriptPlaces: [Range<Int>] = []
+    /** The containers that were stored under a reference: see `StoredContainers`. The document takes them. */
+    var containers = StoredContainers()
 
     /**
      Creates a parser. The table of references starts empty: no number
@@ -155,7 +175,24 @@ final class Parser {
         self.refs = []
     }
 
+    /**
+     Reads the file. The document takes the containers that can be part
+     of a loop. When the file is refused, no document owns what was
+     read of it, so its graph is taken apart here.
+     */
     func parse() throws -> Document {
+        do {
+            let document = try self.readDocument()
+            document.containers = self.containers
+            self.containers = StoredContainers()
+            return document
+        } catch {
+            self.containers.takeApart()
+            throw error
+        }
+    }
+
+    private func readDocument() throws -> Document {
         guard let start = endOfHashbang(self.reader.data) else {
             throw ScriptError("unterminated hashbang")
         }
@@ -342,6 +379,10 @@ final class Parser {
         self.refs[Int(ref)] = value
         // A file can store two objects under one number: the place is the one of the last.
         self.bytePlaces[ref] = nil
+        // A container is also kept in a list of its own, to take the graph apart later. The table
+        // is not enough for that: the first of two objects under one number is no longer in it,
+        // and it can still be part of a loop.
+        self.containers.keep(value)
     }
 
     /**

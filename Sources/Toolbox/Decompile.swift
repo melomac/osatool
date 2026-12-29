@@ -348,6 +348,8 @@ func decompileOnThisThread(_ input: [UInt8], options asked: DecompileOptions, op
     let terms = try options.terminology?.registry ?? Registry.default()
     let passes = try options.passes.map { try $0.pass() }
     let document = try FAS.parse(input, options: ParseOptions(strict: options.strict, limits: options.limits.parseLimits))
+    // The graph can have loops, which Swift does not free. The result holds no value of the graph.
+    defer { document.takeApart() }
     // The end of a file says what the file is for the system. It is checked for the file itself,
     // not for a script that the file carries, and it is told first.
     let trailerProblems = opened > 0 ? [] : [appleScriptTrailerProblem(input)].compactMap(\.self).map {

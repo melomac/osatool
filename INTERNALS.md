@@ -8614,6 +8614,29 @@ about 64 times as large as the code.
 `tree` does not use the parser of the tool, so it has limits of its
 own: see [10.9](#109-how-tree-works).
 
+**The memory of a file, after the work on it:** The graph of objects
+can have loops ([1.4](#14-references)): a script object points back to
+its enclosing script. Swift frees an object when nothing refers to it
+any more, and the objects of a loop refer to each other. So Swift never
+frees them.
+
+When the work on a file is done, the tool empties each container of
+the graph that the file stores under a reference
+(`Document.takeApart`). A loop is closed by a reference to an object
+that was loaded before, so every loop goes through such a container.
+After this step no loop is left, and Swift frees the whole graph. The
+parser does the same with what it has read of a file that it refuses.
+
+The step is a call in the code that parsed the file. It does not
+happen by itself when the document is freed: Swift can free a document
+while a value that was taken from it is still in use.
+
+Without this step, a program that reads many files keeps the graph of
+each script that has a script object: about 0.5 MB for a script of
+80 KB. `osatool decompile --all` on a folder with 400 copies of
+`Tests/testdata/showcase.scpt` used 236 MB, and 22 MB on a folder with
+one copy. It now uses 2 MB more for the 400 copies than for one copy.
+
 ### 10.6 Tests
 
 ```sh

@@ -131,7 +131,7 @@ private func checkFoundScripts(_ input: [UInt8]) {
         let bytes = Array(input[script.range])
         check(scriptKind(bytes[...]) == script.kind, "a found script is not known by its bytes")
         switch script.kind {
-        case .appleScript: check((try? parse(bytes, options: ParseOptions())) != nil, "a found script is not read again")
+        case .appleScript: check(isCompiledScript(bytes), "a found script is not read again")
         case .javaScript: check((try? javaScriptSource(bytes)) != nil, "a found JavaScript script is not read again")
         }
     }
