@@ -295,8 +295,10 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
             }
         }
         self.text += other.text
-        for piece in other.pieces {
-            self.extend(piece.kind, Int(piece.length))
+        // The pieces of `other` are joined already: only its first one can join the last one here.
+        if let first = other.pieces.first {
+            self.extend(first.kind, Int(first.length))
+            self.pieces.append(contentsOf: other.pieces.dropFirst())
         }
     }
 

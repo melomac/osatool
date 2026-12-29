@@ -51,15 +51,58 @@ extension SourceFormatter {
      Prints with `print`. When the compiler would read a word of the
      text with the word before it, prints again with a printer that
      writes this word another way (see `avoided`).
-
-     A block is read again with the statements inside it. They were
-     read when they were printed, so only the lines of the block
-     itself can have something new.
      */
     func readable(_ print: (SourceFormatter) -> SourceText) -> SourceText {
         let text = print(self)
         let found = self.wordsReadLonger(in: text)
         return found.isEmpty ? text : print(self.avoiding(found))
+    }
+
+    /**
+     Prints one statement, with its margin, as `readable` does.
+
+     A statement can have statements inside it, on lines of their
+     own. Each of them is read when it is printed, as a statement. So
+     the lines of the statement itself are printed first, alone, and
+     read. Then the statement is printed once, with what was found:
+
+     ```
+     try                      read with the `try` statement
+         set x to 1           read alone
+         if x then            read with the `if` statement
+             …
+         end if
+     on error                 read with the `try` statement
+     end try
+     ```
+
+     Each line is then read once, whatever the number of blocks around
+     it, and a word that is found in the first line of a block does
+     not print the statements of the block a second time. This keeps
+     the time in proportion to the size of the code: when each block
+     was read with all that is inside it, 512 blocks one inside the
+     other took 24 seconds.
+
+     A statement on one line shares its line with its one statement
+     (`if a then b`, `tell a to b`). That statement was read too, but
+     alone: its first words can still be read with a word before them.
+     So the line is read up to the third word of that statement, and
+     no further (see `wordsReadLonger`).
+
+     The printer of the lines of a statement prints once, and reads:
+     the statements inside are already left out.
+     */
+    func readable(_ statement: any Stmt, _ indent: Int) -> SourceText {
+        let rest = self.sizeOfOneLineStart(statement, indent)
+        guard self.holdsStatements(statement), !self.leavesOutStatements else {
+            let text = self.printed(statement, indent)
+            let found = self.wordsReadLonger(in: text, restAt: rest)
+            return found.isEmpty ? text : self.avoiding(found).printed(statement, indent)
+        }
+        var own = self
+        own.leavesOutStatements = true
+        let found = self.wordsReadLonger(in: own.printed(statement, indent), restAt: rest)
+        return (found.isEmpty ? self : self.avoiding(found)).printed(statement, indent)
     }
 
     /** A copy of the printer that writes these words another way too: see `readable`. */
@@ -86,16 +129,49 @@ extension SourceFormatter {
      the name of a variable or of a handler, and a term of a
      dictionary. The word of a command is one: its call can be in
      parentheses. A word that `avoided` has is not returned again.
+
+     `rest` is the place of a part of the text that was read before,
+     as a text of its own: the bytes from there to the end. A word of
+     that part is looked at again only when a word in front of the
+     part can change how it is read. Three words before a word are
+     looked at, so these are the first three words of the part:
+
+     ```
+     tell x to recipient 1 of y        `to recipient` is a class of Mail
+     ```
      */
-    func wordsReadLonger(in text: SourceText) -> Set<String> {
+    func wordsReadLonger(in text: SourceText, restAt rest: Int? = nil) -> Set<String> {
         guard let terms = self.terms else {
             return []
         }
         var found: Set<String> = []
         let bytes = Array(text.text.utf8)
+        // No word that starts at this place, or after it, is looked at.
+        var limit = bytes.count
+        if let rest, rest < bytes.count {
+            limit = rest
+            var index = rest
+            for _ in 0 ..< Self.wordsBefore {
+                guard index < bytes.count, bytes[index].isWordByte else {
+                    break
+                }
+                while index < bytes.count, bytes[index].isWordByte {
+                    index += 1
+                }
+                limit = index
+                guard index + 1 < bytes.count, bytes[index] == 0x20 else {
+                    break
+                }
+                index += 1
+            }
+        }
+        self.readCount?.bytes += limit
         var offset = 0
         for piece in text.pieces {
             let start = offset
+            guard start < limit else {
+                break
+            }
             offset += Int(piece.length)
             switch piece.kind {
             case .variable, .function, .type, .property, .constant, .command:
@@ -111,7 +187,7 @@ extension SourceFormatter {
             guard let first = after.first, !self.avoided.contains(first), !found.contains(first) else {
                 continue
             }
-            let before = Self.words(in: bytes, endingAt: start - 1, limit: 3)
+            let before = Self.words(in: bytes, endingAt: start - 1, limit: Self.wordsBefore)
             for count in 1 ... max(before.count, 1) where count <= before.count {
                 if terms.readsLonger(Array(before.suffix(count)) + after, than: count) {
                     found.insert(first)
@@ -121,6 +197,9 @@ extension SourceFormatter {
         }
         return found
     }
+
+    /** The number of words before a word that are looked at with it. */
+    private static let wordsBefore = 3
 
     /**
      The words that follow each other from `start`, with one space
@@ -161,6 +240,11 @@ extension SourceFormatter {
         }
         return words
     }
+}
+
+/** The number of bytes that a printer looked at to find words that are read longer: see `SourceFormatter.readCount`. */
+final class ReadCount {
+    var bytes = 0
 }
 
 private extension UInt8 {

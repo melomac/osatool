@@ -18,6 +18,9 @@ extension SourceFormatter {
      */
     func statements(_ statements: [any Stmt], _ indent: Int) -> SourceText {
         var out = SourceText()
+        guard !self.leavesOutStatements else {
+            return out
+        }
         // True when the text ends with the last line of a statement of the code.
         var takesComment = false
         for statement in statements {
@@ -40,11 +43,11 @@ extension SourceFormatter {
 
     /**
      Prints one statement, with its margin, as the compiler can read it
-     (see `readable`). Its text is noted with its instructions: see
-     `noting`.
+     (see `readable(_:_:)`). Its text is noted with its instructions:
+     see `noting`.
      */
     func stmt(_ statement: any Stmt, _ indent: Int) -> SourceText {
-        self.noting(statement, self.readable { $0.printed(statement, indent) }, indent)
+        self.noting(statement, self.readable(statement, indent), indent)
     }
 
     /**
@@ -204,27 +207,81 @@ extension SourceFormatter {
      is printed as a block.
      */
     func oneLine(_ node: If, _ indent: Int) -> SourceText? {
-        guard
-            node.isOnOneLine,
-            node.else.isEmpty,
-            let statement = self.oneStatement(node.then)
-        else {
+        guard let statement = self.oneLineStatement(node) else {
             return nil
         }
         let prefix = self.margin(indent)
-        return prefix + "if " + self.expr(node.condition) + " then " + self.stmt(statement, indent).dropFirst(prefix.text.count)
+        return self.oneLineStart(node, indent) + self.stmt(statement, indent).dropFirst(prefix.text.count)
     }
 
     /** Prints a `tell` statement on one line, when the source has it so and the block is one statement: see `oneLine`. */
     func oneLine(_ node: Tell, _ indent: Int) -> SourceText? {
-        guard
-            node.isOnOneLine,
-            let statement = self.oneStatement(node.body)
-        else {
+        guard let statement = self.oneLineStatement(node) else {
             return nil
         }
         let prefix = self.margin(indent)
-        return prefix + "tell " + self.expr(node.target, .or) + " to " + self.inside(node).stmt(statement, indent).dropFirst(prefix.text.count)
+        return self.oneLineStart(node, indent) + self.inside(node).stmt(statement, indent).dropFirst(prefix.text.count)
+    }
+
+    /** The one statement of an `if` statement that is printed on one line: `nil` when it is printed as a block. */
+    func oneLineStatement(_ node: If) -> any Stmt? {
+        node.isOnOneLine && node.else.isEmpty ? self.oneStatement(node.then) : nil
+    }
+
+    /** The one statement of a `tell` statement that is printed on one line: `nil` when it is printed as a block. */
+    func oneLineStatement(_ node: Tell) -> any Stmt? {
+        node.isOnOneLine ? self.oneStatement(node.body) : nil
+    }
+
+    /** The start of an `if` statement on one line, with its margin: the text before its one statement. */
+    func oneLineStart(_ node: If, _ indent: Int) -> SourceText {
+        self.margin(indent) + "if " + self.expr(node.condition) + " then "
+    }
+
+    /** The start of a `tell` statement on one line, with its margin: the text before its one statement. */
+    func oneLineStart(_ node: Tell, _ indent: Int) -> SourceText {
+        self.margin(indent) + "tell " + self.expr(node.target, .or) + " to "
+    }
+
+    /**
+     The size of the text before the one statement of a statement that
+     is printed on one line, in bytes: `nil` for another statement.
+     */
+    func sizeOfOneLineStart(_ statement: any Stmt, _ indent: Int) -> Int? {
+        if let node = statement as? If, self.oneLineStatement(node) != nil {
+            return self.oneLineStart(node, indent).size
+        }
+        if let node = statement as? Tell, self.oneLineStatement(node) != nil {
+            return self.oneLineStart(node, indent).size
+        }
+        return nil
+    }
+
+    /**
+     True for a statement that is printed with statements inside it,
+     on lines of their own: a block, the statement that makes a script
+     object, and a statement on one line that has one of them.
+     */
+    func holdsStatements(_ statement: any Stmt) -> Bool {
+        var statement = statement
+        while true {
+            switch statement {
+            case let node as If:
+                guard let inner = self.oneLineStatement(node) else {
+                    return true
+                }
+                statement = inner
+            case let node as Tell:
+                guard let inner = self.oneLineStatement(node) else {
+                    return true
+                }
+                statement = inner
+            case is Repeat, is Try, is Considering, is Timeout, is Transaction, is UsingTerms, is Unreached:
+                return true
+            default:
+                return (statement as? Expression)?.value is ScriptObject
+            }
+        }
     }
 
     /**

@@ -1,5 +1,6 @@
 @testable import AST
 import Extensions
+import Foundation
 import Terminology
 import Testing
 
@@ -174,4 +175,121 @@ private func formatter(for application: String) throws -> SourceFormatter {
     // After `'s`, the call has its own parentheses, and the word follows a sign.
     let asked = try CommandCall(code: EventCode(parsing: "prcskcod"), target: x, arguments: [DirectArgument(value: NumberLiteral(integer: 36))])
     #expect(events.stmt(Return(value: asked, explicit: true), 0) == "return x's (key code 36)")
+}
+
+/**
+ A block is read with its own lines. A statement inside it is read
+ alone, when it is printed. So a word that is found inside a block
+ changes that statement and nothing around it, and a word that is
+ found in the first line of a block changes the whole block.
+ */
+@Test func `a block is read without the statements inside it`() throws {
+    let plain = try contractFormatter()
+    let nearest = Variable(name: "nearest")
+    let inside = If(condition: nearest, then: [Try(body: [SetStmt(target: y, value: nearest), Return(value: nearest, explicit: true)])])
+    #expect(plain.stmt(inside, 0) == "if nearest then\n    try\n        set y to |nearest|\n        return nearest\n    end try\nend if")
+
+    let finder = try formatter(for: "Finder")
+    let arranged = Variable(name: "arranged")
+    let first = If(condition: Unary(op: .not, value: arranged), then: [Try(body: [Return(value: arranged, explicit: true)])])
+    #expect(finder.stmt(first, 0) == "if not |arranged| then\n    try\n        return |arranged|\n    end try\nend if")
+    // The line of an `else if` part and the `on error` line are lines of the block.
+    let parts = If(condition: x, then: [], else: [If(condition: Unary(op: .not, value: arranged), then: [Return(value: arranged, explicit: true)])])
+    #expect(finder.stmt(parts, 0) == "if x then\nelse if not |arranged| then\n    return |arranged|\nend if")
+}
+
+/**
+ A statement on one line shares its line with its one statement. That
+ statement is read alone first, and its first words are then read with
+ the words before it: `to recipient` is a class of Mail.
+ */
+@Test func `a statement on one line is read with its one statement`() throws {
+    let mail = try formatter(for: "Mail")
+    let told = Tell(target: x, body: [Expression(value: item("rcpt"))])
+    #expect(mail.stmt(told, 0) == "tell x\n    recipient 1 of x\nend tell")
+    told.isOnOneLine = true
+    #expect(mail.stmt(told, 0) == "tell x to «class rcpt» 1 of x")
+
+    // A word of the one statement changes that statement only.
+    let plain = try contractFormatter()
+    let nearest = Variable(name: "nearest")
+    let test = If(condition: nearest, then: [SetStmt(target: y, value: nearest)])
+    test.isOnOneLine = true
+    #expect(plain.stmt(test, 0) == "if nearest then set y to |nearest|")
+    // The one statement can be a block: its statements are read alone too.
+    let block = If(condition: nearest, then: [Try(body: [SetStmt(target: y, value: nearest)])])
+    block.isOnOneLine = true
+    #expect(plain.stmt(block, 0) == "if nearest then try\n    set y to |nearest|\nend try")
+}
+
+/** What the two threads of `onLargeStack` share. The caller waits for the other thread. */
+private final class Work<T>: @unchecked Sendable {
+    var body: (() -> T)?
+    var result: T?
+
+    init(_ body: @escaping () -> T) {
+        self.body = body
+    }
+}
+
+/**
+ Runs `body` on a thread with a large stack, and waits for it. The
+ printer follows the nesting of the code with function calls, and the
+ thread of a test has a small stack.
+
+ The new thread takes the priority of the caller, as the one of the
+ tool does (`withLargeStack`): the caller would wait for a thread that
+ the system runs after others.
+ */
+private func onLargeStack<T>(_ body: () -> T) -> T {
+    withoutActuallyEscaping(body) { body in
+        let work = Work(body)
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            work.result = work.body?()
+            work.body = nil
+            done.signal()
+        }
+        thread.stackSize = 256 << 20
+        thread.qualityOfService = Thread.current.qualityOfService
+        thread.start()
+        done.wait()
+        return work.result!
+    }
+}
+
+/**
+ The printer reads each line once, whatever the number of blocks
+ around it. When each block was read with all that is inside it, a
+ line was read once for each block around it: the code of a fuzz
+ input, 512 `try` blocks one inside the other, took 24 seconds.
+ */
+@Test func `a line inside many blocks is read once`() throws {
+    var printer = try contractFormatter()
+    let count = ReadCount()
+    printer.readCount = count
+    var block: any Stmt = SetStmt(target: y, value: x)
+    for _ in 0 ..< 200 {
+        block = Try(body: [SetStmt(target: y, value: Variable(name: "nearest")), block], errorBody: [Return(value: x, explicit: true)])
+    }
+    // Statements on one line, one inside the other.
+    var line: any Stmt = Return(value: x, explicit: true)
+    for _ in 0 ..< 200 {
+        let test = If(condition: x, then: [line])
+        test.isOnOneLine = true
+        line = test
+    }
+    // The tool prints on a thread with a large stack: so does this.
+    let (text, read, chain, readOfChain) = onLargeStack { [printer, block, line] in
+        let text = printer.stmt(block, 0)
+        let read = count.bytes
+        count.bytes = 0
+        return (text, read, printer.stmt(line, 0), count.bytes)
+    }
+    #expect(text.text.hasPrefix("try\n    set y to |nearest|\n    try\n"))
+    #expect(text.text.hasSuffix("    on error\n        return x\n    end try\non error\n    return x\nend try"))
+    // A line with a word to change is printed and read twice.
+    #expect(read > text.size / 2 && read < 2 * text.size, "\(read) bytes read for a text of \(text.size)")
+    #expect(chain.text.hasPrefix("if x then if x then ") && chain.text.hasSuffix(" then return x"))
+    #expect(readOfChain < 4 * chain.size, "\(readOfChain) bytes read for a text of \(chain.size)")
 }

@@ -85,6 +85,18 @@ package struct SourceFormatter {
      */
     var avoided: Set<String> = []
     /**
+     True for the printer that writes the lines of a block without the
+     statements inside it: `statements` then prints nothing. These
+     lines are read alone before the block is printed (see
+     `readable(_:_:)`).
+     */
+    var leavesOutStatements = false
+    /**
+     Counts the bytes that `wordsReadLonger` looks at, for a test that
+     asks for it: the printer must read each line once.
+     */
+    var readCount: ReadCount?
+    /**
      The codes that name a variable where this printer is: those of
      the handler that it prints (see `Handler.variableCodes`). Not
      those of a handler around it: in a script object made in a

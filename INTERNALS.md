@@ -5484,6 +5484,35 @@ every statement, the first line of a handler and of a script object, a
 each of these cases
 ([7.3](#73-what-is-known-to-differ-from-apples-tools)).
 
+A statement can have statements inside it, on lines of their own. The
+tool reads the lines of the statement itself first, without the
+statements inside it. Each of those is read when it is printed:
+
+```
+ try                       read with the `try` statement
+     set y to nearest      read alone
+     if x then             read with the `if` statement
+         …
+     end if
+ on error                  read with the `try` statement
+ end try
+```
+
+* A word that is found in a line of a block changes the whole block,
+  with the statements inside it.
+* A word that is found in a statement inside a block changes that
+  statement only.
+* A statement on one line shares its line with its one statement
+  (`if a then b`, `tell a to b`). That statement is read alone first.
+  Then the line is read up to the third word of that statement: the
+  tool looks at three words before a word.
+
+So the tool reads each line once, whatever the number of blocks around
+it. Before, it read a block with all that is inside it, so it read a
+line once for each block around it. The fuzzer found code with 512
+`try` blocks one inside the other: the `bytecode` target took 24
+seconds for these 4 KB, and it now takes 0.4 seconds.
+
 The name of a command has no other form: a command has no raw form
 that is a word, and bars make it a variable. So a call whose first
 word is read with the word before it gets parentheses. System Events
