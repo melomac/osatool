@@ -21,6 +21,7 @@ import Foundation
  ├─ remote/                    a script with an application of another machine, compiled once
  ├─ jxa/                       <name>.scpt + <name>.js, JavaScript for Automation
  ├─ forks/                     a resource fork with a script, as a file, and its AppleDouble file
+ ├─ aete/                      an old dictionary that Rez made, and its source
  ├─ severed/                   files that hold more than one script: side by side, or one inside the other
  ├─ fuzz/                      inputs found by the fuzzer, kept as regression tests
  ├─ poc/                       a script changed by hand and two run-only scripts that build text

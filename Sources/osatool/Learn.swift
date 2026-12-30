@@ -11,6 +11,8 @@ import Terminology
  osatool terminology learn /Applications          every application in the folder
  osatool terminology learn ~/Apps/Thing.app       one application
  osatool terminology learn Thing.sdef             one definition file
+ osatool terminology learn "Thing 2.1.bin"        one application of the classic Mac OS,
+                                                  as a MacBinary file
  ```
 
  What is learned goes to the user's terminology file
@@ -45,6 +47,11 @@ package struct Learn: StreamCommand {
         Folders are searched to any depth for .sdef files and for pairs of \
         .scriptSuite and .scriptTerminology files. The terms are saved, and \
         'decompile' then uses them for the codes it does not know.
+
+        An application of the classic Mac OS has its terms in 'aete' \
+        resources. They are read from the resource fork of a file, from a \
+        resource file (.rsrc), from a MacBinary file (.bin), and from an \
+        AppleDouble file (._Name).
         """,
     )
 

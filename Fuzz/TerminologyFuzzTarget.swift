@@ -1,4 +1,5 @@
 import Extensions
+import Forks
 import Foundation
 import OSAToolbox
 import Terminology
@@ -17,7 +18,9 @@ import Terminology
         ├─ TerminologyDictionary   the same file, as a program that shows its words reads it
         ├─ parseLanguageDefinition  the language file
         ├─ parseSDEF                an XML scripting definition
-        └─ parseScriptSuite         the older pair of property lists
+        ├─ parseScriptSuite         the older pair of property lists
+        └─ parseAETE                an old dictionary: the data of an `aete` resource,
+                                    and each `aete` resource of a resource file
  ```
 
  A store that is read is written again in its three forms and read
@@ -29,6 +32,9 @@ import Terminology
 
  The files that a definition includes are not read, but the path of
  each one is worked out, as `learn` does before it reads one.
+
+ The old dictionaries of an input are merged and added to a registry,
+ as `learn` and `decompile` do with them.
 
  An input a reader rejects with an error is fine. Only a crash, a run
  that takes too long, or too much memory is a finding.
@@ -96,4 +102,20 @@ private func readTerminology(_ input: Data) {
         }
     }
     _ = try? parseScriptSuite(name: "fuzz", suite: input, terminology: input)
+    // An old dictionary: the input itself, then each `aete` resource when the input is a resource file.
+    let bytes = [UInt8](input)
+    var resources = [bytes[...]]
+    if let file = ResourceFile(bytes[...]) {
+        resources += file.resources.filter { $0.typeText == "aete" }.map { bytes[$0.data] }
+    }
+    var old = ScriptingDictionary(name: "fuzz")
+    for resource in resources {
+        _ = AETEHeader(resource)
+        if let dictionary = try? parseAETE(name: "fuzz", data: resource) {
+            old.merge(dictionary)
+        }
+    }
+    var registry = Registry()
+    registry.add(old)
+    _ = registry.scoped(to: .name("fuzz"))
 }

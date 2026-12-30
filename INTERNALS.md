@@ -5646,15 +5646,17 @@ What `terminology learn` reads:
   searches a folder to any depth.
 * The tool reads both formats: `.sdef` files, and the older pairs of
   `.scriptSuite` and `.scriptTerminology` files.
+* The tool also reads the old dictionaries, the `aete` resources of a
+  file: see below.
 * The tool follows a symbolic link to a folder when the link leads
   outside the folders that it searches, as `/Applications/Safari.app`
   does. It does not follow a link inside an application. So an
   application cannot send the scan to the rest of the disk.
 * When the `Info.plist` of an application names its scripting
   definition (the key `OSAScriptingDefinition`), the system reads only
-  that file. The script suites that the application still has are old
-  files that nothing uses, and their words would not compile. So the
-  tool ignores them too.
+  that file. The script suites and the `aete` resources that the
+  application still has are old files that nothing uses, and their
+  words would not compile. So the tool ignores them too.
 * The tool does not read a file larger than 64 MiB.
 
 **Where a file belongs:** All the files of one application are one
@@ -5675,7 +5677,8 @@ library that has words of its own is a bundle with an `.sdef` file:
 ([4.7](#47-tell-blocks-that-the-compiler-adds)). The tool also keeps the
 identifier of an application, from the key `CFBundleIdentifier` of its
 `Info.plist`. Inside one dictionary, a code keeps its first word: the
-tool reads the `.sdef` files first, then the script suites.
+tool reads the `.sdef` files first, then the script suites, then the
+old dictionaries.
 
 **An `.sdef` file** is XML: the text that `/usr/bin/sdef` prints. These
 elements give words:
@@ -5758,6 +5761,127 @@ A class and an entry of `Synonyms` are classes. An entry of
 The tool omits an entry that has no `Name` in the terminology file, or
 whose code is not four bytes. A `.scriptSuite` file with no
 `.scriptTerminology` file beside it gives no word.
+
+**An old dictionary** is an `aete` resource ("Apple event terminology
+extension"). An application of the classic Mac OS has its words there,
+and so does a Carbon application of Mac OS X. The compiler of today
+still reads one: `Thing.app/Contents/Resources/Thing.rsrc` gives words
+to an application. The tool finds the resources in four places:
+
+```
+ Thing/..namedfork/rsrc    the resource fork of a file
+ Thing.rsrc                a resource file: the resources are the data of the file
+ Thing 2.1.bin             a MacBinary file, which holds the two forks of a file
+ ._Thing                   an AppleDouble file, which holds the resource fork of `Thing`
+```
+
+* **In a folder:** The tool opens a file that has a resource fork, and
+  a file whose name ends with `.rsrc` or `.bin`, or starts with `._`.
+  The listing of the folder tells which ones these are. A file is then
+  read in full only when its first 128 bytes start a resource file, a
+  MacBinary file or an AppleDouble file.
+* **A volume with no resource forks** keeps the fork of the file
+  `Thing` in the file `._Thing`, and its listing gives no fork for
+  `Thing`. So the tool reads the fork from the AppleDouble file.
+* **By name:** A file that is named is read for its resources, whatever
+  its name.
+* **The name of the dictionary:** A MacBinary file keeps the name that
+  the file had. A name of the classic Mac OS has no extension:
+  `CodeWarrior IDE 2.1` is the whole name. A resource file in a bundle
+  belongs to the bundle, like an `.sdef` file.
+
+A resource is a list of suites, and each suite has four lists:
+
+```
+ header                    version, language, script, the number of suites
+ suite                     name, description, code, level, version
+ ├─ events                 name, description, class and ID, reply, direct parameter
+ │  └─ parameters          name, keyword, type, description, flags
+ ├─ classes                name, code, description
+ │  ├─ properties          name, code, type, description, flags
+ │  └─ elements            class, key forms
+ ├─ comparison operators   name, code, description
+ └─ enumerations           code
+    └─ enumerators         name, code, description
+```
+
+A text is one byte for its length, then its bytes in MacRoman. A code
+and a number start at an even place, so a text can have one byte more
+after it. The SDK has the template of Apple for this layout,
+`AEUserTermTypes.r`: `Rez` makes a resource with it, and `DeRez`
+prints one.
+
+An event is a command, with a direct parameter when the type of that
+parameter is not `null`. A parameter of the type `bool` is a boolean. A
+comparison operator gives no word: the language has these words.
+
+A dictionary can define a code twice, and a word twice. The compiler
+of Apple was asked what it does then: a stub application with a
+resource file is enough for the question, and
+`Tests/testdata/aete/Thing.r` has one case for each rule.
+
+* **A command** keeps its last definition, with the parameters of that
+  one only. Inside a command, a keyword keeps its first name.
+* **A class and a property** keep their last name. In an `.sdef` file,
+  the first one stays. A class and a property with one code have the
+  name of the class.
+* **A plural name** is a second class with the same code, and with one
+  property: the code `c@#!`, and the flag `plural`. A class has no
+  plural name when the resource gives none. A class that has a plural
+  name only is named by it: `every bolts`.
+* **An enumerator** keeps its last name in its enumeration.
+* **A word with two codes** compiles to its first code, as in an
+  `.sdef` file, and the tool notes each other code
+  ([6.2](#62-a-word-that-names-a-property)).
+* **The property `c@#!`** with no flag tells what the class inherits
+  from. Many dictionaries name it `<Inheritance>`, which is no word of
+  a script. Apple's tools print this name. The tool prints the code.
+
+A file can have several `aete` resources:
+
+* **The language:** The header has a language and a script. An old
+  scripting addition of Apple has one resource for English, one for
+  French and two for Japanese. The tool reads the English ones. A file
+  with none gives the words of its other resources in the Roman
+  script.
+* **The number:** The compiler of macOS reads the resource 0 and no
+  other. Applications of the classic Mac OS used other numbers: Find
+  File has its words in the resource 128, and Apple System Profiler in
+  the resource 1100. So the tool reads every resource, the resource 0
+  first, and a code keeps the word of the first resource that has it.
+* **Compressed:** System 7 can keep the data of a resource compressed.
+  Such data starts with `A8 9F 65 72`, and Apple shipped its own
+  scripting additions that way. macOS does not expand this form:
+  `DeRez` prints the compressed bytes. The tool does not read such a
+  resource, and it says so:
+  `4 aete resources are compressed, and they are not read`.
+
+**A plug-in** gives its words to its application. On the classic
+Mac OS, a running application can answer for its terminology itself,
+with its own `aete` resource and those of its plug-ins. On a disk, the
+creator of a file tells whose it is:
+
+```
+ Metrowerks CodeWarrior/
+ ├─ CodeWarrior IDE 2.1            APPL  CWIE    the application
+ └─ CodeWarrior Plugins/
+    └─ Preference Panels/
+       └─ 68K CodeGen              PanL  CWIE    its words go to "CodeWarrior IDE 2.1"
+```
+
+A file that is no application gives its words to the application with
+the same creator in the nearest folder around it, also when that
+application has no words of its own. A file with no such application
+keeps a dictionary of its own name. With the panels, a script of
+CodeWarrior reads as its author wrote it:
+
+```applescript
+Set Preferences of panel "68K CodeGen" to {Peephole Optimizer:false}
+```
+
+One creator belongs to another application: the Finder of System 7.5
+has most of its words in the file `Finder Scripting Extension`, whose
+creator is `fsfx`.
 
 **A saved file** that is a zlib stream is refused when it expands to
 more than 64 MiB.
@@ -8877,6 +9001,16 @@ OSATOOL_APPLE_TOOLS=1 swift test
   * When it runs, it only returns a text.
   * `OSATOOL_APPLE_TOOLS=1 Scripts/update-showcase.sh` compiles it
     again.
+* **Old dictionaries:** `Tests/testdata/aete/Thing.rsrc` is a resource
+  file with three `aete` resources of an application that does not
+  exist. `Rez` made it from `Thing.r`, with the template of Apple, and
+  `Scripts/update-aete.sh` writes it again. The resource 0 has one case
+  for each rule of the reader, and the words that the tests expect are
+  the words that the compiler of Apple printed for it
+  ([6.4](#64-what-terminology-learn-reads-and-writes)). The two other
+  resources are for the choice between resources. The other files of
+  these tests are made in the test, byte by byte: a MacBinary file, an
+  AppleDouble file, a compressed resource.
 * **Forks:** `Tests/testdata/forks` holds a resource fork that
   `osacompile -r scpt:128` wrote, kept as a file, for AppleScript and
   for JavaScript, and the AppleDouble file that `ditto` made for it in
@@ -9021,13 +9155,13 @@ inputs that libFuzzer makes from seed files. The script needs a
 swift.org toolchain, for example one that swiftly installed, because
 the Swift of Xcode has no libFuzzer.
 
-| Target        | Its input                              | What runs                                                                   |
-|---------------|----------------------------------------|-----------------------------------------------------------------------------|
-| `scripts`     | a compiled script                      | the whole library, then what a program shows of the result                  |
-| `bytecode`    | the code of one function               | the checks of the jumps and of the stack, the rebuilding of the statements  |
-| `terminology` | a file for `osatool terminology learn` | the readers of a saved file, of a `.sdef` file and of a script suite        |
-| `containers`  | a file that holds a script             | the readers of a fork, and the search for a script inside other data        |
-| `sources`     | a text                                 | the two lexers, the search for hidden characters, the reader of a tree line |
+| Target        | Its input                              | What runs                                                                                   |
+|---------------|----------------------------------------|---------------------------------------------------------------------------------------------|
+| `scripts`     | a compiled script                      | the whole library, then what a program shows of the result                                  |
+| `bytecode`    | the code of one function               | the checks of the jumps and of the stack, the rebuilding of the statements                  |
+| `terminology` | a file for `osatool terminology learn` | the readers of a saved file, of a `.sdef` file, of a script suite and of an `aete` resource |
+| `containers`  | a file that holds a script             | the readers of a fork, and the search for a script inside other data                        |
+| `sources`     | a text                                 | the two lexers, the search for hidden characters, the reader of a tree line                 |
 
 `scripts` runs the most code. After `disassemble` and `decompile`, it
 reads what a program shows of the result: the tokens of the source,

@@ -263,6 +263,10 @@ The tool saves what it learns in
 `decompile` and `disassemble` use this file.
 
 * A learned word never replaces a built-in word.
+* `terminology learn` also reads the dictionaries of the classic Mac OS
+  and of Carbon applications, the `aete` resources: from the resource
+  fork of a file, from a resource file (`.rsrc`), from a MacBinary file
+  (`.bin`) and from an AppleDouble file (`._Name`).
 * `--builtin-terminology` makes both commands ignore the saved file.
 * `terminology list` prints a line for each dictionary of the file: its
   name, the identifier of its application, and where it was read from.

@@ -23,7 +23,7 @@
 #                                   its statements
 #   Scripts/fuzz.sh terminology …   the files `osatool terminology learn` reads:
 #                                   a saved terminology file, a .sdef, a script
-#                                   suite
+#                                   suite, an `aete` resource
 #   Scripts/fuzz.sh containers …    the files that hold a script: a resource
 #                                   fork, an AppleDouble file, a script inside
 #                                   other data
@@ -140,9 +140,10 @@
 # Seeds are copied into the corpus at every start, so a new test file is
 # fuzzed too: the sample scripts, the compiled probes and the scripts with
 # comments of Tests/testdata, for bytecode the code of each function of
-# the first two, for terminology some small files made here, for
-# containers the forks of Tests/testdata with some files made here, and
-# for sources the source texts of Tests/testdata.
+# the first two, for terminology some small files made here and the old
+# dictionary of Tests/testdata, for containers the forks of Tests/testdata
+# with some files made here, and for sources the source texts of
+# Tests/testdata.
 #
 # libFuzzer is not part of Xcode's Swift. A swift.org toolchain is needed
 # (for example one installed with swiftly).
@@ -485,6 +486,8 @@ EOF
         seed "$file" "$(basename "$file")"
     done
     rm -r "$WORK"
+    # An old application: a resource file with `aete` resources.
+    seed Tests/testdata/aete/Thing.rsrc seed-old-application.rsrc
 }
 
 # The number of processes of each target: the targets share the CPUs.

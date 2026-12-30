@@ -61,7 +61,7 @@ let package = Package(
         // of every program that holds this target: see Bundled.swift.
         .target(
             name: "Terminology",
-            dependencies: ["Extensions"],
+            dependencies: ["Forks", "Extensions"],
             swiftSettings: [
                 .strictMemorySafety(),
             ],
@@ -127,7 +127,7 @@ let package = Package(
         .testTarget(name: "ModelTests", dependencies: ["Model", "FAS", "Extensions", "TestSupport"], swiftSettings: [
             .strictMemorySafety(),
         ]),
-        .testTarget(name: "TerminologyTests", dependencies: ["Terminology", "Extensions"], swiftSettings: [
+        .testTarget(name: "TerminologyTests", dependencies: ["Terminology", "Forks", "Extensions", "TestSupport"], swiftSettings: [
             .strictMemorySafety(),
         ]),
         .testTarget(name: "ASTTests", dependencies: ["AST", "Terminology", "Extensions"], swiftSettings: [
@@ -177,7 +177,7 @@ let package = Package(
 let fuzzTargets: [(name: String, dependencies: [Target.Dependency])] = [
     ("scripts", ["OSAToolbox"]),
     ("bytecode", ["AST", "Bytecode", "ControlFlow", "Decompilation", "Extensions", "FAS", "Model", "OSAToolbox", "Passes", "Terminology"]),
-    ("terminology", ["Terminology", "Extensions", "OSAToolbox"]),
+    ("terminology", ["Terminology", "Forks", "Extensions", "OSAToolbox"]),
     ("containers", ["OSAToolbox", "FAS", "Forks", "Extensions"]),
     ("sources", ["OSAToolbox"]),
 ]
