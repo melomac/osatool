@@ -31,6 +31,7 @@ import Foundation
 package enum TestData {
     package static let root: URL = .init(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
+        .deletingLastPathComponent()
         .appendingPathComponent("testdata")
 
     package static func url(_ relativePath: String) -> URL {

@@ -7110,7 +7110,7 @@ Sources/
   Toolbox/         the library OSAToolbox: its public interface
   Forks/           reader of a resource file, of an AppleDouble file and of a MacBinary file
   FAS/             parser of the file format; reader of a JXA script; the search for a script inside other data
-  Model.swift      function tables of a script
+  Model/           function tables of a script
   Bytecode/        opcode table and instruction decoder
   ControlFlow/     where the code leads, what is on its stack, and whether a compiler wrote it
   Decompilation/   bytecode → syntax tree
@@ -7129,9 +7129,9 @@ The folders of `Sources` are listed in the order in which `decompile`
 uses them: the command, the library, then the steps from the bytes to
 the source text. `Extensions` holds helpers for all of them.
 
-A target is a folder under `Sources`. A target that has only one file is
-that file itself, beside the folders (`Sources/Model.swift`,
-`Tests/TestData.swift`).
+A target is a folder under `Sources`, and a test target is a folder
+under `Tests`. `Tests/TestSupport` is not a test: it gives every test
+the files of `Tests/testdata`.
 
 ```
 bytes ─ FAS ─▶ object graph ─ Model ─▶ function tables ─ Bytecode ─▶ instructions
@@ -9001,7 +9001,7 @@ Decompilation        6498     6141    94.5%        1002      918
 Extensions            687      627    91.3%         100       81
 FAS                  1454     1335    91.8%         192      174
 Forks                 211      211   100.0%          34       34
-Model.swift           362      351    97.0%          43       39
+Model                 362      351    97.0%          43       39
 Passes               1394     1072    76.9%         177      152
 Terminology          2352     1937    82.4%         402      338
 Toolbox              4362     3813    87.4%         628      529
@@ -9381,7 +9381,7 @@ script has its `name` and its `tree`
 | Subject                                     | Source                                                                                                                                                               | Tests                                                                                                 |
 |---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
 | the format of the file                      | `Sources/FAS/Parser.swift`                                                                                                                                           | `Tests/FASTests`                                                                                      |
-| tables, functions, script objects           | `Sources/Model.swift`                                                                                                                                                | `Tests/ModelTests`                                                                                    |
+| tables, functions, script objects           | `Sources/Model/Model.swift`                                                                                                                                          | `Tests/ModelTests`                                                                                    |
 | the instructions                            | `Sources/Bytecode/Opcode.swift`                                                                                                                                      | `Tests/BytecodeTests`                                                                                 |
 | the shape of compiled code                  | `Sources/ControlFlow/Shape.swift`                                                                                                                                    | `Tests/ControlFlowTests/ShapeTests.swift`                                                             |
 | what the code can reach, and the frames     | `Sources/ControlFlow/Graph.swift`, `Frames.swift`                                                                                                                    | `Tests/ControlFlowTests/GraphTests.swift`                                                             |

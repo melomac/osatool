@@ -1,40 +1,34 @@
 // swift-tools-version: 6.4
 import PackageDescription
 
-// Two products:
-//
-//   OSAToolbox   the library: decompile and disassemble compiled scripts
-//   osatool      the command line tool, made with the library
-//
-// Targets, from the file format up to the command line tool:
-//
-//   Extensions      helpers on Swift types, the error and diagnostic types
-//   Forks           reader of a resource file, and of an AppleDouble or MacBinary file that holds a resource fork
-//   FAS             parser of the compiled script format, reader of a JXA script
-//   Bytecode        opcode table and instruction decoder
-//   ControlFlow     where the code of a function leads, what is on its stack, and whether a compiler wrote it
-//   Model           function tables of a script (one file: Sources/Model.swift)
-//   Terminology     codes -> words, and the dictionaries linked in as a section
-//   AST             syntax tree and source printer
-//   Passes          tree transformations
-//   Decompilation   bytecode -> syntax tree
-//   OSAToolbox      the public face of the library: the only target with `public`
-//                   (its folder is Sources/Toolbox)
-//   osatool         the executable: the commands, with ArgumentParser
-//
-// A target is a folder under Sources. A target of one file is that file,
-// beside the folders.
+/**
+ The package has two products:
 
-// A target of one file sits in the folder of all the others, and must
-// say that their folders are not its own.
-let sourceFolders = [
-    "Extensions", "Forks", "FAS", "Bytecode", "ControlFlow", "Terminology", "AST", "Passes", "Decompilation", "Toolbox", "osatool",
-]
-let testFolders = [
-    "ExtensionsTests", "ForksTests", "FASTests", "BytecodeTests", "ControlFlowTests", "ModelTests", "TerminologyTests", "ASTTests",
-    "PassesTests", "DecompilationTests", "ToolboxTests", "testdata",
-]
+ ```
+ OSAToolbox   the library: decompile and disassemble compiled scripts
+ osatool      the command line tool, made with the library
+ ```
 
+ Its targets, from the file format up to the command line tool:
+
+ ```
+ Extensions      helpers on Swift types, the error and diagnostic types
+ Forks           reader of a resource file, and of an AppleDouble or MacBinary file that holds a resource fork
+ FAS             parser of the compiled script format, reader of a JXA script
+ Bytecode        opcode table and instruction decoder
+ ControlFlow     where the code of a function leads, what is on its stack, and whether a compiler wrote it
+ Model           function tables of a script
+ Terminology     codes → words, and the dictionaries linked in as a section
+ AST             syntax tree and source printer
+ Passes          tree transformations
+ Decompilation   bytecode → syntax tree
+ OSAToolbox      the public face of the library: the only target with `public`
+                 (its folder is Sources/Toolbox)
+ osatool         the executable: the commands, with ArgumentParser
+ ```
+
+ A target is a folder under Sources, and a test target is a folder under Tests.
+ */
 let package = Package(
     name: "osatool",
     platforms: [.macOS(.v13)],
@@ -61,12 +55,9 @@ let package = Package(
         .target(name: "ControlFlow", dependencies: ["Bytecode", "Extensions"], swiftSettings: [
             .strictMemorySafety(),
         ]),
-        .target(
-            name: "Model", dependencies: ["FAS", "Extensions"],
-            path: "Sources", exclude: sourceFolders, sources: ["Model.swift"], swiftSettings: [
-                .strictMemorySafety(),
-            ],
-        ),
+        .target(name: "Model", dependencies: ["FAS", "Extensions"], swiftSettings: [
+            .strictMemorySafety(),
+        ]),
         // The linker copies the terminology into the section (__DATA_CONST,__sref)
         // of every program that holds this target: see Bundled.swift.
         .target(
@@ -117,7 +108,7 @@ let package = Package(
         ),
 
         // Tests. `TestSupport` gives every test target access to Tests/testdata.
-        .target(name: "TestSupport", path: "Tests", exclude: testFolders, sources: ["TestData.swift"], swiftSettings: [
+        .target(name: "TestSupport", path: "Tests/TestSupport", swiftSettings: [
             .strictMemorySafety(),
         ]),
         .testTarget(name: "ExtensionsTests", dependencies: ["Extensions"], swiftSettings: [
@@ -169,25 +160,35 @@ let package = Package(
     ],
 )
 
-// The five libFuzzer targets: one for compiled scripts, one for the code
-// of one function, one for the terminology files that `learn` reads, one
-// for the files that hold a script, one for the texts that a program
-// draws. A target has no `main` of its own (libFuzzer brings it), so it
-// links only with `-sanitize=fuzzer`. They are added only when the
-// environment variable OSATOOL_FUZZ is set; a normal build never sees
-// them. Use Scripts/fuzz.sh, which sets the variable and the compiler
-// flags.
+/**
+ The libFuzzer targets, one program for each kind of input:
+
+ ```
+ scripts       compiled scripts
+ bytecode      the code of one function
+ terminology   the terminology files that `learn` reads
+ containers    the files that hold a script
+ sources       the texts that a program draws
+ ```
+
+ A target has no `main` of its own (libFuzzer brings it), so it links only with `-sanitize=fuzzer`.
+ The targets are added only when the environment variable `OSATOOL_FUZZ` is set: a normal build never sees them.
+
+ Use Scripts/fuzz.sh, which sets the variable and the compiler flags.
+ */
+let fuzzTargets: [(name: String, dependencies: [Target.Dependency])] = [
+    ("scripts", ["OSAToolbox"]),
+    ("bytecode", ["AST", "Bytecode", "ControlFlow", "Decompilation", "Extensions", "FAS", "Model", "OSAToolbox", "Passes", "Terminology"]),
+    ("terminology", ["Terminology", "Extensions", "OSAToolbox"]),
+    ("containers", ["OSAToolbox", "FAS", "Forks", "Extensions"]),
+    ("sources", ["OSAToolbox"]),
+]
+
 if Context.environment["OSATOOL_FUZZ"] != nil {
-    let fuzzTargets: [(name: String, dependencies: [Target.Dependency])] = [
-        ("scripts", ["OSAToolbox"]),
-        ("bytecode", ["AST", "Bytecode", "ControlFlow", "Decompilation", "Extensions", "FAS", "Model", "OSAToolbox", "Passes", "Terminology"]),
-        ("terminology", ["Terminology", "Extensions", "OSAToolbox"]),
-        ("containers", ["OSAToolbox", "FAS", "Forks", "Extensions"]),
-        ("sources", ["OSAToolbox"]),
-    ]
-    // Each name comes from the name of the target: the program
-    // `osatool-fuzz-scripts` is the file `ScriptsFuzzTarget.swift` of the
-    // folder Fuzz, and its dictionary is `scripts.dict`.
+    /**
+     The file of a target, from its name: the program `osatool-fuzz-scripts` is the file
+     `ScriptsFuzzTarget.swift` of the folder Fuzz, and its dictionary is `scripts.dict`.
+     */
     func source(_ name: String) -> String {
         name.prefix(1).uppercased() + name.dropFirst() + "FuzzTarget.swift"
     }

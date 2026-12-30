@@ -756,7 +756,7 @@ coverage_report() {
     touch "$RUN/unrun"
     sort -rn "$RUN/unrun" > "$report/unrun.txt"
 
-    # A part is a folder of Sources, or a file that is in no folder.
+    # A part is a folder of Sources.
     awk '
         function row(name, all, lost, defined, unused) {
             printf "%-16s %8d %8d %7.1f%% %11d %8d\n", name, all, all - lost, all ? 100 * (all - lost) / all : 0, defined, defined - unused
