@@ -365,6 +365,8 @@ func withFolder(_ files: [String: [UInt8]], _ body: (String) throws -> Void) thr
         let result = scanTerminology(paths: [folder])
         #expect(result.problems.isEmpty)
         #expect(result.dictionaries.map(\.name) == ["Finder", "Loose Panel", "Stranger", "Thing 2.1"])
+        // Only an application has a creator code that a script can name it by.
+        #expect(result.dictionaries.map(\.creator) == ["MACS", Code4(), Code4(), "thng"])
         let finder = try #require(result.dictionaries.first)
         #expect(finder.terms == ["ctrs": "trash", "cfol": "folder"])
         #expect(finder.sources == [folder + "/System Folder/Finder.bin", folder + "/System Folder/Extensions/Finder Scripting Extension.bin"])
@@ -379,20 +381,22 @@ func withFolder(_ files: [String: [UInt8]], _ body: (String) throws -> Void) thr
 }
 
 @Test func `scan reads the aete resources of an application bundle`() throws {
-    func information(_ name: String, definition: String = "") -> [UInt8] {
+    func information(_ name: String, definition: String = "", creator: String = "") -> [UInt8] {
         let key = definition.isEmpty ? "" : "<key>OSAScriptingDefinition</key><string>\(definition)</string>"
+        let signature = creator.isEmpty ? "" : "<key>CFBundleSignature</key><string>\(creator)</string>"
         return Array("""
         <?xml version="1.0" encoding="UTF-8"?>
         <plist version="1.0"><dict>
         <key>CFBundleIdentifier</key><string>com.example.\(name.lowercased())</string>
         \(key)
+        \(signature)
         </dict></plist>
         """.utf8)
     }
     let definition = "<dictionary><suite name=\"s\" code=\"suit\"><class name=\"sprocket\" code=\"sprk\"/></suite></dictionary>"
     try withFolder([
         // A Carbon application has its resources in a file of its bundle.
-        "Thing.app/Contents/Info.plist": information("Thing"),
+        "Thing.app/Contents/Info.plist": information("Thing", creator: "thng"),
         "Thing.app/Contents/Resources/Thing.rsrc": resourceFile(aete("widget", "wdgt")),
         // With a scripting definition, the compiler reads that file and nothing else.
         "Modern.app/Contents/Info.plist": information("Modern", definition: "Modern.sdef"),
@@ -404,5 +408,7 @@ func withFolder(_ files: [String: [UInt8]], _ body: (String) throws -> Void) thr
         #expect(result.dictionaries.map(\.name) == ["Modern", "Thing"])
         #expect(result.dictionaries.map(\.terms) == [["sprk": "sprocket"], ["wdgt": "widget"]])
         #expect(result.dictionaries.map(\.bundleID) == ["com.example.modern", "com.example.thing"])
+        // The creator of a bundle is in its `Info.plist`.
+        #expect(result.dictionaries.map(\.creator) == [Code4(), "thng"])
     }
 }

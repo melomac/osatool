@@ -110,7 +110,8 @@ private func carriedTree(of input: [UInt8], options: DecompileOptions, depth: In
         found.opened = 0
     } else if let script = try? normalize(document) {
         // What `decompile` does: a script that cannot be rebuilt is no loader.
-        let terms = try options.terminology?.registry ?? Registry.default()
+        let known = try options.terminology?.registry ?? Registry.default()
+        let terms = known.naming(document.root.storedApplications) { document.root.storedCodes }
         let rebuilt = try? Decompilation.run(script, options: RebuildOptions(strict: false, terms: terms, comments: options.comments))
         found.opened = rebuilt?.script.loaderPayload.flatMap { carried.firstIndex(of: $0) }
     }

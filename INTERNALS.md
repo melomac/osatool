@@ -4543,6 +4543,23 @@ So when the named application is not running, the creator code decides:
                                     Finder, which is always running
 ```
 
+The alias record of a file has the creator of the file too, at offset
+126. `osadecompile` was asked which code counts, with the two fields
+of one script changed by hand. The script names "BBEdit 3.5", a name
+that no application of the Mac has:
+
+```
+ code before the descriptor    code in the alias record    `osadecompile` prints
+ R*ch                          R*ch                        tell application "BBEdit"
+ MACS                          R*ch                        tell application "Finder"
+ zero                          MACS                        tell application "Finder"
+ XXXX                          MACS                        tell application "BBEdit 3.5"
+```
+
+The first code counts, and the second one only when the first is zero.
+The tool finds a dictionary with the same code:
+see [6.1](#61-where-a-word-is-known).
+
 The tool knows the creator codes of some applications of the system. It
 reports a name that is stored with the code of another application. The
 listing of `disassemble` gives this code and the application that has
@@ -4943,6 +4960,40 @@ The rules:
   `tell application id "com.apple.finder"`. When a script names the
   application by a variable, the compiler does not know the application,
   and it does not know its words.
+* **The name of another version:** A compiled script keeps the name
+  that the file of its application had on the Mac of its author, and
+  the creator code of the application ([5.5](#55-targets)). The name
+  changes with each version, and the code does not. So a name that no
+  dictionary has finds the dictionary whose application has the code:
+
+  ```
+   the script                               the dictionary
+   "CodeWarrior IDE 1.7.4"      CWIE        "CodeWarrior IDE 2.1"    CWIE
+   "CodeWarrior IDE 2.1b1c4"    CWIE
+   "BBEdit 3.5"                 R*ch        "BBEdit 4.5"             R*ch
+  ```
+
+  The tool still prints the name that the script has. A dictionary
+  with the name of the script comes first: it is the one of its
+  version. A code of zero or `????` finds nothing. Of the built-in
+  dictionaries, 18 have a code, like `MACS` for Finder and `sevs` for
+  System Events.
+
+  Several dictionaries can have one code: the versions of an
+  application. Two versions do not agree on every code, so the script
+  chooses. It gets the dictionary that has a word for the most of its
+  codes:
+
+  ```
+   the script uses       BBEdit         BBEdit 4.5
+   'aind'                -              auto indent
+   'R*ch' 'Nsrt'         -              insert text
+   'comp'                compact        Compile Errors
+  ```
+
+  When two dictionaries name as many codes, the first one added is
+  chosen. The codes are those of the whole script: a value does not
+  tell which `tell` block it is in.
 * **A `tell` block inside another one:** The inner block has the words
   of its own application only. `tell me` and `tell window 1` change
   nothing. Inside `tell current application`, the words of the
@@ -5632,7 +5683,9 @@ that takes the name of something built in:
 Such a file adds words only for the codes that had no word. It cannot
 rename `do shell script` inside a `tell` block. And
 `tell application id "com.apple.finder"` finds the built-in Finder,
-whatever identifier another application claims.
+whatever identifier another application claims. A creator code finds a
+dictionary only for a name that no dictionary has, so it takes no
+script away from an application that the tool knows by its name.
 
 ### 6.4 What `terminology learn` reads and writes
 
@@ -5676,9 +5729,10 @@ library that has words of its own is a bundle with an `.sdef` file:
 `Tools` is the name that `use script "Tools"` has
 ([4.7](#47-tell-blocks-that-the-compiler-adds)). The tool also keeps the
 identifier of an application, from the key `CFBundleIdentifier` of its
-`Info.plist`. Inside one dictionary, a code keeps its first word: the
-tool reads the `.sdef` files first, then the script suites, then the
-old dictionaries.
+`Info.plist`, and its creator code, from the key `CFBundleSignature`
+([6.1](#61-where-a-word-is-known)). Inside one dictionary, a code keeps
+its first word: the tool reads the `.sdef` files first, then the script
+suites, then the old dictionaries.
 
 **An `.sdef` file** is XML: the text that `/usr/bin/sdef` prints. These
 elements give words:
@@ -5882,6 +5936,12 @@ Set Preferences of panel "68K CodeGen" to {Peephole Optimizer:false}
 One creator belongs to another application: the Finder of System 7.5
 has most of its words in the file `Finder Scripting Extension`, whose
 creator is `fsfx`.
+
+The dictionary of an application keeps the creator of its file, for
+the scripts that name another version of it
+([6.1](#61-where-a-word-is-known)). A dictionary of another file keeps
+none: every scripting addition has the creator `ascr`, and a document
+has the creator of its editor.
 
 **A saved file** that is a zlib stream is refused when it expands to
 more than 64 MiB.

@@ -89,10 +89,10 @@ package func scanTerminology(paths: [String]) -> ScanResult {
     }
 
     // The `Info.plist` of an application is read once, not for each of its files.
-    var information: [String: (identifier: String, scriptingDefinition: String)] = [:]
-    func applicationInfo(_ path: String) -> (identifier: String, scriptingDefinition: String) {
+    var information: [String: BundleInfo] = [:]
+    func applicationInfo(_ path: String) -> BundleInfo {
         guard let bundle = path.applicationBundle else {
-            return ("", "")
+            return BundleInfo()
         }
         if let known = information[bundle] {
             return known
@@ -152,6 +152,7 @@ package func scanTerminology(paths: [String]) -> ScanResult {
             var seen: Set = [(path as NSString).resolvingSymlinksInPath]
             var dictionary = try definition(path, name: path.dictionaryName, seen: &seen)
             dictionary.bundleID = applicationInfo(path).identifier
+            dictionary.creator = applicationInfo(path).creator
             add(dictionary)
         } catch {
             problems.append("\(path): \(error.message)")
@@ -171,6 +172,7 @@ package func scanTerminology(paths: [String]) -> ScanResult {
             )
             dictionary.sources = [path, words]
             dictionary.bundleID = applicationInfo(path).identifier
+            dictionary.creator = applicationInfo(path).creator
             add(dictionary)
         } catch {
             problems.append("\(path): \(error.message)")
@@ -197,6 +199,7 @@ package func scanTerminology(paths: [String]) -> ScanResult {
         } else if var dictionary = resources.dictionary {
             dictionary.name = path.dictionaryName
             dictionary.bundleID = applicationInfo(path).identifier
+            dictionary.creator = applicationInfo(path).creator
             add(dictionary)
         }
     }
@@ -279,6 +282,19 @@ func definitionFiles(under paths: [String]) -> (files: [String], resourceFiles: 
 }
 
 let terminologyExtensions: Set<String> = ["sdef", "scriptSuite", "scriptTerminology"]
+
+/** What the `Info.plist` of an application says: see `bundleInfo`. */
+package struct BundleInfo: Equatable {
+    package var identifier = ""
+    package var scriptingDefinition = ""
+    package var creator = Code4()
+
+    package init(identifier: String = "", scriptingDefinition: String = "", creator: Code4 = Code4()) {
+        self.identifier = identifier
+        self.scriptingDefinition = scriptingDefinition
+        self.creator = creator
+    }
+}
 
 /**
  True for a file of a folder that can hold resources, from what the
@@ -379,19 +395,29 @@ package extension String {
      /System/Library/CoreServices/Finder.app
          identifier             com.apple.finder    (CFBundleIdentifier)
          scriptingDefinition    Finder.sdef         (OSAScriptingDefinition)
+         creator                MACS                (CFBundleSignature)
      ```
 
-     - Returns: empty texts when the file cannot be read, or has no such key.
+     The creator is four characters of MacRoman. An application that
+     has none says `????`, or nothing: the creator is then zero.
+
+     - Returns: empty texts and no creator when the file cannot be
+       read, or has no such key.
      */
-    var bundleInfo: (identifier: String, scriptingDefinition: String) {
+    var bundleInfo: BundleInfo {
         let file = (self as NSString).appendingPathComponent("Contents/Info.plist")
         guard
             let data = try? file.definitionFileData(),
             let list = try? unsafe PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         else {
-            return ("", "")
+            return BundleInfo()
         }
-        return (list["CFBundleIdentifier"] as? String ?? "", list["OSAScriptingDefinition"] as? String ?? "")
+        var info = BundleInfo(identifier: list["CFBundleIdentifier"] as? String ?? "", scriptingDefinition: list["OSAScriptingDefinition"] as? String ?? "")
+        if let bytes = (list["CFBundleSignature"] as? String)?.data(using: .macOSRoman), bytes.count == 4 {
+            let creator = Code4(bytes: Array(bytes))
+            info.creator = creator.isCreator ? creator : Code4()
+        }
+        return info
     }
 
     /**
@@ -401,8 +427,8 @@ package extension String {
      - Returns: empty texts when the innermost bundle around the file
        is not an application, or when its `Info.plist` has no such key.
      */
-    var applicationInfo: (identifier: String, scriptingDefinition: String) {
-        self.applicationBundle?.bundleInfo ?? ("", "")
+    var applicationInfo: BundleInfo {
+        self.applicationBundle?.bundleInfo ?? BundleInfo()
     }
 
     /**

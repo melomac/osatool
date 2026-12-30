@@ -36,6 +36,23 @@ package struct Command: Sendable {
 }
 
 /**
+ The codes that a script uses, of any application. With them, a script
+ chooses between the dictionaries of one application: see
+ `Registry.naming`.
+ */
+package struct ScriptCodes: Sendable {
+    /** The codes of four bytes: of a class, a property, an enumerator. */
+    package var codes: Set<Code4> = []
+    /** The codes of eight bytes: of a command, and of an enumerator with its enumeration. */
+    package var pairs: Set<EventCode> = []
+
+    package init(codes: Set<Code4> = [], pairs: Set<EventCode> = []) {
+        self.codes = codes
+        self.pairs = pairs
+    }
+}
+
+/**
  The terms of one application, or of the AppleScript language.
 
  A dictionary maps codes to the words a script author writes:
@@ -129,6 +146,13 @@ package struct ScriptingDictionary: Sendable {
      `tell application id "com.apple.finder"`.
      */
     package var bundleID = ""
+    /**
+     The creator code of the application, when it has one: `MACS` for
+     the Finder, zero for none. A compiled script keeps this code with
+     the name of its application, so the code finds the dictionary when
+     the name is the one of another version: see `Registry.naming`.
+     */
+    package var creator = Code4()
 
     /**
      True for a scripting addition: a dictionary read from an `.osax`
@@ -189,6 +213,12 @@ package struct ScriptingDictionary: Sendable {
      */
     func className(_ code: Code4) -> String? {
         self.classes[code] ?? (self.plurals[code] != nil ? self.terms[code] : nil)
+    }
+
+    /** How many of the codes of a script the dictionary has a word for. */
+    func wordCount(of script: ScriptCodes) -> Int {
+        script.codes.count { self.terms[$0] != nil || self.enums[$0] != nil || self.classes[$0] != nil }
+            + script.pairs.count { self.commands[$0] != nil || self.constants[$0] != nil }
     }
 
     /** The first code of each name of the dictionary: see `FirstCodes`. */
@@ -346,6 +376,27 @@ enum WordReading: Equatable, Sendable {
     case other
 }
 
+package extension Code4 {
+    /**
+     True for a creator code that names an application: not zero, and
+     not `????`, which is the code of an application that has none.
+     */
+    var isCreator: Bool {
+        self.rawValue != 0 && self != "????"
+    }
+}
+
+extension String {
+    /** The name of the application that this text names in a script: the last part of a path, without `.app`. */
+    var applicationName: String {
+        var name = self.split(separator: "/").last.map(String.init) ?? self
+        if name.lowercased().hasSuffix(".app") {
+            name.removeLast(4)
+        }
+        return name
+    }
+}
+
 /** How a script names an application whose words it uses. */
 package enum ApplicationName: Hashable, Sendable {
     /** `application "Finder"`, or a path that ends with the name. */
@@ -392,6 +443,10 @@ package struct Registry: Sendable {
     private var names: [String: String] = [:]
     /** The name of the first dictionary added with each bundle identifier, in lower case. */
     private var identifierOwners: [String: String] = [:]
+    /** The names of the applications added with each creator code, in the order they were added. */
+    private var creatorOwners: [Code4: [String]] = [:]
+    /** The names that a script has for an application whose dictionary has another name, in lower case: see `naming`. */
+    private var scriptNames: [String: String] = [:]
     /** False in a script that does not load the scripting additions: see `using`. */
     package private(set) var knowsScriptingAdditions = true
     var commands: [EventCode: Command] = [:]
@@ -973,11 +1028,10 @@ package struct Registry: Sendable {
         var found: ScriptingDictionary?
         switch application {
         case let .name(text):
-            var name = text.split(separator: "/").last.map(String.init) ?? text
-            if name.lowercased().hasSuffix(".app") {
-                name.removeLast(4)
-            }
-            found = self.dictionaries[name] ?? self.names[name.lowercased()].flatMap { self.dictionaries[$0] }
+            let name = text.applicationName
+            // The name of a dictionary comes first. A name that only the script has comes last.
+            let owner = self.names[name.lowercased()] ?? self.scriptNames[name.lowercased()]
+            found = self.dictionaries[name] ?? owner.flatMap { self.dictionaries[$0] }
         case let .identifier(text):
             // The first dictionary added with the identifier: a built-in
             // one comes before anything that was learned.
@@ -1469,13 +1523,98 @@ package struct Registry: Sendable {
         }
     }
 
-    /** Records the name of a dictionary that was just set, and its bundle identifier when no dictionary has it yet. */
+    /**
+     Records the name of a dictionary that was just set, its bundle
+     identifier when no dictionary has it yet, and its creator code.
+
+     A creator code is recorded for an application only. Every
+     scripting addition of the classic Mac OS has the creator `ascr`.
+     */
     private mutating func register(_ name: String) {
         self.names[name.lowercased()] = name
-        let identifier = self.dictionaries[name]?.bundleID.lowercased() ?? ""
+        guard let dictionary = self.dictionaries[name] else {
+            return
+        }
+        let identifier = dictionary.bundleID.lowercased()
         if !identifier.isEmpty, self.identifierOwners[identifier] == nil {
             self.identifierOwners[identifier] = name
         }
+        if dictionary.creator.isCreator, !dictionary.isScriptingAddition, self.creatorOwners[dictionary.creator]?.contains(name) != true {
+            self.creatorOwners[dictionary.creator, default: []].append(name)
+        }
+    }
+
+    /**
+     Returns this registry for a script that keeps these applications:
+     a name that no dictionary has is then one more name of the
+     dictionary whose application has the creator code.
+
+     A compiled script keeps the name that the file of the application
+     had on the Mac of its author, and the creator code of the
+     application. The name changes with each version, and the code does
+     not:
+
+     ```
+     the script                                  the dictionary
+     "CodeWarrior IDE 1.7.4"      CWIE           "CodeWarrior IDE 2.1"    CWIE
+     "CodeWarrior IDE 2.1b1c4"    CWIE
+     "BBEdit 3.5"                 R*ch           "BBEdit 4.5"             R*ch
+     ```
+
+     The system does the same: it looks for an application with the
+     code, and the name is only what it prints when it finds none
+     (`UASPushApplicationFromNameAndSignature`). Here the name comes
+     first, because the dictionary with the name of the script is the
+     one of its version.
+
+     Several dictionaries can have one code: the versions of an
+     application, or an application and its helper. Two versions do
+     not agree on every code, so the script chooses: the dictionary
+     that has a word for the most codes of the script.
+
+     ```
+     the script uses             BBEdit       BBEdit 4.5
+     'aind'                      -            auto indent
+     'R*ch' 'Nsrt'               -            insert text
+     'comp'                      compact      Compile Errors
+     ```
+
+     When two dictionaries name as many codes, the first one added is
+     chosen: a built-in dictionary comes before one that was learned.
+
+     - `applications`: the name and the creator code of each
+       application of the script. A code that is zero or `????` says
+       nothing.
+     - `codes`: gives the codes of the script. It is called only when
+       a choice is to make.
+     */
+    package func naming(_ applications: [(name: String, creator: Code4)], codes: () -> ScriptCodes = { ScriptCodes() }) -> Registry {
+        var result = self
+        var used: ScriptCodes?
+        for (text, creator) in applications where creator.isCreator {
+            let name = text.applicationName
+            guard
+                self.dictionaries[name] == nil, self.names[name.lowercased()] == nil,
+                result.scriptNames[name.lowercased()] == nil, let owners = self.creatorOwners[creator], var owner = owners.first
+            else {
+                continue
+            }
+            if owners.count > 1 {
+                let script = used ?? codes()
+                used = script
+                var most = -1
+                for candidate in owners {
+                    // The words as a `tell` block has them: with those that the system adds to the application.
+                    let count = self.words(of: .name(candidate))?.wordCount(of: script) ?? 0
+                    if count > most {
+                        most = count
+                        owner = candidate
+                    }
+                }
+            }
+            result.scriptNames[name.lowercased()] = owner
+        }
+        return result
     }
 
     /** Makes the words of a dictionary known everywhere. Codes that are already known keep their meaning. */

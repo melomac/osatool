@@ -267,6 +267,9 @@ The tool saves what it learns in
   and of Carbon applications, the `aete` resources: from the resource
   fork of a file, from a resource file (`.rsrc`), from a MacBinary file
   (`.bin`) and from an AppleDouble file (`._Name`).
+* A script that names another version of an application
+  (`CodeWarrior IDE 1.7.4`) finds its dictionary by the creator code of
+  the application.
 * `--builtin-terminology` makes both commands ignore the saved file.
 * `terminology list` prints a line for each dictionary of the file: its
   name, the identifier of its application, and where it was read from.

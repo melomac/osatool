@@ -221,8 +221,8 @@ let creatorsOfAnotherApplication: [Code4: Code4] = ["fsfx": "MACS"]
 
  So a file that is no application gives its words to the application
  with its creator in the nearest folder around it: its dictionary gets
- the name of that application. A file with no such application stays
- a dictionary of its own name.
+ the name and the creator of that application. A file with no such
+ application stays a dictionary of its own name.
 
  - `files`: for each file, its path and what was read from it.
  - Returns: the dictionaries, the applications first, each in path order.
@@ -242,12 +242,12 @@ func namedAfterApplications(_ files: [(path: String, resources: ResourceTerminol
             applications[key(creator, folder(path))] = resources.name
         }
     }
-    func application(around path: String, creator: Code4) -> String? {
+    func application(around path: String, creator: Code4) -> (name: String, creator: Code4)? {
         let wanted = creatorsOfAnotherApplication[creator] ?? creator
         var around = folder(path)
         while true {
             if let found = applications[key(wanted, around)] {
-                return found
+                return (found, wanted)
             }
             let parent = folder(around)
             if parent == around || around.isEmpty {
@@ -256,13 +256,20 @@ func namedAfterApplications(_ files: [(path: String, resources: ResourceTerminol
             around = parent
         }
     }
-    var result = sorted.filter(\.resources.isApplication).compactMap(\.resources.dictionary)
+    // Only an application is found by its creator: a document has the creator of its editor.
+    var result: [ScriptingDictionary] = sorted.filter(\.resources.isApplication).compactMap { file in
+        var dictionary = file.resources.dictionary
+        dictionary?.creator = file.resources.creator.flatMap { $0.isCreator ? $0 : nil } ?? Code4()
+        return dictionary
+    }
     for (path, resources) in sorted where !resources.isApplication {
         guard var dictionary = resources.dictionary else {
             continue
         }
         if let creator = resources.creator, let application = application(around: path, creator: creator) {
-            dictionary.name = application
+            // The words are now words of the application: a script finds them as it finds the application.
+            dictionary.name = application.name
+            dictionary.creator = application.creator.isCreator ? application.creator : Code4()
         }
         result.append(dictionary)
     }

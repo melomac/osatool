@@ -156,6 +156,7 @@
     {
       "name": "AppleScript Utility",
       "id": "com.apple.AppleScriptUtility",
+      "creator": "scut",
       "sources": [
         "/System/Library/CoreServices/AppleScript Utility.app/Contents/Resources/AppleScriptUtility.sdef"
       ],
@@ -1799,6 +1800,7 @@
     {
       "name": "Automator",
       "id": "com.apple.Automator",
+      "creator": "ATM ",
       "sources": [
         "/System/Applications/Automator.app/Contents/Resources/Automator.scriptSuite",
         "/System/Applications/Automator.app/Contents/Resources/Automator.scriptTerminology"
@@ -1919,6 +1921,7 @@
     {
       "name": "Calendar",
       "id": "com.apple.iCal",
+      "creator": "wrbt",
       "sources": [
         "/System/Applications/Calendar.app/Contents/Resources/iCal.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef"
@@ -2253,6 +2256,7 @@
     {
       "name": "Contacts",
       "id": "com.apple.AddressBook",
+      "creator": "adrb",
       "sources": [
         "/System/Applications/Contacts.app/Contents/Resources/Contacts.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef"
@@ -2521,6 +2525,7 @@
     {
       "name": "Database Events",
       "id": "com.apple.databaseevents",
+      "creator": "dbev",
       "sources": [
         "/System/Library/CoreServices/Database Events.app/Contents/Resources/Database.scriptSuite",
         "/System/Library/CoreServices/Database Events.app/Contents/Resources/Database.scriptTerminology",
@@ -2622,6 +2627,7 @@
     {
       "name": "Finder",
       "id": "com.apple.finder",
+      "creator": "MACS",
       "sources": [
         "/System/Library/CoreServices/Finder.app/Contents/Resources/Finder.sdef"
       ],
@@ -3213,6 +3219,7 @@
     {
       "name": "Folder Actions Setup",
       "id": "com.apple.FolderActionsSetup",
+      "creator": "fasu",
       "sources": [
         "/System/Library/CoreServices/Applications/Folder Actions Setup.app/Contents/Resources/Folder Actions Setup.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef",
@@ -3339,6 +3346,7 @@
     {
       "name": "FolderActionsDispatcher",
       "id": "com.apple.FolderActionsDispatcher",
+      "creator": "fadi",
       "sources": [
         "/System/Library/CoreServices/FolderActionsDispatcher.app/Contents/Resources/FolderActionsDispatcher.sdef"
       ],
@@ -3494,6 +3502,7 @@
     {
       "name": "Image Events",
       "id": "com.apple.imageevents",
+      "creator": "imev",
       "sources": [
         "/System/Library/CoreServices/Image Events.app/Contents/Resources/ImageEvents.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef"
@@ -4133,6 +4142,7 @@
     {
       "name": "Mail",
       "id": "com.apple.mail",
+      "creator": "emal",
       "sources": [
         "/System/Applications/Mail.app/Contents/Resources/Mail.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef"
@@ -6616,6 +6626,7 @@
     {
       "name": "Photos",
       "id": "com.apple.Photos",
+      "creator": "Phts",
       "sources": [
         "/System/Applications/Photos.app/Contents/Resources/Photos.sdef"
       ],
@@ -6714,6 +6725,7 @@
     {
       "name": "QuickTime Player",
       "id": "com.apple.QuickTimePlayerX",
+      "creator": "mgvr",
       "sources": [
         "/System/Applications/QuickTime Player.app/Contents/Resources/QuickTimePlayerX.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef"
@@ -7030,6 +7042,7 @@
     {
       "name": "Safari",
       "id": "com.apple.Safari",
+      "creator": "sfri",
       "sources": [
         "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/Resources/Safari.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef"
@@ -7175,6 +7188,7 @@
     {
       "name": "Script Editor",
       "id": "com.apple.ScriptEditor2",
+      "creator": "ToyS",
       "sources": [
         "/System/Applications/Utilities/Script Editor.app/Contents/Resources/SESuite.scriptSuite",
         "/System/Applications/Utilities/Script Editor.app/Contents/Resources/SESuite.scriptTerminology"
@@ -8020,6 +8034,7 @@
     {
       "name": "System Events",
       "id": "com.apple.systemevents",
+      "creator": "sevs",
       "sources": [
         "/System/Library/CoreServices/System Events.app/Contents/Resources/SystemEvents.sdef",
         "/System/Library/ScriptingDefinitions/CocoaStandard.sdef",
@@ -8964,6 +8979,7 @@
     {
       "name": "System Information",
       "id": "com.apple.SystemProfiler",
+      "creator": "aspx",
       "sources": [
         "/System/Applications/Utilities/System Information.app/Contents/Resources/System Profiler.scriptSuite",
         "/System/Applications/Utilities/System Information.app/Contents/Resources/System Profiler.scriptTerminology"
@@ -9640,6 +9656,7 @@
     {
       "name": "TextEdit",
       "id": "com.apple.TextEdit",
+      "creator": "ttxt",
       "sources": [
         "/System/Applications/TextEdit.app/Contents/Resources/TextEdit.scriptSuite",
         "/System/Applications/TextEdit.app/Contents/Resources/TextEdit.scriptTerminology"
@@ -9874,6 +9891,7 @@
     {
       "name": "Wish",
       "id": "com.tcltk.wish",
+      "creator": "WiSH",
       "sources": [
         "/System/Library/Frameworks/Tk.framework/Versions/8.5/Resources/Wish.app/Contents/Resources/Wish.sdef"
       ],

@@ -17,6 +17,7 @@ package let terminologyStoreSchemaVersion = 1
    "dictionaries": [
      { "name": "Finder",
        "id": "com.apple.finder",
+       "creator": "MACS",
        "sources": ["/System/Library/CoreServices/Finder.app/…/Finder.sdef"],
        "commands":    [{ "code": "fndrgstl", "name": "sort", "direct": true,
                          "parameters": [{ "code": "by  ", "name": "by", "type": "property" }] }],
@@ -35,6 +36,9 @@ package let terminologyStoreSchemaVersion = 1
  that name a property (see `ScriptingDictionary`). A file that an
  older version of the tool wrote has `terms` only, and it is read as
  before.
+
+ `id` and `creator` are the bundle identifier and the creator code of
+ the application. A dictionary that has none has no such line.
 
  Lists are sorted by code, so two versions of a file can be compared.
 
@@ -123,7 +127,9 @@ package struct TerminologyStore: Sendable {
             ]
             // A list with nothing in it is left out.
             let identifier: [(String, JSONValue)] = dictionary.bundleID.isEmpty ? [] : [("id", .string(dictionary.bundleID))]
-            return .object([("name", .string(dictionary.name))] + identifier + lists.filter { !$0.1.isEmpty }.map { ($0.0, .array($0.1)) })
+            let creator: [(String, JSONValue)] = dictionary.creator.isCreator ? [("creator", .string(dictionary.creator.text))] : []
+            let filled = lists.filter { !$0.1.isEmpty }.map { ($0.0, JSONValue.array($0.1)) }
+            return .object([("name", .string(dictionary.name))] + identifier + creator + filled)
         }
         var root: [(String, JSONValue)] = [("schema_version", .number(terminologyStoreSchemaVersion))]
         if !self.system.isEmpty {
@@ -220,6 +226,9 @@ package extension ScriptingDictionary {
         if self.bundleID.isEmpty {
             self.bundleID = other.bundleID
         }
+        if !self.creator.isCreator {
+            self.creator = other.creator
+        }
     }
 }
 
@@ -257,6 +266,7 @@ private struct StoreCommand: Decodable {
 private struct StoreDictionary: Decodable {
     var name: String
     var id: String?
+    var creator: String?
     var sources: [String]?
     var commands: [StoreCommand]?
     var terms: [StoreEntry]?
@@ -272,7 +282,7 @@ private struct StoreDictionary: Decodable {
     var variableWords: [StoreEntry]?
 
     enum CodingKeys: String, CodingKey {
-        case name, id, sources, commands, terms, enumerators, constants, plurals, classes, properties, keywords
+        case name, id, creator, sources, commands, terms, enumerators, constants, plurals, classes, properties, keywords
         case secondCodes = "second_codes"
         case secondConstants = "second_constants"
         case reservedWords = "reserved_words"
@@ -285,6 +295,9 @@ private struct StoreDictionary: Decodable {
         dictionary.keywords = Set(self.keywords ?? [])
         dictionary.bundleID = self.id ?? ""
         do {
+            if let creator = self.creator {
+                dictionary.creator = try Code4(parsing: creator)
+            }
             for item in self.commands ?? [] {
                 var command = try Command(code: EventCode(parsing: item.code), name: item.name, hasDirectParameter: item.direct ?? false)
                 for parameter in item.parameters ?? [] {

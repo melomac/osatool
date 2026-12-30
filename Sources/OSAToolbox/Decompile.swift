@@ -345,7 +345,7 @@ func decompileOnThisThread(_ input: [UInt8], options asked: DecompileOptions, op
         }
         return result
     }
-    let terms = try options.terminology?.registry ?? Registry.default()
+    let known = try options.terminology?.registry ?? Registry.default()
     let passes = try options.passes.map { try $0.pass() }
     let document = try FAS.parse(input, options: ParseOptions(strict: options.strict, limits: options.limits.parseLimits))
     // The graph can have loops, which Swift does not free. The result holds no value of the graph.
@@ -392,6 +392,8 @@ func decompileOnThisThread(_ input: [UInt8], options asked: DecompileOptions, op
         return try open(payload, options, isAlone: true)
     }
     let script = try normalize(document)
+    // The name of an application in a script can be the one of another version: its creator code finds the dictionary.
+    let terms = known.naming(document.root.storedApplications) { document.root.storedCodes }
     var rebuildOptions = RebuildOptions(strict: options.strict, terms: terms, comments: options.comments)
     rebuildOptions.forcedForms = options.forcedForms
     let rebuilt = try Decompilation.run(script, options: rebuildOptions)

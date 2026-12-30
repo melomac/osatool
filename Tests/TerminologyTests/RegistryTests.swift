@@ -1117,3 +1117,126 @@ private func bundledDictionaries() throws -> [ScriptingDictionary] {
     #expect(bare.dictionary("Standard Additions") == nil)
     #expect(Registry(dictionaries: bundled.filter { $0.name != languageDictionaryName }).languageTerm("citm") == nil)
 }
+
+/**
+ A compiled script keeps the name that its application had on the Mac
+ of its author, and the creator code of the application. A name that no
+ dictionary has finds the dictionary with the code:
+
+ ```
+ the script                    the dictionaries
+ "Thing 1.0"    thng           "Thing 2.1"    thng    the first one added with the code
+ "Thing 1.7"    thng           "Thing 3.0"    thng
+                               "Thing 1.7"            found by its name
+ ```
+ */
+@Test func `a name that no dictionary has finds the dictionary with the creator code`() throws {
+    func dictionary(_ name: String, _ word: String, creator: Code4 = Code4(), source: String = "") -> ScriptingDictionary {
+        var dictionary = ScriptingDictionary(name: name, sources: source.isEmpty ? [] : [source], terms: ["wdgt": word])
+        dictionary.creator = creator
+        return dictionary
+    }
+    var registry = try Registry.default()
+    registry.add(dictionary("Thing 2.1", "widget", creator: "thng"))
+    registry.add(dictionary("Thing 3.0", "gadget", creator: "thng"))
+    registry.add(dictionary("Thing 1.7", "gizmo"))
+    registry.add(dictionary("Query", "query", creator: "????"))
+    // Every scripting addition of the classic Mac OS has the creator `ascr`: none is found by it.
+    registry.add(dictionary("Beep", "beep", creator: "ascr", source: "/Extensions/Beep.osax/Contents/Resources/Beep.sdef"))
+
+    // Without the applications of the script, a name is all that finds a dictionary.
+    #expect(!registry.describes(.name("Thing 1.0")))
+    let script = registry.naming([
+        ("Thing 1.0", "thng"), ("/Disk/Apps/Thing 0.9.app", "thng"), ("Thing 1.7", "thng"), ("Thing 3.0", "thng"),
+        ("Stranger", "strg"), ("Nothing", Code4()), ("Other Query", "????"), ("Sound", "ascr"),
+    ])
+    // The first dictionary added with the code, whatever the case of the name, with or without a path.
+    #expect(script.scoped(to: "Thing 1.0").term("wdgt") == "widget")
+    #expect(script.scoped(to: "thing 1.0").term("wdgt") == "widget")
+    #expect(script.scoped(to: "Thing 0.9").term("wdgt") == "widget")
+    #expect(script.scoped(to: "/Other Disk/Thing 0.9.app").term("wdgt") == "widget")
+    #expect(script.isSame(.name("Thing 1.0"), .name("Thing 2.1")))
+    // A dictionary with the name of the script comes first.
+    #expect(script.scoped(to: "Thing 1.7").term("wdgt") == "gizmo")
+    #expect(script.scoped(to: "Thing 3.0").term("wdgt") == "gadget")
+    // A code that no application has, no code, `????` and the code of a scripting addition find nothing.
+    for name in ["Stranger", "Nothing", "Other Query", "Sound", "Thing 5.0"] {
+        #expect(!script.describes(.name(name)), "\(name)")
+    }
+    // The names of one script are not the names of the next one.
+    #expect(!registry.describes(.name("Thing 1.0")))
+    #expect(!registry.naming([]).describes(.name("Thing 1.0")))
+
+    // A learned dictionary gives its code to the built-in one with its name, and a built-in one comes first.
+    var learned = try Registry.default()
+    learned.add(dictionary("Finder", "widget", creator: "MACS"))
+    learned.add(dictionary("Finder 8.1", "gadget", creator: "MACS"))
+    #expect(learned.naming([("Finder 7.5", "MACS")]).scoped(to: "Finder 7.5").term("brow") == "Finder window")
+
+    // The built-in dictionaries have the code of their application: an older name of it finds them.
+    let builtIn = try Registry.default().naming([("iCal", "wrbt"), ("Address Book", "adrb"), ("Finder 7.5", "MACS")])
+    #expect(builtIn.isSame(.name("iCal"), .name("Calendar")) && builtIn.isSame(.name("Address Book"), .name("Contacts")))
+    #expect(builtIn.scoped(to: "Finder 7.5").term("brow") == "Finder window")
+}
+
+/**
+ Several dictionaries can have one creator code: the versions of an
+ application. They do not agree on every code, so a script with a name
+ that no dictionary has gets the one that names the most of its codes:
+
+ ```
+ the script uses      Thing 5        Thing 1.2
+ 'wdgt'               widget         widget
+ 'oldp'               -              old part
+ 'newp'               new part       -
+ 'comp'               compact        compile errors
+ ```
+ */
+@Test func `of the dictionaries with a creator code, a script gets the one that names the most of its codes`() throws {
+    var new = ScriptingDictionary(
+        name: "Thing 5", commands: ["thngNewc": Command(code: "thngNewc", name: "new command")],
+        terms: ["wdgt": "widget", "newp": "new part", "comp": "compact"], enums: ["newe": "new choice"],
+    )
+    new.creator = "thng"
+    var old = ScriptingDictionary(
+        name: "Thing 1.2", commands: ["thngOldc": Command(code: "thngOldc", name: "old command")],
+        terms: ["wdgt": "widget", "oldp": "old part", "comp": "compile errors"], constants: ["modeolde": "old choice"],
+    )
+    old.creator = "thng"
+    old.classes = ["oldc": "old class"]
+    var registry = try Registry.default()
+    registry.add(new)
+    registry.add(old)
+
+    /** The word that a script with these codes reads for `comp`, in a `tell` block for a name that no dictionary has. */
+    func word(codes: Set<Code4> = [], pairs: Set<EventCode> = []) -> String? {
+        registry.naming([("Thing 1.0", "thng")]) { ScriptCodes(codes: codes, pairs: pairs) }.scoped(to: "Thing 1.0").term("comp")
+    }
+    #expect(word(codes: ["wdgt", "oldp"]) == "compile errors")
+    #expect(word(codes: ["wdgt", "newp"]) == "compact")
+    // A class, an enumerator, a command and an enumerator with its enumeration count like a property.
+    #expect(word(codes: ["oldc"]) == "compile errors")
+    #expect(word(codes: ["oldc", "newp", "newe"]) == "compact")
+    #expect(word(pairs: ["thngOldc"]) == "compile errors")
+    #expect(word(pairs: ["thngOldc", "modeolde", "thngNewc"]) == "compile errors")
+    // As many codes in both: the first one added.
+    for codes: Set<Code4> in [[], ["wdgt", "comp"], ["oldp", "newp"], ["none"]] {
+        #expect(word(codes: codes) == "compact", "\(codes.map(\.text).sorted())")
+    }
+    #expect(registry.naming([("Thing 1.0", "thng")]).scoped(to: "Thing 1.0").term("comp") == "compact")
+
+    // A dictionary with the name of the script is the one, whatever the codes.
+    let named = registry.naming([("Thing 5", "thng")]) { ScriptCodes(codes: ["oldp", "oldc"]) }
+    #expect(named.scoped(to: "Thing 5").term("comp") == "compact")
+    // The codes are asked for once, and only when there is a choice.
+    var asked = 0
+    func codes() -> ScriptCodes {
+        asked += 1
+        return ScriptCodes(codes: ["oldp"])
+    }
+    _ = registry.naming([("Thing 5", "thng"), ("thing 1.2", "thng"), ("Stranger", "strg"), ("Finder 7.5", "MACS")], codes: codes)
+    #expect(asked == 0)
+    let script = registry.naming([("Thing 1.0", "thng"), ("Thing 0.9", "thng")], codes: codes)
+    #expect(asked == 1)
+    #expect(script.isSame(.name("Thing 0.9"), .name("Thing 1.2")) && !script.isSame(.name("Thing 1.0"), .name("Thing 5")))
+}

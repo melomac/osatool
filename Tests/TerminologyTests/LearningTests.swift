@@ -175,6 +175,78 @@ private let definition = """
     #expect(try EventCode(parsing: event.text) == event)
 }
 
+/**
+ The creator code of an application is one line of its dictionary in
+ the file: four characters of MacRoman. A dictionary with no code has
+ no such line.
+ */
+@Test func `store keeps the creator code of an application`() throws {
+    var finder = ScriptingDictionary(name: "Finder", terms: ["cfol": "folder"])
+    finder.creator = "MACS"
+    // A code with a character that ASCII has not: `p©al`.
+    var calculator = ScriptingDictionary(name: "PCalc", terms: ["calc": "calculation"])
+    calculator.creator = Code4(bytes: [0x70, 0xa9, 0x61, 0x6c])
+    // No code, and the code of an application that has none.
+    var unknown = ScriptingDictionary(name: "Query", terms: ["qury": "query"])
+    unknown.creator = "????"
+    let plain = ScriptingDictionary(name: "Thing", terms: ["wdgt": "widget"])
+
+    let written = TerminologyStore(dictionaries: [finder, calculator, unknown, plain]).data()
+    let text = String(decoding: written, as: UTF8.self)
+    #expect(text.contains(#""creator": "MACS""#) && text.contains(#""creator": "p©al""#))
+    #expect(text.components(separatedBy: "\"creator\"").count == 3)
+    let read = try TerminologyStore(data: written)
+    #expect(read.dictionaries.map(\.creator) == ["MACS", calculator.creator, Code4(), Code4()])
+    #expect(read.data() == written)
+
+    // A file of an older version has no such line. A code that is not four bytes is refused.
+    let older = #"{"schema_version": 1, "dictionaries": [{"name": "Thing", "terms": [{"code": "wdgt", "name": "widget"}]}]}"#
+    #expect(try !TerminologyStore(data: Data(older.utf8)).dictionaries[0].creator.isCreator)
+    let wrong = #"{"schema_version": 1, "dictionaries": [{"name": "Thing", "creator": "toolong"}]}"#
+    #expect(throws: ScriptError.self) {
+        try TerminologyStore(data: Data(wrong.utf8))
+    }
+
+    // Two dictionaries with one name are one dictionary: the first code stays.
+    var merged = plain
+    merged.merge(finder)
+    #expect(merged.creator == "MACS")
+    merged.merge(calculator)
+    #expect(merged.creator == "MACS")
+}
+
+/**
+ The creator code of an application of today is in its `Info.plist`
+ (`CFBundleSignature`). An application without a code says `????`, or
+ nothing.
+ */
+@Test func `scan reads the creator code of an application bundle`() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("osatool-creator-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let definition = "<dictionary><suite name=\"s\" code=\"suit\"><class name=\"widget\" code=\"wdgt\"/></suite></dictionary>"
+    func application(_ name: String, signature: String?) throws -> String {
+        let contents = root.appendingPathComponent("\(name).app/Contents")
+        try FileManager.default.createDirectory(at: contents.appendingPathComponent("Resources"), withIntermediateDirectories: true)
+        var list: [String: Any] = ["CFBundleIdentifier": "com.example.\(name.lowercased())"]
+        list["CFBundleSignature"] = signature
+        try PropertyListSerialization.data(fromPropertyList: list, format: .xml, options: 0).write(to: contents.appendingPathComponent("Info.plist"))
+        let file = contents.appendingPathComponent("Resources/\(name).sdef")
+        try Data(definition.utf8).write(to: file)
+        return file.path
+    }
+    #expect(try application("Coded", signature: "Thng").applicationInfo.creator == "Thng")
+    #expect(try application("Accent", signature: "p©al").applicationInfo.creator == Code4(bytes: [0x70, 0xa9, 0x61, 0x6c]))
+    #expect(try application("Query", signature: "????").applicationInfo.creator == Code4())
+    #expect(try application("Long", signature: "toolong").applicationInfo.creator == Code4())
+    #expect(try application("Other", signature: "日本語の").applicationInfo.creator == Code4())
+    #expect(try application("None", signature: nil).applicationInfo == BundleInfo(identifier: "com.example.none"))
+
+    let result = scanTerminology(paths: [root.path])
+    #expect(result.problems.isEmpty)
+    #expect(result.dictionaries.map(\.name) == ["Accent", "Coded", "Long", "None", "Other", "Query"])
+    #expect(result.dictionaries.map(\.creator) == [Code4(bytes: [0x70, 0xa9, 0x61, 0x6c]), "Thng", Code4(), Code4(), Code4(), Code4()])
+}
+
 @Test func `store reads back what it writes`() throws {
     var dictionary = try parseScriptSuite(name: "Thing \"quoted\"", suite: Data(suite.utf8), terminology: Data(terminology.utf8))
     dictionary.sources = ["/tmp/Thing.scriptSuite", "/tmp/Thing.scriptTerminology"]
@@ -191,6 +263,7 @@ private let definition = """
     #expect(copy.enums == dictionary.enums)
     #expect(copy.constants == dictionary.constants)
     #expect(copy.bundleID.isEmpty && !String(decoding: written, as: UTF8.self).contains("\"id\""))
+    #expect(!copy.creator.isCreator && !String(decoding: written, as: UTF8.self).contains("\"creator\""))
     let polish = try #require(try copy.commands[EventCode(parsing: "thngplsh")])
     #expect(polish.hasDirectParameter)
     #expect(try polish.parameterOrder == [Code4(parsing: "quik"), Code4(parsing: "with")])
@@ -433,7 +506,7 @@ private let terminologyFiles = URL(fileURLWithPath: #filePath)
     #expect("/System/Library/ScriptingDefinitions/CocoaStandard.sdef".applicationInfo.identifier.isEmpty)
     #expect("/nonexistent/Thing.app/Contents/Resources/Thing.sdef".applicationInfo.identifier.isEmpty)
     #expect((root.path + "/Thing.app/Contents/Resources/Plug.osax/Contents/Resources/Plug.sdef").applicationInfo.identifier.isEmpty)
-    #expect((resources.path + "/Thing.sdef").applicationInfo == ("com.example.thing", ""))
+    #expect((resources.path + "/Thing.sdef").applicationInfo == BundleInfo(identifier: "com.example.thing"))
     #expect("/dev/zero".includedDefinitionPath(from: "/tmp/a.sdef") == nil)
     #expect("file://example.com/tmp/a.sdef".includedDefinitionPath(from: "/tmp/a.sdef") == nil)
     #expect(root.path.includedDefinitionPath(from: "/tmp/a.sdef") == nil)
@@ -475,7 +548,7 @@ private let terminologyFiles = URL(fileURLWithPath: #filePath)
     #expect(new.terms["gdgt"] == "gadget" && new.terms["wght"] == nil)
     let old = result.dictionaries[1]
     #expect(old.bundleID == "com.example.Old" && old.terms["wght"] == "weight")
-    #expect((root.path + "/New.app/Contents/Resources/Old.scriptSuite").applicationInfo == ("com.example.New", "New.sdef"))
+    #expect((root.path + "/New.app/Contents/Resources/Old.scriptSuite").applicationInfo == BundleInfo(identifier: "com.example.New", scriptingDefinition: "New.sdef"))
 }
 
 /**

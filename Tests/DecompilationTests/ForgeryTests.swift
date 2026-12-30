@@ -928,3 +928,77 @@ private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [
     let (_, wrong) = try value([0xa0, 0x52, 0x00, 0x04, 0xe0, 0xe0, 0x54, 0x0f], [bytes("a")])
     #expect(wrong.first == "EndOf finds 3 values of its scope on the stack, not one: the handler may not run with the values printed")
 }
+
+/**
+ A script keeps the creator code of its application before the
+ descriptor, and the alias record of a file has the code too. The
+ system looks for the first one, and for the second one when the first
+ is zero: `osadecompile` was asked, with the two fields of one script
+ changed.
+ */
+@Test func `the applications of a script are listed with the creator code that the system looks for`() throws {
+    // An application of the classic Mac OS is a file: its record has the type and the creator.
+    var classic = aliasRecord(name: "Thing 1.0", unicodeName: "Thing 1.0", path: "Disk/Thing 1.0")
+    classic.replaceSubrange(122 ..< 130, with: Array("APPLthng".utf8))
+    #expect(classic.aliasTargetCreator == "thng")
+    #expect(Descriptor(type: "alis", content: classic, creator: "CWIE").application?.creator == "CWIE")
+    #expect(Descriptor(type: "alis", content: classic).application?.creator == "thng")
+    // An application of today is a folder: the record has other data at that place.
+    var bundle = aliasRecord(name: "Finder.app", unicodeName: "Finder.app", path: "System/Library/CoreServices/Finder.app")
+    bundle[9] = 1
+    bundle.replaceSubrange(122 ..< 130, with: [0x00, 0xe9, 0x00, 0x30, 0x00, 0xf5, 0x00, 0xd3])
+    #expect(bundle.aliasTargetCreator == nil)
+    #expect(Descriptor(type: "alis", content: bundle, creator: "MACS").application?.creator == "MACS")
+    #expect(Descriptor(type: "alis", content: bundle).application?.creator == Code4())
+    #expect(Array(classic.prefix(129)).aliasTargetCreator == nil)
+
+    // The values of a script: each name once, wherever the descriptor is.
+    let other = aliasRecord(name: "Other 2.0", unicodeName: "Other 2.0", path: "Disk/Other 2.0")
+    let unnamed = aliasRecord(name: "Calculator.app", unicodeName: "Calculator.app", path: "System/Applications/Calculator.app")
+    let remote = Descriptor(type: "aprl", content: Array("eppc://example.invalid/My%20App".utf8), creator: "MyAp")
+    let run = functionVector("run", literals: [
+        .descriptor(Descriptor(type: "alis", content: classic, creator: "CWIE")),
+        // The same name again, a name with no code, another kind of descriptor, an application of another computer.
+        .descriptor(Descriptor(type: "alis", content: classic, creator: "XXXX")),
+        .descriptor(Descriptor(type: "alis", content: unnamed)),
+        .descriptor(Descriptor(type: "ldt ", content: [UInt8](repeating: 0, count: 8), creator: "MACS")),
+        .descriptor(remote),
+    ], code: [0x0f])
+    let root = Value.vector(Vector(children: [
+        .vector(run),
+        .object(.descriptor(Descriptor(type: "alis", content: other, creator: "Othr"))),
+        .descriptor(Descriptor(type: "alis", content: bundle, creator: "MACS")),
+    ]))
+    let found = root.storedApplications
+    #expect(found.count == 3)
+    #expect(Dictionary(found.map { ($0.name, $0.creator) }) { first, _ in first } == ["Thing 1.0": "CWIE", "Other 2.0": "Othr", "Finder": "MACS"])
+    #expect(Value.null.storedApplications.isEmpty)
+}
+
+/**
+ The codes that a script uses choose the dictionary of an application
+ when several have its creator code (see `Registry.naming`). They are
+ the constants of four and of eight bytes and the events, wherever
+ they are in the values.
+ */
+@Test func `the codes of a script are its constants and its events`() {
+    let event = EventIdentifier(fields: ["R*ch", "Nsrt", "null", Code4(), "****", Code4()])
+    let run = functionVector("run", literals: [
+        .constant(StoredCode("aind" as Code4)),
+        .constant(StoredCode("savoyes " as EventCode)),
+        .eventIdentifier(event),
+        // The same code again, and a data block of constants that is no code.
+        .constant(StoredCode("aind" as Code4)),
+        .constant(StoredCode(0x01_0203_0405, count: 5)),
+        .bytes(Array("pnam".utf8)),
+    ], code: [0x0f])
+    // A list that holds itself: the walk ends.
+    let list = Pair(head: .constant(StoredCode("cwin" as Code4)))
+    list.tail = .pair(list)
+    let root = Value.vector(Vector(children: [.vector(run), .object(.constant(StoredCode("capp" as Code4))), .pair(list)]))
+    let found = root.storedCodes
+    #expect(found.codes == ["aind", "capp", "cwin"])
+    #expect(found.pairs == ["savoyes ", "R*chNsrt"])
+    #expect(Value.constant(StoredCode("pnam" as Code4)).storedCodes.codes == ["pnam"])
+    #expect(Value.null.storedCodes.codes.isEmpty && Value.null.storedCodes.pairs.isEmpty)
+}

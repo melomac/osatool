@@ -85,6 +85,16 @@ private func readTerminology(_ input: Data) {
         }
         _ = registry.using(applications)
         _ = registry.using(applications, scriptingAdditions: false)
+        // A script that names each application by another name, with its creator code. Its codes choose between two dictionaries of one code.
+        let named = registry.naming(store.dictionaries.map { ("another " + $0.name, $0.creator) }) {
+            ScriptCodes(
+                codes: Set(store.dictionaries.flatMap { $0.terms.keys.prefix(4) }),
+                pairs: Set(store.dictionaries.flatMap { $0.commands.keys.prefix(4) }),
+            )
+        }
+        for dictionary in store.dictionaries {
+            _ = named.scoped(to: .name("another " + dictionary.name))
+        }
     }
     // A program lists the words of each dictionary of a saved file, and it makes a terminology of them.
     if let dictionaries = try? TerminologyDictionary.saved(in: input) {

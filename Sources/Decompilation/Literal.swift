@@ -962,6 +962,12 @@ package struct StoredApplication {
      application: see `Code4.knownApplication`.
      */
     package var creatorOwner: String?
+    /**
+     The creator code that the system looks for, or zero: the code
+     kept before the descriptor, and the one of the alias record when
+     none is kept (see `Value.storedApplications`).
+     */
+    package var creator = Code4()
     /** The address of the other computer, for an application of a machine. */
     package var machine: String?
 }
@@ -984,7 +990,8 @@ package extension Descriptor {
             for other in self.content.aliasOtherNames where other != name.precomposedStringWithCanonicalMapping && !others.contains(other) {
                 others.append(other)
             }
-            return StoredApplication(name: name, otherNames: others, creatorOwner: self.creator.knownApplication(otherThan: name))
+            let creator = self.creator.isCreator ? self.creator : self.content.aliasTargetCreator ?? Code4()
+            return StoredApplication(name: name, otherNames: others, creatorOwner: self.creator.knownApplication(otherThan: name), creator: creator)
         }
         if self.type == "aprl", let remote = self.content.remoteApplication {
             return StoredApplication(name: remote.name, machine: remote.machine)
@@ -1181,6 +1188,24 @@ extension [UInt8] {
             return nil
         }
         return (text, machine)
+    }
+
+    /**
+     The creator code that an alias record has for its target, when
+     the target is a file. An application of today is a folder, and the
+     record of a folder has other data at that place.
+
+     ```
+     offset 8      2 bytes    0 for a file, 1 for a folder
+     offset 122    4 bytes    the type of the file       APPL
+     offset 126    4 bytes    its creator                CWIE
+     ```
+     */
+    var aliasTargetCreator: Code4? {
+        guard self.count >= 130, self[6] == 0, self[7] == 2, self[8] == 0, self[9] == 0 else {
+            return nil
+        }
+        return Code4(bytes: self[126 ..< 130])
     }
 
     var aliasTargetName: String? {
@@ -1447,6 +1472,90 @@ extension String {
             }
         }
         return true
+    }
+}
+
+package extension Value {
+    /**
+     The applications that a script keeps, each name once, with the
+     creator code that the system looks for: see `Registry.naming`.
+
+     A script keeps its application in two fields, and the system reads
+     them in this order (asked to `osadecompile`, with the fields of
+     one script changed):
+
+     ```
+     the code before the descriptor    the code of the alias record    the system finds
+     MACS                              R*ch                            the Finder
+     zero                              MACS                            the Finder
+     XXXX                              MACS                            nothing: it prints the name
+     ```
+
+     The values of the script are walked from this one. An application
+     of another computer is left out: its words are on that computer.
+     */
+    var storedApplications: [(name: String, creator: Code4)] {
+        var found: [(name: String, creator: Code4)] = []
+        self.forEachStoredValue { value in
+            guard
+                case let .descriptor(descriptor) = value, let application = descriptor.application, application.machine == nil,
+                application.creator.isCreator, !found.contains(where: { $0.name == application.name })
+            else {
+                return
+            }
+            found.append((application.name, application.creator))
+        }
+        return found
+    }
+
+    /**
+     The codes that a script uses: the codes of its classes,
+     properties and enumerators, and of its commands. They are of all
+     its applications together: a value does not tell which `tell`
+     block it is in.
+
+     The dictionary of an application is chosen with them, when
+     several have its creator code: see `Registry.naming`.
+     */
+    var storedCodes: ScriptCodes {
+        var found = ScriptCodes()
+        self.forEachStoredValue { value in
+            switch value {
+            case let .constant(code) where code.count == 4:
+                found.codes.insert(Code4(rawValue: UInt32(truncatingIfNeeded: code.value)))
+            case let .constant(code) where code.count == 8:
+                found.pairs.insert(EventCode(rawValue: code.value))
+            case let .eventIdentifier(event):
+                found.pairs.insert(event.code)
+            default:
+                break
+            }
+        }
+        return found
+    }
+
+    /**
+     Calls `note` with each value of the script, from this one. A
+     value can come more than once. A container that holds itself
+     does not make the walk loop.
+     */
+    private func forEachStoredValue(_ note: (Value) -> Void) {
+        // The values still to visit wait in a list: a long list does not use the stack.
+        var seen = Visited()
+        var waiting = [self]
+        while let value = waiting.popLast() {
+            note(value)
+            guard seen.enter(value) else {
+                continue
+            }
+            // A vector and a statement give only their containers to the list: their other values are read here.
+            switch value {
+            case let .vector(vector): vector.children.forEach(note)
+            case let .statement(statement): statement.children.forEach(note)
+            default: break
+            }
+            value.appendChildren(to: &waiting)
+        }
     }
 }
 
