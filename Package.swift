@@ -23,7 +23,6 @@ import PackageDescription
  Passes          tree transformations
  Decompilation   bytecode → syntax tree
  OSAToolbox      the public face of the library: the only target with `public`
-                 (its folder is Sources/Toolbox)
  osatool         the executable: the commands, with ArgumentParser
  ```
 
@@ -91,7 +90,6 @@ let package = Package(
         .target(
             name: "OSAToolbox",
             dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Passes", "Terminology", "Extensions"],
-            path: "Sources/Toolbox",
             swiftSettings: [
                 .strictMemorySafety(),
             ],
@@ -147,7 +145,7 @@ let package = Package(
         ),
         // The tests of the library and of the commands of the tool.
         .testTarget(
-            name: "ToolboxTests",
+            name: "OSAToolboxTests",
             dependencies: [
                 "OSAToolbox", "osatool", "AST", "Bytecode", "ControlFlow", "Decompilation", "FAS", "Forks", "Model", "Terminology", "Extensions",
                 "TestSupport",

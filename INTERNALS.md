@@ -7107,7 +7107,7 @@ the function with that name.
 ```
 Sources/
   osatool/         the tool: the commands
-  Toolbox/         the library OSAToolbox: its public interface
+  OSAToolbox/      the library: its public interface
   Forks/           reader of a resource file, of an AppleDouble file and of a MacBinary file
   FAS/             parser of the file format; reader of a JXA script; the search for a script inside other data
   Model/           function tables of a script
@@ -7151,7 +7151,7 @@ program that uses the library sees one module.
   command. No part of ArgumentParser is linked into a program that uses
   the library.
 * The two functions take the bytes of one script. `ScriptContainer`, in
-  `Sources/Toolbox`, finds the scripts of a file or of a folder
+  `Sources/OSAToolbox`, finds the scripts of a file or of a folder
   ([1.8](#18-what-holds-a-script)), and the commands choose one with
   it, or read each of them with `--all`. It is public with what
   [Script Decompiler app](#script-decompiler-app) reads of it.
@@ -7267,7 +7267,7 @@ only what the library makes public. These names are public for it:
   ([10.3](#103-how-decompile-works)). A program that shows a file lets
   its reader choose any script of the file, so
   `carriedScripts(of:options:)` gives the tree of all of them
-  (`Sources/Toolbox/CarriedScripts.swift`): each script with the ones
+  (`Sources/OSAToolbox/CarriedScripts.swift`): each script with the ones
   that it carries, and `opened`, the one that `decompile` opens in its
   place. `carriedPath` reads one script by its place in the tree:
 
@@ -7296,11 +7296,11 @@ only what the library makes public. These names are public for it:
   ([1.8](#18-what-holds-a-script)): in the data fork that a MacBinary,
   an AppleSingle or an AppleDouble file holds, or else in the first
   `TEXT` resource of a resource fork
-  (`Sources/Toolbox/WrappedText.swift`). The bytes are given as they
+  (`Sources/OSAToolbox/WrappedText.swift`). The bytes are given as they
   are: the program tells if they are text.
 * **The dictionaries:** Script Decompiler app shows the words of each
   dictionary. Its user chooses the dictionaries that a script is read
-  with (`Sources/Toolbox/TerminologyDictionary.swift`). `builtIn()`
+  with (`Sources/OSAToolbox/TerminologyDictionary.swift`). `builtIn()`
   gives the dictionaries inside the program, `learned(from:)` reads the
   definitions of applications as `osatool terminology learn` does, and
   `data(saving:)` and `saved(in:)` keep what was learned in a file of
@@ -7803,8 +7803,8 @@ declares for its code.
   word in front of it, and here it is a `keyword`. The tool also has
   kinds that Apple's formatter does not have: `number` and `operator`,
   and `note`, `raw`, `mark`, `hidden`.
-* **The test:** `Tests/ToolboxTests/AppleStyleTests.swift` compares the
-  two for every probe and for the showcase ([10.6](#106-tests)). It
+* **The test:** `Tests/OSAToolboxTests/AppleStyleTests.swift` compares
+  the two for every probe and for the showcase ([10.6](#106-tests)). It
   compiles each one with OSAKit and never runs it. Then it reads the
   style of each word in the source that Apple's formatter writes, and
   the kind of the same word in the source of the tool. Like the other
@@ -7815,8 +7815,8 @@ declares for its code.
 
 The source of a JXA script is text that the tool did not write. A small
 lexer reads it, without the grammar of the language
-(`Sources/Toolbox/JavaScriptLexer.swift`). It never fails: the text of
-a JXA script can be any text.
+(`Sources/OSAToolbox/JavaScriptLexer.swift`). It never fails: the text
+of a JXA script can be any text.
 
 * A `/` starts a regular expression after an operator or a keyword. It
   is a division after a name, a number or `)`.
@@ -7832,15 +7832,15 @@ and a `.js` file hold the text that their author wrote. The commands
 read compiled scripts only. The library cuts such a text into tokens
 for Script Decompiler app, which draws it in the colours of a
 decompiled source: `sourceTokens(_:language:terminology:)`, in
-`Sources/Toolbox/SourceTextTokens.swift`. The tokens come in the order
-of the text, each one starts where the one before ends, and together
-they are all of the text.
+`Sources/OSAToolbox/SourceTextTokens.swift`. The tokens come in the
+order of the text, each one starts where the one before ends, and
+together they are all of the text.
 
 * **JavaScript:** The lexer of a JXA script reads the text. A hidden
   character is not a token of its own here: the program finds the ones
   that the text of a token has (`HiddenCharacter.read`).
 * **AppleScript:** No code says what each word is, so another lexer
-  reads the words (`Sources/Toolbox/AppleScriptLexer.swift`). It does
+  reads the words (`Sources/OSAToolbox/AppleScriptLexer.swift`). It does
   not read the grammar, and it never fails: the text can be any text.
   It looks up each word in the dictionaries of the program
   (`SourceWords`, in `Sources/Terminology`). The longest words that a
@@ -7917,7 +7917,7 @@ follows the rule of [5.7](#57-characters-that-hide-text).
 **Places:** The tool knows which instructions each statement of the
 source was read from, and where the code of each function is in the
 file. The library keeps this with the result of `decompile`
-(`DecompileResult.codePlaces`, in `Sources/Toolbox/CodePlace.swift`).
+(`DecompileResult.codePlaces`, in `Sources/OSAToolbox/CodePlace.swift`).
 It is part of the public interface: Script Decompiler app reads it.
 
 A place is a part of the source text, with the code of that part:
@@ -8709,7 +8709,7 @@ OSATOOL_APPLE_TOOLS=1 swift test
   ([7.2](#72-what-a-compiled-script-does-not-keep)). The stored source
   is data of the file, so a file made by hand can give any form to any
   expression. With `OSATOOL_APPLE_TOOLS`,
-  `Tests/ToolboxTests/ForcedFormTests.swift` does what such a file
+  `Tests/OSAToolboxTests/ForcedFormTests.swift` does what such a file
   could do: for each probe and each fixture, the tool prints the source
   19 times, each time with one form, or one group of forms, given to
   every expression of the code. Apple's compiler must read each text
@@ -8750,7 +8750,7 @@ OSATOOL_APPLE_TOOLS=1 swift test
   `hello-1.0.scpt` is the script that it holds, alone. No tool of today
   makes these two again. `Tests/ForksTests` reads these files,
   and it reads them again with each byte of the header and of the map
-  changed. `Tests/ToolboxTests/ContainerFuzzTests.swift` gives 3,720
+  changed. `Tests/OSAToolboxTests/ContainerFuzzTests.swift` gives 3,720
   damaged copies of these files to every reader, the same copies on
   every run, and it checks the promises of the readers
   ([10.7](#107-fuzzing)). The tests of the commands write a real fork
@@ -8769,7 +8769,7 @@ OSATOOL_APPLE_TOOLS=1 swift test
   `loader-of-does-more.scpt` is the loader with that script as its
   data, `does-more-twice.scpt` is that script with itself as its data,
   and `too-deep.scpt` is ten loaders, more than the tool opens.
-  `Tests/ToolboxTests/SeveredScriptsTests.swift` makes the four again
+  `Tests/OSAToolboxTests/SeveredScriptsTests.swift` makes the four again
   and compares the bytes.
 * **Fuzz inputs:** `Tests/testdata/fuzz` holds inputs that once made the
   tool crash, or print without end.
@@ -8825,7 +8825,7 @@ OSATOOL_APPLE_TOOLS=1 swift test
 * **What Tcl does with a value:** A few texts of the tree are made by
   Tcl itself, not by the template: a real number, a whole number of
   any size, a text in small letters. The library writes them as Tcl
-  8.5 does (`Sources/Toolbox/TemplateTcl.swift`). The tests have
+  8.5 does (`Sources/OSAToolbox/TemplateTcl.swift`). The tests have
   values with the text of Tcl, and they give many more to
   `/usr/bin/tclsh`: 14,000 real numbers with every power of two, 600
   whole numbers, every character of two and three bytes of UTF-8.
@@ -8987,8 +8987,8 @@ once, and it prints that code in 0.36 seconds.
 **Code that no input reached:** A fuzzer prints a number of branches
 (`cov`), not the code that it never ran. `make fuzz-coverage` builds
 the fuzzers a second time, with the counters of llvm-cov, and it runs
-each file of each corpus once. Its first report had `Toolbox` at 27%:
-no target called its lexers and its template, which only a program
+each file of each corpus once. Its first report had `OSAToolbox` at
+27%: no target called its lexers and its template, which only a program
 that shows a script uses. The target `sources` and the new calls of
 `scripts` came from that report:
 
@@ -9002,9 +9002,9 @@ Extensions            687      627    91.3%         100       81
 FAS                  1454     1335    91.8%         192      174
 Forks                 211      211   100.0%          34       34
 Model                 362      351    97.0%          43       39
+OSAToolbox           4362     3813    87.4%         628      529
 Passes               1394     1072    76.9%         177      152
 Terminology          2352     1937    82.4%         402      338
-Toolbox              4362     3813    87.4%         628      529
 All                 23450    21461    91.5%        3593     3223
 ```
 
@@ -9311,8 +9311,8 @@ script has its `name` and its `tree`
   Script Decompiler app was refused for it. So the library links no
   Tcl, and the tree needs nothing of the system.
 * **The template in two languages:**
-  `Sources/Toolbox/CompiledScriptTemplate.swift` is the file of Tcl in
-  Swift. Each function is one `proc` of the file, with the same name,
+  `Sources/OSAToolbox/CompiledScriptTemplate.swift` is the file of Tcl
+  in Swift. Each function is one `proc` of the file, with the same name,
   in the same order, and its lines follow the lines of the `proc`. A
   change of one text is made in the other too. The tests run the file
   of Tcl with `tclsh`, and compare the two trees line by line
@@ -9320,12 +9320,12 @@ script has its `name` and its `tree`
 * **The commands of Hex Fiend:** Hex Fiend gives a template the commands
   that read the file and that add lines to the tree. These commands are
   in the application, not in a library.
-  `Sources/Toolbox/TemplateCommands.swift` has them again, in Swift.
+  `Sources/OSAToolbox/TemplateCommands.swift` has them again, in Swift.
   They follow the source of Hex Fiend. Only the commands that the
   template uses are there.
 * **What Tcl does with a value:** Some texts of the tree are made by
   Tcl, not by the template, and Swift would write them another way.
-  `Sources/Toolbox/TemplateTcl.swift` writes them as the Tcl of Hex
+  `Sources/OSAToolbox/TemplateTcl.swift` writes them as the Tcl of Hex
   Fiend (8.5) does:
 
   | Value                       | Tcl 8.5                                 | Swift                     |
@@ -9370,48 +9370,48 @@ script has its `name` and its `tree`
   read from the text of each line (`TemplateSyntax`): the kind of an
   object is a keyword, the name of a class is a type, a text of the
   file is a string. The place and the number of the bytes are comments.
-* **The library:** `templateTree(_:)`, in `Sources/Toolbox`, makes the
-  tree, and `TemplateTree` writes it as text or as JSON. The tree is
+* **The library:** `templateTree(_:)`, in `Sources/OSAToolbox`, makes
+  the tree, and `TemplateTree` writes it as text or as JSON. The tree is
   public: Script Decompiler app shows it. So are `TemplateSyntax` and
   `TemplateTree.preview(of:in:)`, which it draws its lines with. Its
   text and its JSON have the access level `package`.
 
 ### 10.10 Where to look
 
-| Subject                                     | Source                                                                                                                                                               | Tests                                                                                                 |
-|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
-| the format of the file                      | `Sources/FAS/Parser.swift`                                                                                                                                           | `Tests/FASTests`                                                                                      |
-| tables, functions, script objects           | `Sources/Model/Model.swift`                                                                                                                                          | `Tests/ModelTests`                                                                                    |
-| the instructions                            | `Sources/Bytecode/Opcode.swift`                                                                                                                                      | `Tests/BytecodeTests`                                                                                 |
-| the shape of compiled code                  | `Sources/ControlFlow/Shape.swift`                                                                                                                                    | `Tests/ControlFlowTests/ShapeTests.swift`                                                             |
-| what the code can reach, and the frames     | `Sources/ControlFlow/Graph.swift`, `Frames.swift`                                                                                                                    | `Tests/ControlFlowTests/GraphTests.swift`                                                             |
-| the stack                                   | `Sources/ControlFlow/Stack.swift`, `StackPaths.swift`, `StackRules.swift`                                                                                            | `Tests/ControlFlowTests/StackTests.swift`                                                             |
-| statements from instructions                | `Sources/Decompilation/Instructions.swift`                                                                                                                           | `Tests/DecompilationTests`                                                                            |
-| names, script objects, the `global` line    | `Sources/Decompilation/VariableNames.swift`, `TableEntries.swift`, `GlobalAndLocalLines.swift`                                                                       | `Tests/DecompilationTests/ForgeryTests.swift`                                                         |
-| parameters, names stored as codes           | `Sources/Decompilation/HandlerSignature.swift`                                                                                                                       | `Tests/DecompilationTests/HandlerHeaderTests.swift`                                                   |
-| where a word stands, and how it is printed  | `Sources/AST/FormatExpressions.swift` (`keyword`, `variable`), `Sources/Terminology/Registry.swift` (`variableWord`, `isNotClassWord`)                               | `Tests/ASTTests/FormatTests.swift`, `Tests/TerminologyTests/RegistryTests.swift`                      |
-| a word that is read with the word before it | `Sources/AST/FormatWords.swift` (`readable`), `Sources/Terminology/Registry.swift` (`readsLonger`)                                                                   | `Tests/ASTTests/WordAfterWordFormatTests.swift`                                                       |
-| the second code of a word                   | `Sources/Terminology/SDEF.swift`, `Registry.swift` (`secondCodes`, `isNotEnumeratorWord`)                                                                            | `Tests/TerminologyTests/SecondCodeTests.swift`                                                        |
-| values, aliases, creator codes              | `Sources/Decompilation/Literal.swift`                                                                                                                                | `Tests/DecompilationTests/LiteralTests.swift`                                                         |
-| loaders and carried scripts                 | `Sources/Toolbox/Decompile.swift`                                                                                                                                    | `Tests/ToolboxTests/LoaderTests.swift`                                                                |
-| facts about the compiler, as small scripts  | `Tests/testdata/probes`                                                                                                                                              | `Tests/ToolboxTests/ProbeTests.swift`                                                                 |
-| code made at random                         | `Fuzz/BytecodeFuzzTarget.swift`                                                                                                                                      | `Scripts/fuzz.sh bytecode`                                                                            |
-| a JXA file                                  | `Sources/FAS/JXA.swift`                                                                                                                                              | `Tests/FASTests`                                                                                      |
-| a resource fork, AppleDouble, MacBinary     | `Sources/Forks`                                                                                                                                                      | `Tests/ForksTests`                                                                                    |
-| a script inside other data                  | `Sources/FAS/Find.swift`                                                                                                                                             | `Tests/FASTests/FindTests.swift`                                                                      |
-| the scripts of a file or of a folder        | `Sources/Toolbox/ScriptContainer.swift`                                                                                                                              | `Tests/ToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift`                        |
-| files made at random that hold a script     | `Fuzz/ContainersFuzzTarget.swift`                                                                                                                                    | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift`                           |
-| texts made at random                        | `Fuzz/SourcesFuzzTarget.swift`                                                                                                                                       |                                                                                                       |
-| the source printer                          | `Sources/AST/Format.swift` and the files beside it                                                                                                                   | `Tests/ASTTests`                                                                                      |
-| the kind of each word, and the colours      | `Sources/Toolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift`                                                | `Tests/ToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift`                             |
-| the `strings` pass                          | `Sources/Passes/Strings.swift`, `StringDecoders.swift`                                                                                                               | `Tests/PassesTests`                                                                                   |
-| codes and words                             | `Sources/Terminology`                                                                                                                                                | `Tests/TerminologyTests`                                                                              |
-| the tree of a file, text and JSON           | `Sources/Toolbox/CompiledScriptTemplate.swift`, `TemplateCommands.swift`, `TemplateTcl.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift`, `TemplateTclTests.swift`, `HexFiendTemplateTests.swift` |
-| the listing, text and JSON                  | `Sources/Toolbox/Disassembly.swift`                                                                                                                                  | `Tests/ToolboxTests`                                                                                  |
-| where the code of a statement is            | `Sources/Toolbox/CodePlace.swift`                                                                                                                                    | `Tests/ToolboxTests/CodePlaceTests.swift`                                                             |
-| the kind of each word of a source text      | `Sources/Toolbox/SourceTextTokens.swift`, `AppleScriptLexer.swift`, `Sources/Terminology/SourceWords.swift`                                                          | `Tests/ToolboxTests/SourceTextTokensTests.swift`, `AppleScriptLexerTests.swift`                       |
-| the text that a file wraps                  | `Sources/Toolbox/WrappedText.swift`                                                                                                                                  | `Tests/ToolboxTests/WrappedTextTests.swift`                                                           |
-| the commands                                | `Sources/osatool`                                                                                                                                                    | `Tests/ToolboxTests/CommandLineTests.swift`                                                           |
+| Subject                                     | Source                                                                                                                                                                  | Tests                                                                                                    |
+|---------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
+| the format of the file                      | `Sources/FAS/Parser.swift`                                                                                                                                              | `Tests/FASTests`                                                                                         |
+| tables, functions, script objects           | `Sources/Model/Model.swift`                                                                                                                                             | `Tests/ModelTests`                                                                                       |
+| the instructions                            | `Sources/Bytecode/Opcode.swift`                                                                                                                                         | `Tests/BytecodeTests`                                                                                    |
+| the shape of compiled code                  | `Sources/ControlFlow/Shape.swift`                                                                                                                                       | `Tests/ControlFlowTests/ShapeTests.swift`                                                                |
+| what the code can reach, and the frames     | `Sources/ControlFlow/Graph.swift`, `Frames.swift`                                                                                                                       | `Tests/ControlFlowTests/GraphTests.swift`                                                                |
+| the stack                                   | `Sources/ControlFlow/Stack.swift`, `StackPaths.swift`, `StackRules.swift`                                                                                               | `Tests/ControlFlowTests/StackTests.swift`                                                                |
+| statements from instructions                | `Sources/Decompilation/Instructions.swift`                                                                                                                              | `Tests/DecompilationTests`                                                                               |
+| names, script objects, the `global` line    | `Sources/Decompilation/VariableNames.swift`, `TableEntries.swift`, `GlobalAndLocalLines.swift`                                                                          | `Tests/DecompilationTests/ForgeryTests.swift`                                                            |
+| parameters, names stored as codes           | `Sources/Decompilation/HandlerSignature.swift`                                                                                                                          | `Tests/DecompilationTests/HandlerHeaderTests.swift`                                                      |
+| where a word stands, and how it is printed  | `Sources/AST/FormatExpressions.swift` (`keyword`, `variable`), `Sources/Terminology/Registry.swift` (`variableWord`, `isNotClassWord`)                                  | `Tests/ASTTests/FormatTests.swift`, `Tests/TerminologyTests/RegistryTests.swift`                         |
+| a word that is read with the word before it | `Sources/AST/FormatWords.swift` (`readable`), `Sources/Terminology/Registry.swift` (`readsLonger`)                                                                      | `Tests/ASTTests/WordAfterWordFormatTests.swift`                                                          |
+| the second code of a word                   | `Sources/Terminology/SDEF.swift`, `Registry.swift` (`secondCodes`, `isNotEnumeratorWord`)                                                                               | `Tests/TerminologyTests/SecondCodeTests.swift`                                                           |
+| values, aliases, creator codes              | `Sources/Decompilation/Literal.swift`                                                                                                                                   | `Tests/DecompilationTests/LiteralTests.swift`                                                            |
+| loaders and carried scripts                 | `Sources/OSAToolbox/Decompile.swift`                                                                                                                                    | `Tests/OSAToolboxTests/LoaderTests.swift`                                                                |
+| facts about the compiler, as small scripts  | `Tests/testdata/probes`                                                                                                                                                 | `Tests/OSAToolboxTests/ProbeTests.swift`                                                                 |
+| code made at random                         | `Fuzz/BytecodeFuzzTarget.swift`                                                                                                                                         | `Scripts/fuzz.sh bytecode`                                                                               |
+| a JXA file                                  | `Sources/FAS/JXA.swift`                                                                                                                                                 | `Tests/FASTests`                                                                                         |
+| a resource fork, AppleDouble, MacBinary     | `Sources/Forks`                                                                                                                                                         | `Tests/ForksTests`                                                                                       |
+| a script inside other data                  | `Sources/FAS/Find.swift`                                                                                                                                                | `Tests/FASTests/FindTests.swift`                                                                         |
+| the scripts of a file or of a folder        | `Sources/OSAToolbox/ScriptContainer.swift`                                                                                                                              | `Tests/OSAToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift`                        |
+| files made at random that hold a script     | `Fuzz/ContainersFuzzTarget.swift`                                                                                                                                       | `Scripts/fuzz.sh containers`, `Tests/OSAToolboxTests/ContainerFuzzTests.swift`                           |
+| texts made at random                        | `Fuzz/SourcesFuzzTarget.swift`                                                                                                                                          |                                                                                                          |
+| the source printer                          | `Sources/AST/Format.swift` and the files beside it                                                                                                                      | `Tests/ASTTests`                                                                                         |
+| the kind of each word, and the colours      | `Sources/OSAToolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift`                                                | `Tests/OSAToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift`                             |
+| the `strings` pass                          | `Sources/Passes/Strings.swift`, `StringDecoders.swift`                                                                                                                  | `Tests/PassesTests`                                                                                      |
+| codes and words                             | `Sources/Terminology`                                                                                                                                                   | `Tests/TerminologyTests`                                                                                 |
+| the tree of a file, text and JSON           | `Sources/OSAToolbox/CompiledScriptTemplate.swift`, `TemplateCommands.swift`, `TemplateTcl.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/OSAToolboxTests/TemplateTreeTests.swift`, `TemplateTclTests.swift`, `HexFiendTemplateTests.swift` |
+| the listing, text and JSON                  | `Sources/OSAToolbox/Disassembly.swift`                                                                                                                                  | `Tests/OSAToolboxTests`                                                                                  |
+| where the code of a statement is            | `Sources/OSAToolbox/CodePlace.swift`                                                                                                                                    | `Tests/OSAToolboxTests/CodePlaceTests.swift`                                                             |
+| the kind of each word of a source text      | `Sources/OSAToolbox/SourceTextTokens.swift`, `AppleScriptLexer.swift`, `Sources/Terminology/SourceWords.swift`                                                          | `Tests/OSAToolboxTests/SourceTextTokensTests.swift`, `AppleScriptLexerTests.swift`                       |
+| the text that a file wraps                  | `Sources/OSAToolbox/WrappedText.swift`                                                                                                                                  | `Tests/OSAToolboxTests/WrappedTextTests.swift`                                                           |
+| the commands                                | `Sources/osatool`                                                                                                                                                       | `Tests/OSAToolboxTests/CommandLineTests.swift`                                                           |
 
 The comments in these sources give more details than this document. For
 each fact, they name the function of the system.
