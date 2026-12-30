@@ -262,24 +262,32 @@ func runTool(
     #expect(OSATool.copyrightYears(in: 2025) == "2026")
 }
 
-/** The help of the tool and of every command shows the copyright and the license. */
-@Test func `every help shows the copyright`() {
+/** The help of the tool shows the copyright and the license. The help of a subcommand does not. */
+@Test func `only the help of the tool shows the copyright`() {
     let year = Calendar(identifier: .gregorian).component(.year, from: .now)
-    let commands = [
-        ["--help"], ["decompile", "--help"], ["disassemble", "--help"], ["terminology", "--help"],
-        ["terminology", "learn", "--help"], ["terminology", "list", "--help"], ["terminology", "delete", "--help"],
+    let help = runTool(["--help"]).output
+    #expect(help.contains("Copyright (c) Melomac \(OSATool.copyrightYears(in: year))\n"))
+    #expect(help.contains("License GPLv3: GNU General Public License version 3\n"))
+    #expect(help.contains("<https://codeberg.org/melomac/osatool/src/LICENSE>\n"))
+    // The help is cut into lines of 80 columns: only the start of this one is sure.
+    #expect(help.contains("The binary includes third-party code, see NOTICE"))
+    #expect(help.contains("<https://codeberg.org/melomac/osatool/src/NOTICE>\n"))
+
+    let subcommands = [
+        ["decompile"], ["disassemble"], ["tree"], ["list"], ["terminology"],
+        ["terminology", "learn"], ["terminology", "list"], ["terminology", "delete"],
     ]
-    for args in commands {
-        let help = runTool(args).output
-        #expect(help.contains("Copyright (c) Melomac \(OSATool.copyrightYears(in: year))\n"), "\(args)")
-        #expect(help.contains("License GPLv3: GNU General Public License version 3\n"), "\(args)")
-        #expect(help.contains("<https://codeberg.org/melomac/osatool/src/LICENSE>\n"), "\(args)")
-        // The help is cut into lines of 80 columns: only the start of this one is sure.
-        #expect(help.contains("The binary includes third-party code, see NOTICE"), "\(args)")
-        #expect(help.contains("<https://codeberg.org/melomac/osatool/src/NOTICE>\n"), "\(args)")
+    for subcommand in subcommands {
+        let help = runTool(subcommand + ["--help"]).output
+        // The help is there: a text that is empty would have no copyright too.
+        #expect(help.contains("USAGE: osatool \(subcommand.joined(separator: " "))"), "\(subcommand)")
+        #expect(!help.contains("Copyright"), "\(subcommand)")
+        #expect(!help.contains("GPLv3"), "\(subcommand)")
+        #expect(!help.contains("NOTICE"), "\(subcommand)")
     }
-    // The help of `terminology learn` keeps its own text before the copyright.
+    // The help of `terminology learn` and of `terminology delete` keeps its own text.
     #expect(runTool(["terminology", "learn", "--help"]).output.contains("Folders are searched to any depth"))
+    #expect(runTool(["terminology", "delete", "--help"]).output.contains("A dictionary is named as 'terminology list' prints it"))
 }
 
 /**

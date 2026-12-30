@@ -25,7 +25,6 @@ package struct ListScripts: StreamCommand {
     package static let configuration = CommandConfiguration(
         commandName: "list",
         abstract: "Print the name of each compiled script that a file or a folder holds.",
-        discussion: copyright,
     )
 
     @ArgumentParser.Argument(help: "A file or a folder (.scpt, .scptd, .app, a file with a resource fork, ...), or - for standard input.", completion: .file())

@@ -45,8 +45,6 @@ package struct Learn: StreamCommand {
         Folders are searched to any depth for .sdef files and for pairs of \
         .scriptSuite and .scriptTerminology files. The terms are saved, and \
         'decompile' then uses them for the codes it does not know.
-
-        \(copyright)
         """,
     )
 

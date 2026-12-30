@@ -28,7 +28,6 @@ import OSAToolbox
 package struct Tree: StreamCommand {
     package static let configuration = CommandConfiguration(
         abstract: "Print each byte of a compiled script as a tree.",
-        discussion: copyright,
     )
 
     @Flag(help: "Write versioned JSON.")

@@ -12,7 +12,6 @@ import OSAToolbox
 package struct Decompile: StreamCommand {
     package static let configuration = CommandConfiguration(
         abstract: "Print a compiled script as AppleScript source, or the JavaScript source a JXA script holds.",
-        discussion: copyright,
     )
 
     @Flag(help: "Treat recovery diagnostics as fatal.")

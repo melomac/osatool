@@ -22,7 +22,6 @@ package struct TerminologyCommand: ParsableCommand {
     package static let configuration = CommandConfiguration(
         commandName: "terminology",
         abstract: "Learn the terms of applications, and list or delete what was learned.",
-        discussion: copyright,
         subcommands: [
             Learn.self,
             ListTerminology.self,
@@ -59,7 +58,6 @@ package struct ListTerminology: StreamCommand {
     package static let configuration = CommandConfiguration(
         commandName: "list",
         abstract: "Print the dictionaries that 'terminology learn' saved.",
-        discussion: copyright,
     )
 
     package init() {}
@@ -126,8 +124,6 @@ package struct DeleteTerminology: StreamCommand {
         discussion: """
         A dictionary is named as 'terminology list' prints it: by its name, by \
         the identifier of its application, or by the place it was read from.
-
-        \(copyright)
         """,
     )
 

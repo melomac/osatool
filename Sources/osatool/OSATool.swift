@@ -60,8 +60,8 @@ extension ParsableCommand {
     }
 
     /**
-     The copyright and the license. Every command has it as the
-     `discussion` of its help, or at the end of it.
+     The copyright and the license: the `discussion` of the help of the
+     tool. The help of a subcommand does not show it.
      */
     static var copyright: String {
         """

@@ -6,7 +6,6 @@ import OSAToolbox
 package struct Disassemble: StreamCommand {
     package static let configuration = CommandConfiguration(
         abstract: "Print the bytecode of a compiled script.",
-        discussion: copyright,
     )
 
     @Flag(help: "Treat recovery diagnostics as fatal.")
