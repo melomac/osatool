@@ -555,17 +555,15 @@ struct PathScan {
         let name = instruction.mnemonic
         let next = instruction.end
         switch instruction.opcode {
+        // The instructions that do the same to the stack wherever they are: see `ValueStack.readPlain`.
+        case .pushLiteral, .pushInteger, .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushParentVariable,
+             .pushUndefined, .pushNext, .makeVector, .makeList, .makeRecord, .makeComp, .clone, .objectAliasQuote, .not, .negate,
+             .getData, .binary, .coerce, .defineProperty, .copyData, .messageSend, .positionalMessageSend, .continue,
+             .positionalContinue:
+            self.readPlain(instruction, number, command)
         // Values
-        case let .pushLiteral(index):
-            self.push(command(index) ? .command : number(index).map(PathSlot.number) ?? .value)
-        case let .pushInteger(value):
-            self.push(.number(value))
-        case .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushGlobal, .pushParentVariable:
+        case .pushGlobal:
             self.push(.value)
-        case .pushUndefined:
-            self.push(.undefined)
-        case .pushNext:
-            self.push(.next)
         case .popVariable, .popGlobal, .popParentVariable:
             // The variable takes the value on top, which stays there.
             let slot = self.take()
@@ -588,27 +586,8 @@ struct PathScan {
         case .pop:
             // A value of the statement, or the value of the last pass at the top of a loop without a test.
             self.take(.anyValue)
-        case .makeVector, .makeList:
-            self.take(self.takeCount())
-            self.push(.value)
-        case .makeRecord:
-            let count = self.takeCount()
-            if !count.isMultiple(of: 2) {
-                self.find("\(name) takes \(count) values, which is not a label and a value for each field")
-            }
-            self.take(count)
-            self.push(.value)
         case let .makeObjectAlias(form):
             self.take(form == .property && self.commandIsAlone ? 1 : form.operandCount)
-            self.push(.value)
-        case let .makeComp(index):
-            self.take(index == 11 ? 1 : 2)
-            self.push(.value)
-        case .clone, .objectAliasQuote, .not, .negate, .getData:
-            self.take()
-            self.push(.value)
-        case .binary, .coerce:
-            self.take(2)
             self.push(.value)
         case let .and(target), let .or(target):
             // The left side stays on the way of the jump, and goes on the other one.
@@ -622,16 +601,10 @@ struct PathScan {
             self.push(.value)
         case .defineProcedure, .defineClosure:
             self.push(.result)
-        case .defineProperty:
-            self.take()
-            self.push(.result)
         // Statements
         case .setData:
             self.take(2)
             self.push(.value)
-        case .copyData:
-            self.take(2)
-            self.push(.result)
         case .storeResult:
             // The value goes to `result`. One copy of it can stay: the value of the block.
             self.take(.anyValue)
@@ -667,15 +640,6 @@ struct PathScan {
                 return []
             }
             return [(resume, PathNode(.result, below: loop.below))]
-        // Calls
-        case .messageSend, .positionalMessageSend:
-            self.take(self.takeCount().addingSaturating(1))
-            self.push(.value)
-        case .continue, .positionalContinue:
-            self.take()
-            self.take(.next)
-            self.take(self.takeCount().addingSaturating(1))
-            self.push(.value)
         // Blocks
         case let .testIf(target):
             self.take()

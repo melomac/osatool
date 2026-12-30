@@ -655,22 +655,18 @@ struct StackScan {
             self.blocks[self.blocks.count - 1].hasStatement = true
         }
         switch instruction.opcode {
+        // The instructions that do the same to the stack wherever they are: see `ValueStack.readPlain`.
+        case .pushLiteral, .pushInteger, .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushParentVariable,
+             .pushUndefined, .pushNext, .makeVector, .makeList, .makeRecord, .makeComp, .clone, .objectAliasQuote, .not, .negate,
+             .getData, .binary, .coerce, .defineProperty, .copyData, .messageSend, .positionalMessageSend, .continue,
+             .positionalContinue:
+            self.readPlain(instruction, number, command)
         // Values
-        case let .pushLiteral(index):
-            self.push(command(index) ? .command : number(index).map(Slot.number) ?? .value)
-        case let .pushInteger(value):
-            self.push(.number(value))
-        case .pushTrue, .pushFalse, .pushEmpty, .pushIt, .pushMe, .pushVariable, .pushParentVariable:
-            self.push(.value)
         case let .pushGlobal(index):
             if self.globalTakesCopy(index, word) {
                 self.take()
             }
             self.push(.value)
-        case .pushUndefined:
-            self.push(.undefined)
-        case .pushNext:
-            self.push(.next)
         case .popVariable, .popGlobal, .popParentVariable:
             // The variable takes the value on top, which stays there (`BCPopVariable`).
             self.push(self.take())
@@ -687,28 +683,8 @@ struct StackScan {
             self.push(under)
         case .pop:
             self.pop()
-        case .makeVector, .makeList:
-            self.take(self.takeCount())
-            self.push(.value)
-        case .makeRecord:
-            let count = self.takeCount()
-            if !count.isMultiple(of: 2) {
-                self.find("\(name) takes \(count) values, which is not a label and a value for each field")
-            }
-            self.take(count)
-            self.push(.value)
         case let .makeObjectAlias(form):
             self.take(self.commandIsAlone(form) ? 1 : form.operandCount)
-            self.push(.value)
-        case let .makeComp(index):
-            // The byte 67 is `not`, with one test under it.
-            self.take(index == 11 ? 1 : 2)
-            self.push(.value)
-        case .clone, .objectAliasQuote, .not, .negate, .getData:
-            self.take()
-            self.push(.value)
-        case .binary, .coerce:
-            self.take(2)
             self.push(.value)
         case let .and(end), let .or(end):
             // The left side stays when the jump is taken. The right side takes its place when it is not.
@@ -731,18 +707,11 @@ struct StackScan {
         case .defineProcedure, .defineClosure:
             self.startStatement()
             self.push(.result)
-        case .defineProperty:
-            // The value stays, as the value of the statement.
-            self.take()
-            self.push(.result)
         // Statements
         case .setData:
             self.take(2)
             self.push(.value)
             self.afterStore()
-        case .copyData:
-            self.take(2)
-            self.push(.result)
         case .storeResult:
             self.storeResult()
         case .getResult:
@@ -773,18 +742,6 @@ struct StackScan {
         case .exit:
             self.startStatement()
             self.leadNowhere()
-        // Calls
-        case .messageSend, .positionalMessageSend:
-            // The target, the arguments, their count. The count can be any number
-            // that a literal holds: the largest one must not stop the program.
-            self.take(self.takeCount().addingSaturating(1))
-            self.push(.value)
-        case .continue, .positionalContinue:
-            // The receiver, the arguments, their count, what PushNext left, the direct parameter.
-            self.take()
-            self.take(.next)
-            self.take(self.takeCount().addingSaturating(1))
-            self.push(.value)
         // Blocks
         case let .testIf(elseAt):
             self.take()
