@@ -14,13 +14,20 @@ let compiledFixtureCount = 86
 }
 
 /**
+ The compiled fixtures that are decompiled with the `strings` pass: one
+ name on each line of `compiled/strings-pass.txt`.
+ `Scripts/update-expected.sh` reads the same file.
+ */
+private let stringsPassFixtures = Set(((try? TestData.text("compiled/strings-pass.txt")) ?? "").split(separator: "\n").map(String.init))
+
+/**
  Every compiled fixture must decompile, in strict mode, to exactly its
  committed `.expected.applescript` file.
  */
 @Test(arguments: TestData.compiledFixtures)
 func `compiled oracle fixtures`(name: String) throws {
     var options = DecompileOptions(strict: true)
-    if ["ascii_recovery", "code_point_additions", "code_point_recovery", "constant_recovery", "naive_list_edges", "naive_empty_concat"].contains(name) {
+    if stringsPassFixtures.contains(name) {
         options.passes = [.strings]
     }
     let result = try decompile(TestData.bytes("compiled/\(name).scpt"), options: options)
@@ -45,6 +52,10 @@ func `compiled oracle fixtures`(name: String) throws {
     for name in oracle {
         #expect(compiled.contains(name), "\(name) has no compiled fixture")
         #expect(expected.contains(name), "\(name) has no expected source")
+    }
+    #expect(!stringsPassFixtures.isEmpty)
+    for name in stringsPassFixtures {
+        #expect(compiled.contains(name), "\(name) of strings-pass.txt has no compiled fixture")
     }
     #expect(!FileManager.default.fileExists(atPath: TestData.url("refinements.applescript").path))
 }

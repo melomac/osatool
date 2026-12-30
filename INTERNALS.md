@@ -8671,7 +8671,8 @@ OSATOOL_APPLE_TOOLS=1 swift test
 
 * **Unit tests:** Every target has unit tests.
 * **Fixtures:** The 86 compiled scripts in `Tests/testdata/compiled`
-  must decompile to their `.expected.applescript` file.
+  must decompile to their `.expected.applescript` file. The six that
+  `strings-pass.txt` names are decompiled with `--pass strings`.
   `Scripts/update-expected.sh` writes these files again when a change is
   wanted.
 * **Snapshots:** `Tests/testdata/snapshots` holds the expected listing
@@ -8683,7 +8684,11 @@ OSATOOL_APPLE_TOOLS=1 swift test
   handler, object specifier and common command. Each probe is kept
   compiled, with the source that the tool must print for it.
   `OSATOOL_APPLE_TOOLS=1 Scripts/update-probes.sh` compiles the probes
-  again and writes that source again.
+  again and writes that source again. Two compiled forms of one source
+  can differ in the content of an alias, which has dates and numbers of
+  the file system. So a probe keeps the compiled form of the file when
+  the new one holds the same data, and a run changes only the probes
+  that changed.
 * **Comments:** `Tests/testdata/comments` holds scripts with comments in
   every place where the compiler allows one, and with empty lines. Each
   script is kept with its source, compiled as an editable script, and

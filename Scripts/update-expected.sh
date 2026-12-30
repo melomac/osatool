@@ -5,8 +5,9 @@
 # is wanted, then review the difference with
 # `git diff Tests/testdata/compiled`.
 #
-# Six fixtures are decompiled with the `strings` pass, like the test
-# that reads them does.
+# The fixtures named in Tests/testdata/compiled/strings-pass.txt are
+# decompiled with the `strings` pass. The test that reads them takes
+# the names from the same file.
 
 set -eu
 cd "$(dirname "$0")/.."
@@ -16,10 +17,11 @@ TOOL=".build/debug/osatool"
 
 for file in Tests/testdata/compiled/*.scpt; do
     name=$(basename "$file" .scpt)
-    case "$name" in
-        ascii_recovery | code_point_additions | code_point_recovery | constant_recovery | naive_list_edges | naive_empty_concat) pass="--pass strings" ;;
-        *) pass="" ;;
-    esac
+    if grep -qxF "$name" Tests/testdata/compiled/strings-pass.txt; then
+        pass="--pass strings"
+    else
+        pass=""
+    fi
     # shellcheck disable=SC2086
     "$TOOL" decompile --strict $pass "$file" > "Tests/testdata/compiled/$name.expected.applescript"
 done

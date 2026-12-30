@@ -121,12 +121,32 @@ func `a compiled probe decompiles to its expected source`(probe: Probe) throws {
 }
 
 /**
+ The data of a compiled script, without what `osacompile` writes in
+ another way on another day or on another Mac: the content of an
+ alias. A probe that tells an application holds an alias to it, with
+ dates and numbers of the file system.
+ */
+private func dataWithoutAliases(_ script: Data) -> [Substring]? {
+    guard let document = try? FAS.parse([UInt8](script), options: ParseOptions()) else {
+        return nil
+    }
+    let alias = "descriptor \"alis\""
+    return document.outline().split(separator: "\n").map { line in
+        line.range(of: alias).map { line[..<$0.upperBound] } ?? line
+    }
+}
+
+/**
  Writes `<group>.compiled.txt` and `<group>.expected.txt` again, with
  `osacompile`. It runs only when `OSATOOL_WRITE_PROBES` is set, with
  `OSATOOL_APPLE_TOOLS` like every test that calls a tool of Apple:
  compiling a probe that tells Mail, Safari, Terminal, TextEdit, Automator
  or Script Editor can start that application. See
  `Scripts/update-probes.sh`.
+
+ A probe keeps the compiled form that the file has for it when the new
+ one holds the same data (see `dataWithoutAliases`). So a run changes
+ the files only for a probe that is new, or whose script changed.
  */
 @Test(.enabled(if: appleToolsEnabled && ProcessInfo.processInfo.environment["OSATOOL_WRITE_PROBES"] != nil))
 func `write the compiled probes`() throws {
@@ -136,6 +156,7 @@ func `write the compiled probes`() throws {
     for group in probeGroups {
         var compiled = ""
         var expected = ""
+        let kept = Dictionary(sections("\(group).compiled.txt", group: group).map { ($0.name, $0.source) }, uniquingKeysWith: { first, _ in first })
         for probe in sections("\(group).txt", group: group) {
             let title = "--- " + probe.name.dropFirst(group.count + 1).replacingOccurrences(of: "_", with: " ") + "\n"
             let source = folder.appendingPathComponent("probe.applescript")
@@ -143,7 +164,13 @@ func `write the compiled probes`() throws {
             try Data(probe.source.utf8).write(to: source)
             let done = try osacompile(source, to: output, runOnly: true)
             try #require(done.status == 0, "\(probe.name): \(done.error)")
-            let script = try Data(contentsOf: output)
+            var script = try Data(contentsOf: output)
+            if
+                let old = kept[probe.name].flatMap({ Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }),
+                let same = dataWithoutAliases(old), same == dataWithoutAliases(script)
+            {
+                script = old
+            }
             compiled += title + script.base64EncodedString(options: [.lineLength76Characters, .endLineWithLineFeed]) + "\n"
             try expected += title + (decompile([UInt8](script), options: DecompileOptions(strict: true)).source)
         }

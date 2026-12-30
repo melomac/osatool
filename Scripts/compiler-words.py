@@ -50,7 +50,9 @@ that are written there. So it refuses `POSIX files of x`, and it reads
 
 With --write, the words that are not kept are taken out of the two
 files. The file of applications is written by the tool itself, so it
-keeps its layout. Run Scripts/embed-terminology.sh after it.
+keeps its layout. Its `system` line stays as it was: it names the
+system that the dictionaries were read from, and they are not read
+again here. Run Scripts/embed-terminology.sh after it.
 
 Scripts/update-terminology.sh reads the words of Standard Additions
 again from the system: run this script after it.
@@ -78,12 +80,25 @@ os.makedirs(work, exist_ok=True)
 for name in ('-AppleLocale', 'en_US_POSIX'):
     open(os.path.join(work, name), 'w').close()
 
+
+
+def letters(code):
+    """
+    The characters of a code of the two files. A code with a control
+    byte is written there in hexadecimal: `0x7374696300000000` is the
+    eight bytes of `stop`, the code `stic` and four bytes of zero.
+    """
+    if code.startswith('0x') and len(code) in (10, 18):
+        return bytes.fromhex(code[2:]).decode('mac_roman')
+    return code
+
+
 # Each item: where it is from, its kind, its four-letter code, its name.
-items = [('language', 'term', term['code'], term['name']) for term in language['terms']]
-items += [('language', 'enumerator', term['code'], term['name']) for term in language['enumerations']]
-items += [('Standard Additions', 'term', term['code'], term['name']) for term in additions.get('terms', [])]
-items += [('Standard Additions', 'enumerator', term['code'][4:], term['name']) for term in additions.get('constants', [])]
-items += [('Standard Additions', 'plural', term['code'], term['name']) for term in additions.get('plurals', [])]
+items = [('language', 'term', letters(term['code']), term['name']) for term in language['terms']]
+items += [('language', 'enumerator', letters(term['code']), term['name']) for term in language['enumerations']]
+items += [('Standard Additions', 'term', letters(term['code']), term['name']) for term in additions.get('terms', [])]
+items += [('Standard Additions', 'enumerator', letters(term['code'])[4:], term['name']) for term in additions.get('constants', [])]
+items += [('Standard Additions', 'plural', letters(term['code']), term['name']) for term in additions.get('plurals', [])]
 
 
 def compiled(form, only=None):
@@ -207,7 +222,7 @@ for origin in ('language', 'Standard Additions'):
 
 if '--write' in sys.argv:
     def gone(origin, kind, code, name):
-        return (origin, kind, code, name) in dropped
+        return (origin, kind, letters(code), name) in dropped
 
     language['terms'] = [t for t in language['terms'] if not gone('language', 'term', t['code'], t['name'])]
     language['enumerations'] = [t for t in language['enumerations'] if not gone('language', 'enumerator', t['code'], t['name'])]
@@ -220,11 +235,11 @@ if '--write' in sys.argv:
 
     origin = 'Standard Additions'
     additions['terms'] = [t for t in additions.get('terms', []) if not gone(origin, 'term', t['code'], t['name'])]
-    additions['constants'] = [t for t in additions.get('constants', []) if not gone(origin, 'enumerator', t['code'][4:], t['name'])]
+    additions['constants'] = [t for t in additions.get('constants', []) if not gone(origin, 'enumerator', letters(t['code'])[4:], t['name'])]
     # An enumerator is also listed without its group: it stays while a constant still has its name.
-    left = {(t['code'][4:], t['name']) for t in additions['constants']}
+    left = {(letters(t['code'])[4:], t['name']) for t in additions['constants']}
     additions['enumerators'] = [t for t in additions.get('enumerators', [])
-                                if (t['code'], t['name']) in left or not gone(origin, 'enumerator', t['code'], t['name'])]
+                                if (letters(t['code']), t['name']) in left or not gone(origin, 'enumerator', t['code'], t['name'])]
     # A class that has no name any more has no plural name.
     named = {t['code'] for t in additions['terms']}
     additions['plurals'] = [t for t in additions.get('plurals', [])
@@ -239,7 +254,14 @@ if '--write' in sys.argv:
     edited = os.path.join(work, 'applications.json')
     with open(edited, 'w', encoding='utf-8') as out:
         json.dump(store, out, ensure_ascii=False)
+    system_line = re.compile(r'^\s*"system"\s*:.*$', re.MULTILINE)
+    before = system_line.search(open(store_path, encoding='utf-8').read())
     done = subprocess.run([tool, 'terminology', 'learn', '--output', os.path.abspath(store_path), edited], capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit('compiler-words.py: ' + done.stderr.strip()[:300])
+    # The tool writes the version of this system, as for dictionaries that it has just read.
+    if before:
+        text = open(store_path, encoding='utf-8').read()
+        with open(store_path, 'w', encoding='utf-8') as out:
+            out.write(system_line.sub(lambda _: before.group(0), text, count=1))
     print('written:', store_path)
