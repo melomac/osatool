@@ -356,9 +356,6 @@ package func normalize(_ document: Document) throws -> CompiledScript {
 struct OwnNames {
     private var defined: Set<ObjectIdentifier> = []
 
-    /** Creates an empty set: no entry is an alias. */
-    init() {}
-
     /** Finds every definition in the graph under `root`. Each container is read once. */
     init(in root: Value) {
         var seen = Visited()
@@ -454,11 +451,6 @@ struct ScriptObjectFinder {
     var seen = Visited()
     /** The tables that have a `property parent`, in the order they were found: see `searchParents`. */
     var withParent: [ScriptTable] = []
-
-    init(top: Vector, own: OwnNames = OwnNames()) {
-        self.top = top
-        self.own = own
-    }
 
     /**
      Searches the value of an entry of a table for script objects.
@@ -604,7 +596,7 @@ extension Vector {
      objects inside them are searched by the caller, which also gives the
      table its path.
      */
-    func scriptTable(own: OwnNames = OwnNames(), entryOffset: Int, name: Value?, needsFunction: Bool = true) -> ScriptTable? {
+    func scriptTable(own: OwnNames, entryOffset: Int, name: Value?, needsFunction: Bool = true) -> ScriptTable? {
         // A table always has the link to the table around it and its name
         // table. A script object with nothing in it has only those two.
         if self.hasType || self.children.count < (needsFunction ? 3 : 2) {
