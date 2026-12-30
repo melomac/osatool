@@ -73,9 +73,8 @@ public final class TemplateNode: @unchecked Sendable {
  print(tree.json())
  ```
 
- The command line prints the tree (`osatool tree`), and the app shows
- it beside the bytes. The tree is public on the branch `app` only:
- this branch is not pushed to the public repository.
+ The command line prints the tree (`osatool tree`). The tree is public
+ for Script Decompiler app, which shows it beside the bytes.
  */
 public struct TemplateTree: Sendable {
     /** The lines at the top of the tree. */

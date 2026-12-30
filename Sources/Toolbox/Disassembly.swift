@@ -374,8 +374,8 @@ extension Disassembly {
      token counts bytes of UTF-8 in `text()`.
 
      It is for a program that draws the listing: the command line
-     prints it in colours, and the app draws it beside the source. It
-     is public on the branch `app` only.
+     prints it in colours. It is public for Script Decompiler app,
+     which draws it beside the source.
      */
     public func readTokens(_ body: (SourceToken, Substring) -> Void) {
         let listing = self.listing()

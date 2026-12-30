@@ -7153,8 +7153,8 @@ program that uses the library sees one module.
 * The two functions take the bytes of one script. `ScriptContainer`, in
   `Sources/Toolbox`, finds the scripts of a file or of a folder
   ([1.8](#18-what-holds-a-script)), and the commands choose one with
-  it, or read each of them with `--all`. It is public on the branch
-  `app` only, with what the app reads of it ([the app](#the-app)).
+  it, or read each of them with `--all`. It is public with what
+  [Script Decompiler app](#script-decompiler-app) reads of it.
 
 #### The library
 
@@ -7226,16 +7226,13 @@ Three things to know:
   ([10.9](#109-how-tree-works)): the Tcl of the system is deprecated,
   and the App Store refuses a program that names one of its functions.
 
-#### The app
+#### Script Decompiler app
 
-The app is another project. It shows the source, the listing, the
-bytes and the tree of a script side by side, and it reads only what
-the library makes public. The branch `app` makes more names public for
-it. This branch is not pushed to the public repository: on the other
-branches, these names have the access level `package`, or they are not
-there.
+Script Decompiler app is another project. It shows the source, the
+listing, the bytes and the tree of a script side by side, and it reads
+only what the library makes public. These names are public for it:
 
-| Name                                    | What the app reads of it                                                                                                                                                |
+| Name                                    | What Script Decompiler app reads of it                                                                                                                                  |
 |-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `ScriptContainer`                       | the scripts of a file or of a bundle: `init(examining:)`, `init(at:maximumFiles:)`, `scripts`, `defaultScript`, `isCut`                                                 |
 | `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                                                                                                            |
@@ -7263,8 +7260,8 @@ there.
 * **The scripts of a bundle:** an applet can keep compiled scripts in
   other files than its main script, under any name.
   `init(at:maximumFiles:)` finds every script of a folder, as `list`
-  does, so the app shows the same names. The app gives a bound, and
-  `isCut` tells that the search stopped there.
+  does, so Script Decompiler app shows the same names. It gives a
+  bound, and `isCut` tells that the search stopped there.
 * **The scripts that a script carries:** `decompile` opens a loader by
   itself, and one more script with `forceEmbeddedUnwrap`
   ([10.3](#103-how-decompile-works)). A program that shows a file lets
@@ -7301,10 +7298,10 @@ there.
   `TEXT` resource of a resource fork
   (`Sources/Toolbox/WrappedText.swift`). The bytes are given as they
   are: the program tells if they are text.
-* **The dictionaries:** The app shows the words of each dictionary,
-  and its user chooses the dictionaries that a script is read with
-  (`Sources/Toolbox/TerminologyDictionary.swift`). `builtIn()` gives
-  the dictionaries inside the program, `learned(from:)` reads the
+* **The dictionaries:** Script Decompiler app shows the words of each
+  dictionary. Its user chooses the dictionaries that a script is read
+  with (`Sources/Toolbox/TerminologyDictionary.swift`). `builtIn()`
+  gives the dictionaries inside the program, `learned(from:)` reads the
   definitions of applications as `osatool terminology learn` does, and
   `data(saving:)` and `saved(in:)` keep what was learned in a file of
   the same format ([10.8](#108-built-in-terminology)).
@@ -7493,10 +7490,9 @@ An annotation has the kind of what it is, where the code tells it:
   written as it is. No note says so: the listing is not text for a
   compiler.
 * **The JSON form** never has colours: it is for a program.
-* **The parts** are read by the command line and by the app
-  (`Disassembly.readTokens`). They are part of what the library gives
-  to another program on the branch `app` only: this branch is not
-  pushed to the public repository.
+* **The parts** are read by the command line and by Script Decompiler
+  app (`Disassembly.readTokens`). They are part of what the library
+  gives to another program.
 
 A finding belongs to one function. It says where the code of that
 function is not the code of a compiler. Each finding is also a
@@ -7833,8 +7829,8 @@ a JXA script can be any text.
 
 **A source text that is no compiled script:** A `.applescript` file
 and a `.js` file hold the text that their author wrote. The commands
-read compiled scripts only. On the branch `app`, the library cuts such
-a text into tokens for the app, which draws it in the colours of a
+read compiled scripts only. The library cuts such a text into tokens
+for Script Decompiler app, which draws it in the colours of a
 decompiled source: `sourceTokens(_:language:terminology:)`, in
 `Sources/Toolbox/SourceTextTokens.swift`. The tokens come in the order
 of the text, each one starts where the one before ends, and together
@@ -7922,8 +7918,7 @@ follows the rule of [5.7](#57-characters-that-hide-text).
 source was read from, and where the code of each function is in the
 file. The library keeps this with the result of `decompile`
 (`DecompileResult.codePlaces`, in `Sources/Toolbox/CodePlace.swift`).
-It is part of the public interface on the branch `app` only: the app
-reads it, and this branch is not pushed to the public repository.
+It is part of the public interface: Script Decompiler app reads it.
 
 A place is a part of the source text, with the code of that part:
 
@@ -9148,8 +9143,8 @@ script has its `name` and its `tree`
   the system, which Hex Fiend uses too. That Tcl is deprecated, and a
   system can come without it. The App Store refuses a program that
   names one of its functions, also when the program links it weakly:
-  the app was refused for it. So the library links no Tcl, and the
-  tree needs nothing of the system.
+  Script Decompiler app was refused for it. So the library links no
+  Tcl, and the tree needs nothing of the system.
 * **The template in two languages:**
   `Sources/Toolbox/CompiledScriptTemplate.swift` is the file of Tcl in
   Swift. Each function is one `proc` of the file, with the same name,
@@ -9212,10 +9207,9 @@ script has its `name` and its `tree`
   file is a string. The place and the number of the bytes are comments.
 * **The library:** `templateTree(_:)`, in `Sources/Toolbox`, makes the
   tree, and `TemplateTree` writes it as text or as JSON. The tree is
-  public on the branch `app` only: the app shows it, and this branch
-  is not pushed to the public repository. So are `TemplateSyntax` and
-  `TemplateTree.preview(of:in:)`, which the app draws its lines with.
-  Its text and its JSON have the access level `package`.
+  public: Script Decompiler app shows it. So are `TemplateSyntax` and
+  `TemplateTree.preview(of:in:)`, which it draws its lines with. Its
+  text and its JSON have the access level `package`.
 
 ### 10.10 Where to look
 

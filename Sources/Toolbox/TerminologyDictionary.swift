@@ -27,8 +27,7 @@ import Terminology
  program leaves one out: the next dictionary with its name then gives
  its words (see `ScriptingTerminology.init(_:)`).
 
- It is public on the branch `app` only: this branch is not pushed to
- the public repository.
+ It is public for Script Decompiler app.
  */
 public struct TerminologyDictionary: Sendable {
     package var dictionary: ScriptingDictionary
@@ -146,7 +145,7 @@ public struct TerminologyDictionary: Sendable {
                 reads the word as another code (a synonym)
  ```
 
- It is public on the branch `app` only.
+ It is public for Script Decompiler app.
  */
 public struct TerminologyEntry: Sendable, Hashable {
     /**
@@ -284,7 +283,7 @@ public extension ScriptingTerminology {
      (`TerminologyDictionary.isLanguage`) makes a terminology that
      knows no word of the language.
 
-     It is public on the branch `app` only.
+     It is public for Script Decompiler app.
      */
     init(_ dictionaries: [TerminologyDictionary]) {
         self.init(Registry(dictionaries: dictionaries.map(\.dictionary)))

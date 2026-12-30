@@ -35,9 +35,8 @@
  An entry with no value shows bytes. The text of the tree writes the
  first ones, as a comment (`TemplateTree.listing`).
 
- The command line prints the tree in these kinds, and the app draws
- it in them. `TemplateSyntax` is public on the branch `app` only: this
- branch is not pushed to the public repository.
+ The command line prints the tree in these kinds, and Script
+ Decompiler app draws it in them: `TemplateSyntax` is public for it.
  */
 public enum TemplateSyntax {
     /** A part of a text that is of one kind. The parts of a text, one after the other, are the text. */

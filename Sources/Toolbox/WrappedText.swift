@@ -3,9 +3,8 @@ import Foundation
 
 /**
  The data that a file holds for a source text, when the file is not
- the text itself: the app shows it as the source of a script when it
- is text. It is public on the branch `app` only: this branch is not
- pushed to the public repository.
+ the text itself. It is public for Script Decompiler app, which shows
+ it as the source of a script when it is text.
  */
 public struct WrappedText: Sendable, Equatable {
     /** The name of the file that was wrapped, when the file tells it: a MacBinary file does. */

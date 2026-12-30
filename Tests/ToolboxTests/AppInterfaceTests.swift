@@ -4,10 +4,10 @@ import Testing
 import TestSupport
 
 /**
- What the app reads of the library, as the app reads it: this file
- imports only `OSAToolbox` (and the helper that finds the test files),
- so a name that is not `public` any more does not compile here. The
- names are public on the branch `app` only.
+ What Script Decompiler app reads of the library, as it reads it:
+ this file imports only `OSAToolbox` (and the helper that finds the
+ test files), so a name that is not `public` any more does not compile
+ here.
  */
 @Test func `the app reads a script with what the library makes public`() throws {
     let url = TestData.url("demo.scpt")

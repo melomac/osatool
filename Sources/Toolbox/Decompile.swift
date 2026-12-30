@@ -190,7 +190,7 @@ public struct DecompileResult: Sendable {
      wrapper has nothing in the slot of that text. False for a script
      whose wrapper has no such slot, and for a JavaScript for
      Automation script, which is its source text. It is public for
-     the app, on the branch `app`.
+     Script Decompiler app.
      */
     public var isRunOnly = false
 

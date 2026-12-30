@@ -1576,9 +1576,9 @@ package struct Registry: Sendable {
      ```
 
      A list with no dictionary of the language makes a registry that
-     knows no word of the language. This is public on the branch
-     `app` only, through `ScriptingTerminology.init(_:)`: the app lets
-     its user choose the dictionaries.
+     knows no word of the language. This is public through
+     `ScriptingTerminology.init(_:)`: Script Decompiler app lets its
+     user choose the dictionaries.
      */
     package init(dictionaries: [ScriptingDictionary]) {
         let language = dictionaries.firstIndex { $0.name == languageDictionaryName }

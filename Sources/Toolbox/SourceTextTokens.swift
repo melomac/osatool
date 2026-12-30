@@ -21,8 +21,7 @@ import Terminology
  of a compiled script: `HiddenCharacter.read` finds the ones that the
  text of a token has.
 
- It is public on the branch `app` only: this branch is not pushed to
- the public repository.
+ It is public for Script Decompiler app.
 
  - `terminology`: the dictionaries whose words are known in an
    AppleScript. `nil`: the ones inside the program. A program that was

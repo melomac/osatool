@@ -197,7 +197,7 @@ extension TemplateTree {
 
     /**
      The first bytes of an entry: `fa de de ad`, and `…` when there are
-     more. It is public on the branch `app` only: the app writes the
+     more. It is public for Script Decompiler app, which writes the
      same bytes in its tree.
      */
     public static func preview(of range: Range<Int>, in input: [UInt8]) -> String {

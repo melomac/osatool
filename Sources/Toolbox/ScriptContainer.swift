@@ -10,9 +10,8 @@ import Foundation
 package let bundleScriptPath = "Contents/Resources/Scripts/main.scpt"
 
 /**
- One compiled script that a file or a folder holds. It is public on
- the branch `app` only, with what the app reads of it: this branch is
- not pushed to the public repository.
+ One compiled script that a file or a folder holds. It is public
+ with what Script Decompiler app reads of it.
  */
 public struct ContainedScript: Sendable {
     /** The name that chooses the script: see `ScriptContainer`. */
@@ -112,11 +111,10 @@ public struct ContainedScript: Sendable {
  given as a link. A file is not searched for a script inside its data:
  only the four forms above are known there.
 
- On the branch `app`, the type is public with what the app reads of
- it: `init(at:maximumFiles:)`, `init(examining:)`, `scripts`,
- `defaultScript` and `isCut`. The app lists the files of a folder,
- opens the script of a file, and lists the scripts of a bundle. This
- branch is not pushed to the public repository.
+ The type is public with what Script Decompiler app reads of it:
+ `init(at:maximumFiles:)`, `init(examining:)`, `scripts`,
+ `defaultScript` and `isCut`. That app lists the files of a folder,
+ opens the script of a file, and lists the scripts of a bundle.
  */
 public struct ScriptContainer: Sendable {
     /** What was given. */
@@ -183,8 +181,9 @@ public struct ScriptContainer: Sendable {
        file is looked at once and no link is followed, so the work is
        in proportion to the folder. A bound is for a caller that must
        answer in a short time. `isCut` then says that the search
-       stopped there. The app is such a caller: it gives a bundle and
-       a bound, and it shows the scripts that `list` prints.
+       stopped there. Script Decompiler app is such a caller: it gives
+       a bundle and a bound, and it shows the scripts that `list`
+       prints.
      - Throws: `ScriptError` when the file cannot be read, with the
        text of the system: `open missing.scpt: no such file or directory`.
      */
