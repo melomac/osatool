@@ -8,7 +8,7 @@ import Foundation
  osatool decompile   [--strict] [--no-unwrap | --unwrap] [--pass <pass>] [--script <name> | --all] [--color <when>] <file>
  osatool disassemble [--strict] [--json] [--script <name> | --all] [--color <when>] <file>
  osatool tree        [--json] [--script <name> | --all] [--color <when>] <file>
- osatool list        <file>
+ osatool list        [--sort] <file>
  osatool terminology learn  [--output <file>] <path> ...
  osatool terminology list
  osatool terminology delete (<name> ... | --all)

@@ -1072,14 +1072,23 @@ osatool list Demo.app
 ```
 
 ```
-* AppleScript  12722  Contents/Resources/Scripts/main.scpt
-  AppleScript    402  Contents/Resources/Script Libraries/Tools.scpt
-  JavaScript     128  Contents/Resources/Scripts/helper.scpt
+* AppleScript     12722  Contents/Resources/Scripts/main.scpt
+  AppleScript       402  Contents/Resources/Script Libraries/Tools.scpt
+  JavaScript        128  Contents/Resources/Scripts/helper.scpt
 ```
 
 A line of `list` has the language of the script, its size in bytes and
 its name. The star marks the script that `decompile` and `disassemble`
 read when no name is given.
+
+`list` prints a line as soon as its script is found: the search of a
+large folder is long ([A folder](#a-folder)), and its first scripts are
+known at once. So the lines of a folder come in the order in which the
+scripts are found, and this order can change from one run to the next.
+With `--sort`, they come in the order of the names, byte by byte, and
+still before the end of the search. The main script is the first line
+in the two cases. No line depends on the lines after it: the size has a
+column of 8 characters, and a larger size makes its line longer.
 
 **A script is known by its bytes:** The name of a file and the type of a
 resource say nothing. Data is a script when it starts with the magic of
@@ -1110,7 +1119,7 @@ note: the file also holds 1 compiled script that is not read: ..namedfork/rsrc/s
 A note or an error gives five names at most. `list` prints every name.
 
 **Every script:** With `--all`, `decompile`, `disassemble` and `tree`
-read each script that `list` prints, in the same order:
+read each script that `list` prints, in the order of `list --sort`:
 
 ```sh
 osatool decompile --all Demo.app
@@ -1312,10 +1321,48 @@ each file that has one.
 * A file of a folder is not searched for a script inside its data.
 * The walk has no limit on the number of files. A folder cannot ask for
   more work than it has files: the tool looks once at each file, and it
-  follows no link. So the time is in proportion to the folder: 0.2
-  seconds for an application of 3,800 files, and 13 seconds for one of
-  167,000 files.
+  follows no link. So the time is in proportion to the folder: 0.1
+  seconds for an application of 3,800 files, and 5 seconds for one of
+  126,000 files.
 * A note says how many files could not be opened.
+
+One thread walks the folder, and other threads look at the files:
+
+```
+ the walk                      a short queue        the readers
+ the entries of a folder  ──▶  64 files at most ──▶ 6 threads, or 16 for a slow disk:
+ at once, with their sizes                          open, read the start, read the end
+        ▲                                                    │
+        └─────────── the scripts that were found ◀───────────┘
+```
+
+* **The walk is cheap:** The system gives all the entries of a folder
+  at once, each with its kind and its sizes (`getattrlistbulk`), so no
+  call is made for one file. The 1.1 million files of an
+  `/Applications` folder are walked in 13 seconds.
+* **A look at a file is not:** It is three questions to the disk: open
+  the file, read its start, read its end. A hard disk moves its heads
+  for each one. On a set of four hard disks, a look took 18
+  milliseconds, and a search with one thread waited for the disk nine
+  tenths of its time. A disk answers several questions at the same
+  time, so several threads ask.
+* **The tool times the looks to know the disk:** There are 6 readers.
+  While a look takes more than 2 milliseconds on average, there are 16.
+  A solid-state disk answers in a fraction of a millisecond. More
+  readers then wait for each other inside the system: the search is no
+  faster, it takes twice the processor time, and it is slower when the
+  files are in memory.
+
+| The folder                                               | 1 reader | 6 readers | 16 readers |
+|----------------------------------------------------------|----------|-----------|------------|
+| 20,000 files on hard disks, read for the first time      | 353 s    | 84 s      | 39 s       |
+| `/Applications`: 1.1 million files on a solid-state disk | 200 s    | 52 s      | 47 s       |
+| an application of 126,000 files, already in memory       | 13 s     | 5 s       | 8 s        |
+
+The main script of a bundle is looked at before the walk, so it is
+always the first script that is found. With `--sort`, the walk takes
+the entries of each folder in the order of their names, and a script
+waits only for the files before it that no reader has ended.
 
 ### 1.9 The format for other tools
 
@@ -7275,8 +7322,8 @@ only what the library makes public. These names are public for it:
 
 | Name                                    | What Script Decompiler app reads of it                                                                                                                                  |
 |-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `ScriptContainer`                       | the scripts of a file or of a bundle: `init(examining:)`, `init(at:maximumFiles:)`, `scripts`, `defaultScript`, `isCut`                                                 |
-| `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                                                                                                            |
+| `ScriptContainer`                       | the scripts of a file or a folder: `init(examining:)`, `init(at:maximumFiles:)`, `init(at:maximumFiles:sorted:found:isStopped:)`, `scripts`, `defaultScript`, `isCut`   |
+| `ContainedScript`                       | one of them: `name`, `file`, `language`, `size`, `isMain`, `bytes()`                                                                                                    |
 | `DecompileResult`                       | `codePlaces`, `declarationPlaces`, `scriptRange`, `isRunOnly`                                                                                                           |
 | `carriedScripts(of:options:)`           | bytes → `CarriedScript`: the script, with the scripts that it carries as data                                                                                           |
 | `CarriedScript`                         | one of them: `size`, `language`, `carried`, `opened`, `isDataAlone`, `isCut`                                                                                            |
@@ -7304,6 +7351,12 @@ only what the library makes public. These names are public for it:
   `init(at:maximumFiles:)` finds every script of a folder, as `list`
   does, so Script Decompiler app shows the same names. It gives a
   bound, and `isCut` tells that the search stopped there.
+* **The scripts of a folder, as they are found:** with `found`, the
+  same search gives each script as soon as it is known, or in the order
+  of the names with `sorted` ([1.8](#18-what-holds-a-script)).
+  `isStopped` ends it when the reader closes the folder. `file` tells
+  which file of the folder holds a script, so Script Decompiler app can
+  show only these files while the search goes on.
 * **The scripts that a script carries:** `decompile` opens a loader by
   itself, and one more script with `forceEmbeddedUnwrap`
   ([10.3](#103-how-decompile-works)). A program that shows a file lets
@@ -9483,6 +9536,7 @@ script has its `name` and its `tree`
 | a resource fork, AppleDouble, MacBinary     | `Sources/Forks`                                                                                                                                                         | `Tests/ForksTests`                                                                                       |
 | a script inside other data                  | `Sources/FAS/Find.swift`                                                                                                                                                | `Tests/FASTests/FindTests.swift`                                                                         |
 | the scripts of a file or of a folder        | `Sources/OSAToolbox/ScriptContainer.swift`                                                                                                                              | `Tests/OSAToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift`                        |
+| the walk of a folder and its readers        | `Sources/Extensions/FolderWalk.swift`, `Sources/OSAToolbox/FolderReaders.swift`                                                                                         | `Tests/ExtensionsTests/FolderWalkTests.swift`, `Tests/OSAToolboxTests/FolderReadersTests.swift`          |
 | files made at random that hold a script     | `Fuzz/ContainersFuzzTarget.swift`                                                                                                                                       | `Scripts/fuzz.sh containers`, `Tests/OSAToolboxTests/ContainerFuzzTests.swift`                           |
 | texts made at random                        | `Fuzz/SourcesFuzzTarget.swift`                                                                                                                                          |                                                                                                          |
 | the source printer                          | `Sources/AST/Format.swift` and the files beside it                                                                                                                      | `Tests/ASTTests`                                                                                         |

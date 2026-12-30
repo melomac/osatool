@@ -25,6 +25,20 @@ public struct ContainedScript: Sendable {
      bundle.
      */
     public internal(set) var isMain = false
+    /**
+     The file that holds the script, for a script of a folder: its
+     path from the folder. It is the name of a script that is a file,
+     and the start of the name of a script inside a file:
+
+     ```
+     name    Contents/MacOS/applet/..namedfork/rsrc/scpt:128
+     file    Contents/MacOS/applet
+     ```
+
+     `nil` when a file was given, not a folder: this file holds the
+     script.
+     */
+    public internal(set) var file: String?
 
     /** Where the script starts, for a script that was found inside other data. */
     var offset: Int?
@@ -112,9 +126,11 @@ public struct ContainedScript: Sendable {
  only the four forms above are known there.
 
  The type is public with what Script Decompiler app reads of it:
- `init(at:maximumFiles:)`, `init(examining:)`, `scripts`,
- `defaultScript` and `isCut`. That app lists the files of a folder,
- opens the script of a file, and lists the scripts of a bundle.
+ `init(at:maximumFiles:)`, `init(at:maximumFiles:sorted:found:isStopped:)`,
+ `init(examining:)`, `scripts`, `defaultScript` and `isCut`. That app
+ lists the files of a folder, opens the script of a file, and lists the
+ scripts of a bundle. It also shows only the files of a folder that hold
+ a script, each one as soon as the search finds it.
  */
 public struct ScriptContainer: Sendable {
     /** What was given. */
@@ -188,18 +204,54 @@ public struct ScriptContainer: Sendable {
        text of the system: `open missing.scpt: no such file or directory`.
      */
     public init(at path: String, maximumFiles: Int? = nil) throws {
+        try self.init(at: path, maximumFiles: maximumFiles, sorted: false, found: { _ in })
+    }
+
+    /**
+     Finds the scripts of a file or of a folder as
+     `init(at:maximumFiles:)` does, and gives each script to `found`
+     as soon as it is known. The search of a large folder is long, and
+     its first scripts are known at once.
+
+     ```
+     sorted is false    a script is given when a reader has found it (see `FolderReaders`):
+                        the order can change from one run to the next
+     sorted is true     the scripts are given in the order of `scripts`
+     ```
+
+     The main script of a folder is given first in the two cases. The
+     scripts of a file are given when the file was read, in the order
+     of `scripts`.
+
+     A caller that shows the scripts of a folder while it is searched,
+     like a window that the user can close, stops the search with
+     `isStopped`. Script Decompiler app is such a caller: `file` tells
+     it which file of the folder holds each script.
+
+     - `found`: called on the thread of the caller.
+     - `isStopped`: asked before each file of a folder, on the thread
+       of the caller. When it answers true, the search ends: no other
+       file is looked at, `found` is not called again, and `isCut` is
+       true. `scripts` has what was found.
+     - Throws: as `init(at:maximumFiles:)` does.
+     */
+    public init(
+        at path: String, maximumFiles: Int? = nil, sorted: Bool, found: (ContainedScript) -> Void, isStopped: () -> Bool = { false },
+    ) throws {
         var status = stat()
         if unsafe stat(path, &status) == 0, status.st_mode & S_IFMT == S_IFDIR {
             self.init(kind: .folder, data: nil)
-            self.readFolder(path, maximumFiles: maximumFiles)
+            self.readFolder(path, maximumFiles: maximumFiles, sorted: sorted, found: found, isStopped: isStopped)
+            self.sort()
         } else {
             try self.init(kind: .file, data: readFile(path))
             if let fork = try? readFile(path + "/" + resourceForkPath), let file = ResourceFile(fork[...]) {
                 self.add(file, in: fork, prefix: resourceForkPath + "/")
             }
             self.searchData()
+            self.sort()
+            self.scripts.forEach(found)
         }
-        self.sort()
     }
 
     /**
@@ -335,47 +387,179 @@ public struct ScriptContainer: Sendable {
         }
     }
 
-    /** Looks at every file under a folder. */
-    private mutating func readFolder(_ path: String, maximumFiles: Int?) {
-        // `fts` gives each path from the one it was given: without its last slashes, the rest is the name.
-        var root = path
-        while root.count > 1, root.hasSuffix("/") {
-            root.removeLast()
+    /**
+     How many threads look at the files of a folder (`FolderReaders`):
+     one for each core, and 6 at most. With more of them, a solid-state
+     disk gives its files no sooner, and the system works more.
+     */
+    static let folderReaders = min(ProcessInfo.processInfo.activeProcessorCount, 6)
+
+    /** How many do on a slow disk. They wait for the disk, so the number of cores does not count. */
+    static let slowDiskFolderReaders = 16
+
+    /**
+     Looks at every file under a folder.
+
+     This thread walks the folder, and other threads look at the files
+     (`FolderReaders`). A script is given to `found` before the walk
+     ends:
+
+     ```
+     the main script        looked at before the walk: it is the first script of `scripts`
+     sorted is false        each script, when a reader has found it
+     sorted is true         each script, when no file that is still to be looked at can have a
+                            script before it
+     ```
+
+     **By name:** The walk then takes the entries of each folder in the
+     order of their names (`walkFolder`), so the files come in the
+     order of their paths, byte by byte. A file gives its own name, and
+     names that start with it: `applet`, then
+     `applet/..namedfork/rsrc/scpt:128`. So every script of a file that
+     the walk has not reached, or that a reader has not ended, comes
+     after the path of that file. The scripts that were found wait in
+     `late`, and the ones that come before the first such file are
+     given:
+
+     ```
+     the walk      applet        applet.rsrc      applet0
+     a reader      ended         at work
+     late          applet/..namedfork/rsrc/scpt:128        waits: applet.rsrc/scpt:128 comes before it
+     ```
+     */
+    private mutating func readFolder(_ path: String, maximumFiles: Int?, sorted: Bool, found: (ContainedScript) -> Void, isStopped: () -> Bool) {
+        // The scripts of each file, with the rank of the file in the walk.
+        var parts: [(rank: Int, scripts: [ContainedScript])] = []
+        var late = ScriptsByName()
+        var stopped = false
+
+        /**
+         Takes what the readers found.
+
+         - `last`: the path of the last file that the walk gave, from
+           the folder. `nil` before the first one.
+         */
+        func take(_ news: FolderReaders<FolderFile, ScriptContainer>.News, last: String?) {
+            for (rank, part) in news.found {
+                self.isCut = self.isCut || part.isCut
+                self.unreadFiles += part.unreadFiles
+                self.mainFile = part.mainFile ?? self.mainFile
+                guard !part.scripts.isEmpty else {
+                    continue
+                }
+                parts.append((rank, part.scripts))
+                for script in part.scripts where !stopped {
+                    if sorted, !script.isMain {
+                        late.insert(script)
+                    } else {
+                        found(script)
+                    }
+                }
+            }
+            // No file that is still to be looked at comes before this path.
+            guard !stopped, let bound = news.earliest?.name ?? last else {
+                return
+            }
+            while let first = late.first, !bound.utf8.lexicographicallyPrecedes(first.name.utf8) {
+                found(late.removeFirst())
+            }
         }
-        var paths: [UnsafeMutablePointer<CChar>?] = unsafe [strdup(root), nil]
-        defer { unsafe free(paths[0]) }
-        // `FTS_PHYSICAL`: a link is an entry of its own, and it is not followed. `FTS_COMFOLLOW`: only the
-        // folder that was given is, when it is a link.
-        guard let stream = unsafe fts_open(&paths, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, nil) else {
-            return
-        }
-        defer { unsafe fts_close(stream) }
+
+        let readers = FolderReaders(readers: Self.folderReaders, slowDiskReaders: Self.slowDiskFolderReaders) { Self.look(at: $0) }
+        var hasMain = false
         var seen = 0
-        while let entry = unsafe fts_read(stream) {
-            let kind = unsafe Int32(entry.pointee.fts_info)
-            // A folder comes twice: before and after what it holds.
-            if kind == FTS_DP {
-                continue
+        walkFolder(path, byName: sorted) { entry in
+            if entry.depth == 0, let size = Self.sizeOfMainFile(under: entry.path) {
+                // The main script of a bundle is looked at before the walk: it is the first script.
+                let main = FolderFile(path: (entry.path == "/" ? "" : entry.path) + "/" + bundleScriptPath, name: bundleScriptPath, size: size)
+                take(.init(found: Self.look(at: main).map { [(-1, $0)] } ?? []), last: nil)
+                hasMain = true
             }
             seen += 1
             if let maximumFiles, seen > maximumFiles {
                 self.isCut = true
-                break
+                return false
             }
-            guard kind == FTS_F, let status = unsafe entry.pointee.fts_statp, let found = unsafe entry.pointee.fts_path else {
-                continue
+            if isStopped() {
+                self.isCut = true
+                stopped = true
+                return false
             }
-            let file = unsafe String(cString: found)
-            // The path is cut by bytes: a slash and a combining mark after it are one character.
-            guard file.utf8.starts(with: root.utf8) else {
-                continue
+            guard entry.kind == .file else {
+                return true
             }
-            let name = String(decoding: file.utf8.dropFirst(root.utf8.count).drop { $0 == UInt8(ascii: "/") }, as: UTF8.self)
-            unsafe self.examine(file, named: name, size: Int(status.pointee.st_size))
-            if name == bundleScriptPath, !self.scripts.contains(where: { $0.name == name }) {
-                self.mainFile = file
+            let name = entry.pathFromFolder
+            if !hasMain || name != bundleScriptPath {
+                take(readers.give(FolderFile(path: entry.path, name: name, size: entry.size)), last: name)
+            }
+            return true
+        }
+        if stopped {
+            readers.leaveTheRest()
+        }
+        take(readers.finish(), last: nil)
+        while !stopped, !late.isEmpty {
+            found(late.removeFirst())
+        }
+        // The order of the walk, whichever reader ended first.
+        parts.sort { $0.rank < $1.rank }
+        self.scripts += parts.flatMap(\.scripts)
+    }
+
+    /** One file of a folder, as the walk gives it to a reader. */
+    private struct FolderFile: Sendable {
+        var path: String
+        /** The path of the file from the folder that was given. */
+        var name: String
+        var size: Int
+    }
+
+    /**
+     Looks at one file of a folder, on the thread of a reader. What the
+     file gives is a container of its own, which `readFolder` adds to
+     the one of the folder. `nil` for a file that gives nothing.
+     */
+    private static func look(at file: FolderFile) -> ScriptContainer? {
+        var part = ScriptContainer(kind: .folder, data: nil)
+        part.examine(file.path, named: file.name, size: file.size)
+        if file.name == bundleScriptPath, !part.scripts.contains(where: { $0.name == file.name }) {
+            part.mainFile = file.path
+        }
+        for index in part.scripts.indices {
+            part.scripts[index].file = file.name
+        }
+        return part.scripts.isEmpty && !part.isCut && part.unreadFiles == 0 && part.mainFile == nil ? nil : part
+    }
+
+    /**
+     The size of the main script of a folder, when the walk of the
+     folder finds this file: it is a file, and each folder above it is
+     a folder. The walk follows no link under the folder that was
+     given.
+
+     The file has this exact name on the disk. A disk that does not
+     tell `Main.scpt` from `main.scpt` finds the file under a name
+     that it does not have: the walk gives that file under its own
+     name, and it must not be looked at two times.
+     */
+    private static func sizeOfMainFile(under root: String) -> Int? {
+        var path = root == "/" ? "" : root
+        var status = stat()
+        let parts = bundleScriptPath.split(separator: "/")
+        for (index, part) in parts.enumerated() {
+            path += "/" + part
+            guard unsafe lstat(path, &status) == 0, status.st_mode & S_IFMT == (index == parts.count - 1 ? S_IFREG : S_IFDIR) else {
+                return nil
             }
         }
+        // The system gives the path with the names that the disk has.
+        guard let real = unsafe realpath(path, nil) else {
+            return nil
+        }
+        defer {
+            unsafe free(real)
+        }
+        return unsafe String(cString: real).hasSuffix("/" + bundleScriptPath) ? Int(status.st_size) : nil
     }
 
     /**
@@ -387,6 +571,8 @@ public struct ScriptContainer: Sendable {
     private mutating func examine(_ path: String, named name: String, size: Int) {
         let isAlone = name == "."
         let prefix = isAlone ? "" : name + "/"
+        // The size of the fork is asked first: most files have none, and the fork is then not opened.
+        let forkSize: Int
         if size >= Self.smallestScript {
             let descriptor = unsafe open(path, O_RDONLY | O_NOFOLLOW)
             guard descriptor >= 0 else {
@@ -397,6 +583,8 @@ public struct ScriptContainer: Sendable {
             let headCount = unsafe pread(descriptor, &head, head.count, 0)
             var tail = [UInt8](repeating: 0, count: scriptTailSize)
             let tailCount = unsafe size > head.count ? pread(descriptor, &tail, tail.count, off_t(size - tail.count)) : 0
+            // It is asked of the open file: the system does not look for the path one more time.
+            forkSize = unsafe fgetxattr(descriptor, XATTR_RESOURCEFORK_NAME, nil, 0, 0, 0)
             close(descriptor)
             guard headCount == head.count, tailCount == (size > head.count ? tail.count : 0) else {
                 self.unreadFiles += 1
@@ -409,19 +597,50 @@ public struct ScriptContainer: Sendable {
                 self.scripts.append(ContainedScript(
                     name: name, language: ScriptLanguage(language), size: size, isMain: isAlone || name == bundleScriptPath, storage: .file(path),
                 ))
-            } else if size <= Self.maximumForkSize, AppleDouble.hasMagic(head), let bytes = try? readFile(path), let double = AppleDouble(bytes) {
-                self.add(dataFork: double.dataFork, resourceFork: double.resourceFork, in: bytes, prefix: prefix, path: path)
-            } else if size <= Self.maximumForkSize, MacBinary.hasHeader(head, size: size), let bytes = try? readFile(path), let binary = MacBinary(bytes) {
-                self.add(dataFork: binary.dataFork, resourceFork: binary.resourceFork, in: bytes, prefix: prefix, path: path)
-            } else if size <= Self.maximumForkSize, ResourceFile.hasHeader(head, size: size), let bytes = try? readFile(path), let file = ResourceFile(bytes[...]) {
-                self.add(file, in: bytes, prefix: prefix, path: path)
+            } else if size <= Self.maximumForkSize, AppleDouble.hasMagic(head) || MacBinary.hasHeader(head, size: size) || ResourceFile.hasHeader(head, size: size) {
+                Self.readingInFull(size) {
+                    if AppleDouble.hasMagic(head), let bytes = try? readFile(path), let double = AppleDouble(bytes) {
+                        self.add(dataFork: double.dataFork, resourceFork: double.resourceFork, in: bytes, prefix: prefix, path: path)
+                    } else if MacBinary.hasHeader(head, size: size), let bytes = try? readFile(path), let binary = MacBinary(bytes) {
+                        self.add(dataFork: binary.dataFork, resourceFork: binary.resourceFork, in: bytes, prefix: prefix, path: path)
+                    } else if ResourceFile.hasHeader(head, size: size), let bytes = try? readFile(path), let file = ResourceFile(bytes[...]) {
+                        self.add(file, in: bytes, prefix: prefix, path: path)
+                    }
+                }
+            }
+        } else {
+            forkSize = unsafe getxattr(path, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW)
+        }
+        if forkSize >= Self.smallestScript, forkSize <= Self.maximumForkSize {
+            Self.readingInFull(forkSize) {
+                if let fork = try? readFile(path + "/" + resourceForkPath), let file = ResourceFile(fork[...]) {
+                    self.add(file, in: fork, prefix: prefix + resourceForkPath + "/", path: path + "/" + resourceForkPath)
+                }
             }
         }
-        // The size of the fork is asked first: most files have none, and the fork is then not opened.
-        let forkSize = unsafe getxattr(path, XATTR_RESOURCEFORK_NAME, nil, 0, 0, XATTR_NOFOLLOW)
-        if forkSize >= Self.smallestScript, forkSize <= Self.maximumForkSize, let fork = try? readFile(path + "/" + resourceForkPath), let file = ResourceFile(fork[...]) {
-            self.add(file, in: fork, prefix: prefix + resourceForkPath + "/", path: path + "/" + resourceForkPath)
+    }
+
+    /** A file over this size is read in full by one reader of a folder at a time. */
+    static let largeFileSize = 1 << 20
+
+    private static let largeFile = NSLock()
+
+    /**
+     Runs `body`, which reads a file of `size` bytes in full. The
+     readers of a folder do it one at a time for a large file: together
+     they keep the bytes of one large file, as one reader does.
+     */
+    private static func readingInFull(_ size: Int, _ body: () -> Void) {
+        let isLarge = size > self.largeFileSize
+        if isLarge {
+            self.largeFile.lock()
         }
+        defer {
+            if isLarge {
+                self.largeFile.unlock()
+            }
+        }
+        body()
     }
 
     /**
@@ -484,5 +703,54 @@ package extension Int32 {
     var systemErrorText: String {
         let text = unsafe String(cString: strerror(self))
         return text.prefix(1).lowercased() + text.dropFirst()
+    }
+}
+
+
+/**
+ Scripts that wait to be given, the first one by name at hand: a binary
+ heap. A folder can hold many scripts that wait for one slow file, so
+ the first one is found without a search of all of them.
+ */
+private struct ScriptsByName {
+    private var heap: [ContainedScript] = []
+
+    var isEmpty: Bool {
+        self.heap.isEmpty
+    }
+
+    /** The script whose name comes first, byte by byte. */
+    var first: ContainedScript? {
+        self.heap.first
+    }
+
+    private func precedes(_ first: Int, _ second: Int) -> Bool {
+        self.heap[first].name.utf8.lexicographicallyPrecedes(self.heap[second].name.utf8)
+    }
+
+    mutating func insert(_ script: ContainedScript) {
+        self.heap.append(script)
+        var child = self.heap.count - 1
+        while child > 0, self.precedes(child, (child - 1) / 2) {
+            self.heap.swapAt(child, (child - 1) / 2)
+            child = (child - 1) / 2
+        }
+    }
+
+    mutating func removeFirst() -> ContainedScript {
+        self.heap.swapAt(0, self.heap.count - 1)
+        let first = self.heap.removeLast()
+        var parent = 0
+        while true {
+            var least = parent
+            for child in [2 * parent + 1, 2 * parent + 2] where child < self.heap.count && self.precedes(child, least) {
+                least = child
+            }
+            guard least != parent else {
+                return first
+            }
+            self.heap.swapAt(parent, least)
+            parent = least
+        }
     }
 }

@@ -382,6 +382,155 @@ private func lines(_ container: ScriptContainer) -> [String] {
 }
 
 /**
+ The scripts of a folder are given while the folder is searched: as
+ the readers find them, or by name. By name, the order is the one of
+ `scripts`: the main script, then the bytes of the names. A file gives
+ its own name and names that start with it, so the script of its fork
+ comes after a script of the next file.
+ */
+@Test func `the scripts of a folder are given as they are found, or by name`() throws {
+    let work = try Workspace()
+    let demo = try TestData.bytes("demo.scpt")
+    let fork = try TestData.bytes("forks/hello.rsrc")
+    // The main script, with a script in its resource fork: only the main script is first.
+    try work.write(demo, to: "Mix/Contents/Resources/Scripts/main.scpt")
+    try work.writeFork(fork, of: "Mix/Contents/Resources/Scripts/main.scpt")
+    // A space and a dot come before the slash that ends the name of a folder, and a digit comes after it.
+    try work.write(demo, to: "Mix/Scripts/a.scpt")
+    try work.write(demo, to: "Mix/Scripts 2/a.scpt")
+    try work.write(demo, to: "Mix/Scripts.scpt")
+    try work.write(demo, to: "Mix/Scripts0")
+    // The same bytes come after the name of a file, before the names of the scripts inside it.
+    try work.write(demo, to: "Mix/applet")
+    try work.writeFork(fork, of: "Mix/applet")
+    try work.write(fork, to: "Mix/applet.rsrc")
+    try work.write(demo, to: "Mix/applet-old")
+    try work.write(demo, to: "Mix/applet0")
+    // Enough files for several readers: one of three is a script.
+    for index in 0 ..< 600 {
+        try work.write(index % 3 == 0 ? demo : Array("text of the file \(index), long enough".utf8), to: "Mix/Many/\(index % 7)/\(index).scpt")
+    }
+    let few = [
+        "Contents/Resources/Scripts/main.scpt",
+        "Contents/Resources/Scripts/main.scpt/..namedfork/rsrc/scpt:128",
+        "Scripts 2/a.scpt",
+        "Scripts.scpt",
+        "Scripts/a.scpt",
+        "Scripts0",
+        "applet",
+        "applet-old",
+        "applet.rsrc/scpt:128",
+        "applet/..namedfork/rsrc/scpt:128",
+        "applet0",
+    ]
+    let whole = try ScriptContainer(at: work.path("Mix"))
+    let names = whole.scripts.map(\.name)
+    #expect(names.filter { !$0.hasPrefix("Many/") } == few)
+    #expect(names.count == few.count + 200)
+    #expect(whole.unreadFiles == 0)
+
+    for _ in 0 ..< 5 {
+        var byName: [String] = []
+        let sorted = try ScriptContainer(at: work.path("Mix"), sorted: true) { byName.append($0.name) }
+        #expect(byName == names)
+        #expect(sorted.scripts.map(\.name) == names)
+
+        var asFound: [ContainedScript] = []
+        let unsorted = try ScriptContainer(at: work.path("Mix"), sorted: false) { asFound.append($0) }
+        #expect(asFound.first?.name == few[0])
+        #expect(asFound.map(\.name).sorted() == names.sorted())
+        #expect(unsorted.scripts.map(\.name) == names)
+        // Each script tells the file that holds it.
+        #expect(asFound.first { $0.name == "applet" }?.file == "applet")
+        #expect(asFound.first { $0.name == "applet/..namedfork/rsrc/scpt:128" }?.file == "applet")
+        #expect(asFound.first { $0.name == "applet.rsrc/scpt:128" }?.file == "applet.rsrc")
+        #expect(asFound.allSatisfy { $0.file.map($0.name.hasPrefix) == true })
+    }
+
+    // The scripts of a file are given when the file was read. No file of a folder holds them.
+    var ofFile: [ContainedScript] = []
+    let file = try ScriptContainer(at: work.path("Mix/applet"), sorted: false) { ofFile.append($0) }
+    #expect(ofFile.map(\.name) == [".", "..namedfork/rsrc/scpt:128"])
+    #expect(file.scripts.map(\.name) == ofFile.map(\.name))
+    #expect(ofFile.allSatisfy { $0.file == nil })
+}
+
+/**
+ The main script of a folder is looked at before the walk. So a caller
+ that gives a bound still has the script that the system reads.
+ */
+@Test func `the main script of a folder is found before the others`() throws {
+    let work = try Workspace()
+    let demo = try TestData.bytes("demo.scpt")
+    try work.write(demo, to: "Demo.app/Contents/Resources/Scripts/main.scpt")
+    for index in 0 ..< 20 {
+        try work.write(demo, to: "Demo.app/A/\(index).scpt")
+    }
+    let some = try ScriptContainer(at: work.path("Demo.app"), maximumFiles: 3)
+    #expect(some.isCut)
+    #expect(some.defaultScript?.name == bundleScriptPath)
+    #expect(try some.defaultScript?.bytes() == demo)
+    #expect(try ScriptContainer(at: work.path("Demo.app")).scripts.count == 21)
+
+    // A link above the main file is not followed, as the walk does not follow it.
+    try work.write(demo, to: "Real/Scripts/main.scpt")
+    try FileManager.default.createDirectory(atPath: work.path("Linked.app/Contents"), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(atPath: work.path("Linked.app/Contents/Resources"), withDestinationPath: work.path("Real"))
+    #expect(try ScriptContainer(at: work.path("Linked.app")).scripts.isEmpty)
+}
+
+/**
+ A disk that does not tell `Main.scpt` from `main.scpt` finds the file
+ under the name of the main script, which it does not have. The file
+ is found one time, under the name that it has, and it is not the main
+ script: the library knows the main script by its exact name. A disk
+ that tells the two names apart gives the same.
+ */
+@Test func `a file with the name of the main script in another case is found one time`() throws {
+    let work = try Workspace()
+    let demo = try TestData.bytes("demo.scpt")
+    try work.write(demo, to: "Applet.scptd/Contents/Resources/Scripts/Main.scpt")
+    try work.write(demo, to: "Applet.scptd/Contents/Resources/001.scpt")
+    for sorted in [true, false] {
+        var given: [String] = []
+        let container = try ScriptContainer(at: work.path("Applet.scptd"), sorted: sorted) { given.append($0.name) }
+        let names = ["Contents/Resources/001.scpt", "Contents/Resources/Scripts/Main.scpt"]
+        #expect(container.scripts.map(\.name).sorted() == names)
+        #expect(given.sorted() == names)
+        #expect(!container.scripts.contains(where: \.isMain) && container.mainFile == nil)
+    }
+}
+
+/**
+ A caller stops the search of a folder: no other file is looked at,
+ and no other script is given.
+ */
+@Test func `the search of a folder stops when the caller asks`() throws {
+    let work = try Workspace()
+    let demo = try TestData.bytes("demo.scpt")
+    for index in 0 ..< 300 {
+        try work.write(demo, to: "Many/\(index).scpt")
+    }
+    for sorted in [false, true] {
+        var asked = 0
+        var given = 0
+        let some = try ScriptContainer(at: work.path("Many"), sorted: sorted, found: { _ in given += 1 }, isStopped: {
+            asked += 1
+            return asked > 40
+        })
+        #expect(asked == 41, "\(sorted)")
+        #expect(some.isCut, "\(sorted)")
+        // The folder itself is the first entry that is asked for.
+        #expect(some.scripts.count <= 39, "\(sorted)")
+        #expect(given <= some.scripts.count, "\(sorted)")
+    }
+    var given = 0
+    let all = try ScriptContainer(at: work.path("Many"), sorted: true, found: { _ in given += 1 }, isStopped: { false })
+    #expect(!all.isCut)
+    #expect(given == 300)
+}
+
+/**
  Makes a resource file with one resource of each type, number and
  data: see `ResourceFile` for the layout.
  */

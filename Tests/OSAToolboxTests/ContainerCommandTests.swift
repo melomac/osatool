@@ -76,7 +76,7 @@ import TestSupport
     #expect(!tree.output.contains("Error"))
 
     let list = runTool(["list", path])
-    #expect(list.output == "* AppleScript  212  scpt:128\n")
+    #expect(list.output == "* AppleScript       212  scpt:128\n")
     // The script alone is the same script.
     let alone = try runTool(["decompile", work.write(TestData.bytes("forks/hello-1.0.scpt"), to: "hello.scpt")])
     #expect(alone.output == source.output)
@@ -200,26 +200,31 @@ import TestSupport
     try work.write(demo, to: "Demo.app/Contents/Resources/Scripts/main.scpt")
     try work.write(TestData.bytes("jxa/hello.scpt"), to: "Demo.app/Contents/Resources/Scripts/helper.scpt")
     try work.write(TestData.bytes("forks/hello.rsrc"), to: "Demo.app/Contents/Resources/applet.rsrc")
-    let folder = runTool(["list", work.path("Demo.app")])
+    let folder = runTool(["list", "--sort", work.path("Demo.app")])
     #expect(folder.code == 0)
     #expect(folder.error.isEmpty)
     #expect(folder.output == """
-    * AppleScript  12722  Contents/Resources/Scripts/main.scpt
-      JavaScript     128  Contents/Resources/Scripts/helper.scpt
-      AppleScript    798  Contents/Resources/applet.rsrc/scpt:128
+    * AppleScript     12722  Contents/Resources/Scripts/main.scpt
+      JavaScript        128  Contents/Resources/Scripts/helper.scpt
+      AppleScript       798  Contents/Resources/applet.rsrc/scpt:128
 
     """)
+    // With no `--sort`, the lines come as the scripts are found: the main script first, then the others in any order.
+    let found = runTool(["list", work.path("Demo.app")])
+    #expect(found.code == 0)
+    #expect(found.output.hasPrefix("* AppleScript     12722  Contents/Resources/Scripts/main.scpt\n"))
+    #expect(found.output.split(separator: "\n").sorted() == folder.output.split(separator: "\n").sorted())
 
     // One script with no main one: it is the script that is read.
-    #expect(runTool(["list", work.path("Demo.app/Contents/Resources/applet.rsrc")]).output == "* AppleScript  798  scpt:128\n")
-    #expect(runTool(["list", TestData.url("demo.scpt").path]).output == "* AppleScript  12722  .\n")
-    #expect(runTool(["list", "-"], input: demo).output == "* AppleScript  12722  .\n")
+    #expect(runTool(["list", work.path("Demo.app/Contents/Resources/applet.rsrc")]).output == "* AppleScript       798  scpt:128\n")
+    #expect(runTool(["list", TestData.url("demo.scpt").path]).output == "* AppleScript     12722  .\n")
+    #expect(runTool(["list", "-"], input: demo).output == "* AppleScript     12722  .\n")
     // Several scripts with no main one: no star.
     try work.write([0xcf, 0xcf] + demo + [0, 0] + demo, to: "two")
-    #expect(runTool(["list", work.path("two")]).output == "  AppleScript  12722  0x2\n  AppleScript  12722  0x31b6\n")
+    #expect(runTool(["list", work.path("two")]).output == "  AppleScript     12722  0x2\n  AppleScript     12722  0x31b6\n")
     // A file that starts as a script is that script: what follows its first trailer is not searched.
     try work.write(demo + [0, 0] + demo, to: "one")
-    #expect(runTool(["list", work.path("one")]).output == "* AppleScript  25446  .\n")
+    #expect(runTool(["list", work.path("one")]).output == "* AppleScript     25446  .\n")
 
     for (arguments, input, name) in [(["list", work.path("missing")], [UInt8](), ""), (["list", "-"], Array("text".utf8), "standard input")] {
         let none = runTool(arguments, input: input)
@@ -260,6 +265,7 @@ import TestSupport
         #expect(help.output.contains("--script <name>"), "\(command)")
     }
     #expect(runTool(["list", "--help"]).output.contains("Print the name of each compiled script that a file or a folder holds."))
+    #expect(runTool(["list", "--help"]).output.contains("-S, --sort/--no-sort"))
 }
 
 /**
@@ -343,7 +349,7 @@ private func object(_ text: String) throws -> [String: Any] {
         + "\n==> \(bundleNames[1]) <==\n" + TestData.text("jxa/hello.js")
         + "\n==> \(bundleNames[2]) <==\n" + greetSource)
     #expect(all.error == "\(bundleNames[0]): \(main.error)")
-    let listed = runTool(["list", bundle]).output.split(separator: "\n")
+    let listed = runTool(["list", "--sort", bundle]).output.split(separator: "\n")
     #expect(listed.count == bundleNames.count)
     #expect(zip(listed, bundleNames).allSatisfy { $0.hasSuffix("  " + $1) })
 

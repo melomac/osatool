@@ -143,7 +143,7 @@ The tool has five commands:
 * `tree` prints what each byte of a compiled script is, as text or as
   JSON: see [Hex Fiend template][];
 * `list` prints the name of each compiled script that a file or a
-  folder holds;
+  folder holds, as soon as it finds it;
 * `terminology` reads the dictionaries of your applications, and
   lists or deletes what it read: see [Terminology][].
 
@@ -157,6 +157,7 @@ osatool decompile Example.scptd                # a script bundle, or an applet
 osatool decompile - < example.scpt             # standard input
 
 osatool list Example.app                       # every script that it holds
+osatool list --sort Example.app                # the same lines, in the order of the names
 osatool decompile --script 'Contents/Resources/Script Libraries/Tools.scpt' Example.app
 osatool decompile --all Example.app            # each script, after a line with its name
 

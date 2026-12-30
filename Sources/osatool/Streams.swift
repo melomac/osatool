@@ -266,7 +266,23 @@ extension Streams {
      search could not look at all of it.
      */
     func container(at path: String) throws -> ScriptContainer {
-        let container = try path == "-" ? ScriptContainer(data: self.readInput()) : ScriptContainer(at: path)
+        try self.container(at: path, sorted: false) { _ in }
+    }
+
+    /**
+     Finds the compiled scripts of the input as `container(at:)` does,
+     and gives each script to `found` as soon as it is known: see
+     `ScriptContainer.init(at:maximumFiles:sorted:found:)`. The notes
+     come after the last script.
+     */
+    func container(at path: String, sorted: Bool, found: (ContainedScript) -> Void) throws -> ScriptContainer {
+        let container: ScriptContainer
+        if path == "-" {
+            container = ScriptContainer(data: self.readInput())
+            container.scripts.forEach(found)
+        } else {
+            container = try ScriptContainer(at: path, sorted: sorted, found: found)
+        }
         if container.isCut {
             self.note("the search for compiled scripts stopped at a limit: \(Self.name(of: container)) can hold more of them")
         }
