@@ -182,32 +182,32 @@ Both sides are needed, because each one answers a different question:
 
 Each step of this loop changed the disassembler or the decompiler:
 
-| What was read, or tested                                             | What the tool gained                                                                       | Section                                                         |
-|----------------------------------------------------------------------|--------------------------------------------------------------------------------------------|-----------------------------------------------------------------|
-| the operation of each byte of code (`BCGetOperation`, `BCUndefined`) | the table of instructions, the bytes that do nothing, the bytes that stop the run          | [3.4](#34-instruction-set)                                      |
-| how the system runs the code (`UASExecute1`)                         | a listing that marks the code that is never reached, and an instruction inside another one | [5.1](#51-code-that-does-not-run-in-the-order-it-is-read)       |
-| the stack and the frames (`TGCStack`, `TUASFrameType`)               | a report for each statement that can run with other values than those printed              | [5.2](#52-code-that-does-not-run-with-the-values-that-are-read) |
-| the functions of the compiler, and many small scripts                | the shape of compiled code, which the tool uses to rebuild the blocks                      | [4.1](#41-blocks)                                               |
-| what the loader checks and empties (`FasLoad_SanitizeLoadedObject`)  | a tool that reads a file as the system loads it                                            | [5.4](#54-handlers-and-script-objects)                          |
-| how the compiler finds a value that it knows (`UASConstantFold`)     | the rule of `text` before a constant, for the word of any application                      | [1.5](#15-lists-records-and-blocks)                             |
-| the token that the lexer gives a word (`TASLexer::CheckIdentifier`)  | the forms of a reference where `text` and `reference` keep the code of the class           | [6.2](#62-a-word-that-names-a-property)                         |
-| how the compiler finds a word (`TTerminologyContext::FindTermOrCore`, `TASLexer::NextToken`) | the words of an application that keep their code inside its `tell` block | [6.2](#62-a-word-that-names-a-property)                         |
-| which of two terms with one name stays (`TTermEntry::ShouldReplaceTerm`), and which elements get a plural name (`TTermEntry::ScanNode`) | the second code of a word, which keeps its raw form, and the plural names of the value types | [6.2](#62-a-word-that-names-a-property)                         |
-| the longest word, which the lexer also takes after a keyword (`TASLexer::NextToken`) | a line that is read again as the lexer reads it, and a word that is then written another way | [6.2](#62-a-word-that-names-a-property)                         |
-| how the lexer makes a code from the characters of a raw form (`rawcode_t::rawcode_t`) | a raw form that compiles back for every byte that has a character, and a mark for a code with a control byte | [1.6](#16-identifiers)                                          |
-| the small scripts, compiled again from the printed source            | a source that compiles back to the same data                                               | [7.1](#71-two-checks)                                           |
+| What was read, or tested                                                                                                                | What the tool gained                                                                                         | Section                                                         |
+|-----------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------|
+| the operation of each byte of code (`BCGetOperation`, `BCUndefined`)                                                                    | the table of instructions, the bytes that do nothing, the bytes that stop the run                            | [3.4](#34-instruction-set)                                      |
+| how the system runs the code (`UASExecute1`)                                                                                            | a listing that marks the code that is never reached, and an instruction inside another one                   | [5.1](#51-code-that-does-not-run-in-the-order-it-is-read)       |
+| the stack and the frames (`TGCStack`, `TUASFrameType`)                                                                                  | a report for each statement that can run with other values than those printed                                | [5.2](#52-code-that-does-not-run-with-the-values-that-are-read) |
+| the functions of the compiler, and many small scripts                                                                                   | the shape of compiled code, which the tool uses to rebuild the blocks                                        | [4.1](#41-blocks)                                               |
+| what the loader checks and empties (`FasLoad_SanitizeLoadedObject`)                                                                     | a tool that reads a file as the system loads it                                                              | [5.4](#54-handlers-and-script-objects)                          |
+| how the compiler finds a value that it knows (`UASConstantFold`)                                                                        | the rule of `text` before a constant, for the word of any application                                        | [1.5](#15-lists-records-and-blocks)                             |
+| the token that the lexer gives a word (`TASLexer::CheckIdentifier`)                                                                     | the forms of a reference where `text` and `reference` keep the code of the class                             | [6.2](#62-a-word-that-names-a-property)                         |
+| how the compiler finds a word (`TTerminologyContext::FindTermOrCore`, `TASLexer::NextToken`)                                            | the words of an application that keep their code inside its `tell` block                                     | [6.2](#62-a-word-that-names-a-property)                         |
+| which of two terms with one name stays (`TTermEntry::ShouldReplaceTerm`), and which elements get a plural name (`TTermEntry::ScanNode`) | the second code of a word, which keeps its raw form, and the plural names of the value types                 | [6.2](#62-a-word-that-names-a-property)                         |
+| the longest word, which the lexer also takes after a keyword (`TASLexer::NextToken`)                                                    | a line that is read again as the lexer reads it, and a word that is then written another way                 | [6.2](#62-a-word-that-names-a-property)                         |
+| how the lexer makes a code from the characters of a raw form (`rawcode_t::rawcode_t`)                                                   | a raw form that compiles back for every byte that has a character, and a mark for a code with a control byte | [1.6](#16-identifiers)                                          |
+| the small scripts, compiled again from the printed source                                                                               | a source that compiles back to the same data                                                                 | [7.1](#71-two-checks)                                           |
 
 ## 1. File format
 
 ### 1.1 File types
 
-| File                      | What it holds                                                         |
-|---------------------------|-----------------------------------------------------------------------|
-| `.scpt`                   | one compiled script                                                   |
-| `.scpt`, run-only         | the same, saved with `osacompile -x`: Apple's tools refuse to open it |
-| `.scptd`, `.app` (applet) | a bundle with the script in `Contents/Resources/Scripts/main.scpt`    |
-| `.scpt`, JavaScript (JXA) | no bytecode: the source text itself, in a property list               |
-| a file with a resource fork | the script in a resource, as `osacompile -r scpt:128` writes it     |
+| File                        | What it holds                                                         |
+|-----------------------------|-----------------------------------------------------------------------|
+| `.scpt`                     | one compiled script                                                   |
+| `.scpt`, run-only           | the same, saved with `osacompile -x`: Apple's tools refuse to open it |
+| `.scptd`, `.app` (applet)   | a bundle with the script in `Contents/Resources/Scripts/main.scpt`    |
+| `.scpt`, JavaScript (JXA)   | no bytecode: the source text itself, in a property list               |
+| a file with a resource fork | the script in a resource, as `osacompile -r scpt:128` writes it       |
 
 A bundle can hold more scripts than its main one, and a script can be
 inside a file of another kind: see
@@ -557,17 +557,17 @@ The first byte of a **value block** is its class. The references that
 follow are its slots, numbered from 1: slot 0 holds no reference. These
 classes matter here:
 
-|  Class | What it is                                               | Slots that the system reads |
-|-------:|----------------------------------------------------------|-----------------------------|
-|      0 | the block of items of a list of class 4                  |                             |
-|      4 | a list given as a count and a block of items             | count, items                |
-|     15 | a script, or a script object                             | 0 to 4                      |
-| 16, 17 | a function                                               | 0 to 7                      |
-|     19 | `it`                                                     |                             |
-|     20 | `a reference to …`: slot 1 holds a stored reference      |                             |
-|     25 | a stored reference; also the line `use application id`   |                             |
-|    123 | a parameter with a type or a default value               | 0 to 3                      |
-|    177 | a text: slot 1 holds a byte string, the text in UTF-16   |                             |
+|  Class | What it is                                             | Slots that the system reads |
+|-------:|--------------------------------------------------------|-----------------------------|
+|      0 | the block of items of a list of class 4                |                             |
+|      4 | a list given as a count and a block of items           | count, items                |
+|     15 | a script, or a script object                           | 0 to 4                      |
+| 16, 17 | a function                                             | 0 to 7                      |
+|     19 | `it`                                                   |                             |
+|     20 | `a reference to …`: slot 1 holds a stored reference    |                             |
+|     25 | a stored reference; also the line `use application id` |                             |
+|    123 | a parameter with a type or a default value             | 0 to 3                      |
+|    177 | a text: slot 1 holds a byte string, the text in UTF-16 |                             |
 
 **Two kinds of list:** The language has two lists, and the file keeps
 them apart. A list in braces is a vector. A list in square brackets is
@@ -705,17 +705,17 @@ word `every` makes another kind too.
 
 A constant is an expression for which `UASConstantFold` gives a value:
 
-| Expression                                                         | Function                                   | Its value                                    |
-|--------------------------------------------------------------------|--------------------------------------------|----------------------------------------------|
-| a text, a number, `true`, `missing value`, `current application`   | `UASLiteral_ConstantFold`                  | the value itself                             |
-| the name of a class, an enumerator: `string`, `January`, `yes`     | `UASLiteral_ConstantFold`                  | the value itself                             |
-| `-5`, `-1.5`                                                       | `UASNegate_ConstantFold`                   | the number with the other sign               |
-| `("abc")`                                                          | `UASComment_ConstantFold`                  | the value of the expression inside           |
-| `class of "x"`, `text of "x"`                                      | `UASComponent_ConstantFold`                | the stored reference of the steps above      |
-| `application "Finder"`, `application "/path/Finder.app"`           | `UASIndexedElementExpression_ConstantFold` | the application                              |
-| `date "…"`, `alias "…"`, `POSIX file "/tmp"`                       | `UASIndexedElementExpression_ConstantFold` | raw data                                     |
-| `application id "com.apple.finder"`                                | `UASKeyedElementExpression_ConstantFold`   | the application                              |
-| `character id 65`, `string id 65`, `Unicode text id 65`            | `UASKeyedElementExpression_ConstantFold`   | the text of that character                   |
+| Expression                                                       | Function                                   | Its value                               |
+|------------------------------------------------------------------|--------------------------------------------|-----------------------------------------|
+| a text, a number, `true`, `missing value`, `current application` | `UASLiteral_ConstantFold`                  | the value itself                        |
+| the name of a class, an enumerator: `string`, `January`, `yes`   | `UASLiteral_ConstantFold`                  | the value itself                        |
+| `-5`, `-1.5`                                                     | `UASNegate_ConstantFold`                   | the number with the other sign          |
+| `("abc")`                                                        | `UASComment_ConstantFold`                  | the value of the expression inside      |
+| `class of "x"`, `text of "x"`                                    | `UASComponent_ConstantFold`                | the stored reference of the steps above |
+| `application "Finder"`, `application "/path/Finder.app"`         | `UASIndexedElementExpression_ConstantFold` | the application                         |
+| `date "…"`, `alias "…"`, `POSIX file "/tmp"`                     | `UASIndexedElementExpression_ConstantFold` | raw data                                |
+| `application id "com.apple.finder"`                              | `UASKeyedElementExpression_ConstantFold`   | the application                         |
+| `character id 65`, `string id 65`, `Unicode text id 65`          | `UASKeyedElementExpression_ConstantFold`   | the text of that character              |
 
 Every other expression has no value (`UASCommand_ConstantFold`): a
 variable, `me`, `it`, `AppleScript`, `result`, `pi`, a list, a record,
@@ -752,12 +752,12 @@ reference to an application with a plain name had `of me` in the
 source, and the tool prints it
 ([4.10](#410-values-that-the-compiler-stores-in-another-form)):
 
-| Source                                              | The value of the property           |
-|-----------------------------------------------------|-------------------------------------|
-| `a reference to application "Finder"`               | the application: no reference       |
-| `a reference to application "Finder" of me`         | class 24, with the script in slot 1 |
-| `a reference to application "/path/Finder.app"`     | class 24, with the script in slot 1 |
-| `a reference to application id "com.apple.finder"`  | class 25, with the script in slot 1 |
+| Source                                             | The value of the property           |
+|----------------------------------------------------|-------------------------------------|
+| `a reference to application "Finder"`              | the application: no reference       |
+| `a reference to application "Finder" of me`        | class 24, with the script in slot 1 |
+| `a reference to application "/path/Finder.app"`    | class 24, with the script in slot 1 |
+| `a reference to application id "com.apple.finder"` | class 25, with the script in slot 1 |
 
 The first byte of a **data block** is also its class. Bytes follow it,
 not references:
@@ -1193,11 +1193,11 @@ Every number has its high byte first. The comment of `ResourceFile` in
 This is what `osadecompile` answers for such a file. It was tried on
 macOS 27:
 
-| The file                                                             | `osadecompile`                                     |
-|----------------------------------------------------------------------|----------------------------------------------------|
-| no data, and the resource `scpt` 128 (AppleScript or JXA)            | `errOSADataFormatObsolete (-1758)`                 |
-| a compiled script as its data, and the resource `scpt` 128           | the same error: the script of the data is not printed |
-| a script in a resource with another number, or with another type     | the data is printed: the resource is not seen      |
+| The file                                                         | `osadecompile`                                        |
+|------------------------------------------------------------------|-------------------------------------------------------|
+| no data, and the resource `scpt` 128 (AppleScript or JXA)        | `errOSADataFormatObsolete (-1758)`                    |
+| a compiled script as its data, and the resource `scpt` 128       | the same error: the script of the data is not printed |
+| a script in a resource with another number, or with another type | the data is printed: the resource is not seen         |
 
 So one resource is enough to make `osadecompile` refuse a file whose
 data is a compiled script. This document does not say whether the system
@@ -1754,12 +1754,12 @@ a command (`count`, `log`, `beep`), `styled text` and
 
 ### 2.4 Names: four ways to reach a value
 
-| In the source             | Instruction       | How the value is found            |
-|---------------------------|-------------------|-----------------------------------|
-| a variable of the handler | `PushVariable n`  | by its number                     |
-| a global                  | `PushGlobal n`    | by its name, which is literal `n` |
+| In the source                                                                                             | Instruction                       | How the value is found                                        |
+|-----------------------------------------------------------------------------------------------------------|-----------------------------------|---------------------------------------------------------------|
+| a variable of the handler                                                                                 | `PushVariable n`                  | by its number                                                 |
+| a global                                                                                                  | `PushGlobal n`                    | by its name, which is literal `n`                             |
 | a name of an enclosing scope: a property, a handler, a script object, a variable of an enclosing function | `PushParentVariable depth, index` | by its position in that scope: `depth` 1 is the nearest scope |
-| a property of an object   | `MakeObjectAlias` | by a specifier made on the stack  |
+| a property of an object                                                                                   | `MakeObjectAlias`                 | by a specifier made on the stack                              |
 
 The runtime uses the number of a variable, not its name
 (`BCPushVariable`). The name is only stored **beside** the variable, in
@@ -2047,13 +2047,13 @@ block, or the one after:
 The record of **an object given by its place** (52) has a type that
 says how the source wrote the place:
 
-| Type | The source has                                              |
-|-----:|-------------------------------------------------------------|
-|    0 | the number after the class: `item 1 of x`                   |
-|    1 | a word before the class: `first item of x`                  |
-|  256 | `front` before the class: `front item of x`                 |
-|  257 | `back` before the class: `back item of x`                   |
-|  258 | a number with an ending before the class: `1st item of x`   |
+| Type | The source has                                            |
+|-----:|-----------------------------------------------------------|
+|    0 | the number after the class: `item 1 of x`                 |
+|    1 | a word before the class: `first item of x`                |
+|  256 | `front` before the class: `front item of x`               |
+|  257 | `back` before the class: `back item of x`                 |
+|  258 | a number with an ending before the class: `1st item of x` |
 
 The words are `first` to `tenth`, for the places 1 to 10, and `last`,
 for the place -1. `front` is the place 1, and `back` is the place -1.
@@ -2090,13 +2090,13 @@ its container, and the part is the class.
 The record of **a part with its container** (110) has a type that says
 how the source named the container:
 
-| Type | The source has | The record holds                   |
-|-----:|----------------|------------------------------------|
-|    0 | `name of x`    | the part, then the container       |
-|  256 | `name in x`    | the same                           |
-|    3 | `x's name`     | the same                           |
-|    1 | `my name`      | the part, then a record of `me`    |
-|    2 | `its name`     | the part, then a record of `it`    |
+| Type | The source has | The record holds                |
+|-----:|----------------|---------------------------------|
+|    0 | `name of x`    | the part, then the container    |
+|  256 | `name in x`    | the same                        |
+|    3 | `x's name`     | the same                        |
+|    1 | `my name`      | the part, then a record of `me` |
+|    2 | `its name`     | the part, then a record of `it` |
 
 The record of `me` (102) and the record of `it` (103) have the offsets
 of their own instruction, `PushMe` or `PushIt`. `my q's name` is a
@@ -2341,14 +2341,14 @@ the instruction takes from the values that it leaves.
 
 #### Operators
 
-| Byte  | Name                                                    | Stack                  |
-|-------|---------------------------------------------------------|------------------------|
-| 0–8   | `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual`, `StartsWith`, `EndsWith`, `Contains` | a b → value |
-| 30–37 | `Add`, `Subtract`, `Multiply`, `Divide`, `Quotient`, `Remainder`, `Power`, `Concatenate` | a b → value |
-| 38    | `Coerce`: `value as type`                               | value type → value     |
-| 39    | `Negate`                                                | value → value          |
-| 11    | `Not`                                                   | value → value          |
-| 9, 10 | `And`, `Or`, with a branch to the end of the right side | left → left, or left → |
+| Byte  | Name                                                                                                                          | Stack                  |
+|-------|-------------------------------------------------------------------------------------------------------------------------------|------------------------|
+| 0–8   | `Equal`, `NotEqual`, `GreaterThan`, `GreaterThanOrEqual`, `LessThan`, `LessThanOrEqual`, `StartsWith`, `EndsWith`, `Contains` | a b → value            |
+| 30–37 | `Add`, `Subtract`, `Multiply`, `Divide`, `Quotient`, `Remainder`, `Power`, `Concatenate`                                      | a b → value            |
+| 38    | `Coerce`: `value as type`                                                                                                     | value type → value     |
+| 39    | `Negate`                                                                                                                      | value → value          |
+| 11    | `Not`                                                                                                                         | value → value          |
+| 9, 10 | `And`, `Or`, with a branch to the end of the right side                                                                       | left → left, or left → |
 
 `And` and `Or` jump over their right side when the left side is enough
 to decide the result. In that case (`left → left`), the left side stays
@@ -2357,18 +2357,18 @@ is removed, and the right side then makes the value.
 
 #### Data
 
-| Byte    | Name                     | Operands | Stack                            | What it does                               |
-|---------|--------------------------|----------|----------------------------------|--------------------------------------------|
-| 40, 69  | `GetData`                |          | value → value                    | the value of an AppleScript reference      |
-| 70      | `SetData`                |          | a b → value                      | `set` on such a reference: the value stays |
-| 71      | `CopyData`               |          | a b → result                     | `copy`                                     |
-| 81      | `Clone`                  |          | value → value                    | a copy of a value                          |
-| 17      | `ObjectAliasQuote`       |          | value → value                    | `a reference to …`                         |
-| 118     | `MakeVector`             |          | items… count → value             | a list of `count` items: `{a, b}`          |
-| 13      | `MakeList`               |          | items… count → value             | a linked list of `count` items: `[a, b]`   |
-| 14      | `MakeRecord`             |          | labels and values… count → value | `count` is twice the number of fields      |
-| 44–55   | `MakeObjectAlias`        |          | 1 to 4 values → value            | an object specifier: see below             |
-| 56–68   | `MakeComp`               |          | a b → value                      | a test inside `whose`                      |
+| Byte   | Name               | Operands | Stack                            | What it does                               |
+|--------|--------------------|----------|----------------------------------|--------------------------------------------|
+| 40, 69 | `GetData`          |          | value → value                    | the value of an AppleScript reference      |
+| 70     | `SetData`          |          | a b → value                      | `set` on such a reference: the value stays |
+| 71     | `CopyData`         |          | a b → result                     | `copy`                                     |
+| 81     | `Clone`            |          | value → value                    | a copy of a value                          |
+| 17     | `ObjectAliasQuote` |          | value → value                    | `a reference to …`                         |
+| 118    | `MakeVector`       |          | items… count → value             | a list of `count` items: `{a, b}`          |
+| 13     | `MakeList`         |          | items… count → value             | a linked list of `count` items: `[a, b]`   |
+| 14     | `MakeRecord`       |          | labels and values… count → value | `count` is twice the number of fields      |
+| 44–55  | `MakeObjectAlias`  |          | 1 to 4 values → value            | an object specifier: see below             |
+| 56–68  | `MakeComp`         |          | a b → value                      | a test inside `whose`                      |
 
 The byte of `MakeObjectAlias` gives the form of the specifier:
 
@@ -3230,12 +3230,12 @@ Where the source uses such a word for a command, the compiler sends the
 command to what the line names. It does that with a `tell` block that
 is not in the source:
 
-| `use` line                              | In the source        | The target of the added block       |
-|-----------------------------------------|----------------------|-------------------------------------|
-| `use scripting additions`               | `ASCII number c`     | `current application`               |
-| `use application "Finder"`              | `reveal x`           | `application "Finder"`              |
-| `use application id "com.apple.finder"` | `reveal x`           | `application id "com.apple.finder"` |
-| `use script "Tools"`                    | `frobnicate 3`       | `script "Tools"`                    |
+| `use` line                              | In the source    | The target of the added block       |
+|-----------------------------------------|------------------|-------------------------------------|
+| `use scripting additions`               | `ASCII number c` | `current application`               |
+| `use application "Finder"`              | `reveal x`       | `application "Finder"`              |
+| `use application id "com.apple.finder"` | `reveal x`       | `application id "com.apple.finder"` |
+| `use script "Tools"`                    | `frobnicate 3`   | `script "Tools"`                    |
 
 ```
  ASCII number c           PushLiteral «current application»
@@ -3430,16 +3430,16 @@ An item is not always a property of the object. `osacompile` was asked
 for 5,130 lists and records of this form, and it compiled 4,615 of
 them. What the compiler writes for an item, after `Dup`:
 
-| The item in the source                      | Code of the item                         | What the item is                |
-|---------------------------------------------|------------------------------------------|---------------------------------|
-| `length`, `word 1`, `tab`, `y`              | the code of the part, with no container  | a part of the copy              |
-| `name of word 1`, `(length of y)`           | the same, one part after the other       | a part of a part                |
-| `it`                                        | nothing                                  | the copy itself                 |
-| `beginning`, `word before it`               | `MakeObjectAlias`                        | a place in the copy             |
-| `text 1 thru it`, `word 1 whose length > 2` | the code of the range or of the filter   | a range or a filter of the copy |
-| `{it, length}`, `{a:it}`                    | the same form again, with its own `Pop`  | a list or a record of parts     |
-| `count`, `count words`, `current date`      | `Push0`, `MessageSend`                   | a command that gets the copy    |
-| `f(it, y)`, `g to y`                        | the arguments, then the call             | a handler that gets the copy    |
+| The item in the source                      | Code of the item                        | What the item is                |
+|---------------------------------------------|-----------------------------------------|---------------------------------|
+| `length`, `word 1`, `tab`, `y`              | the code of the part, with no container | a part of the copy              |
+| `name of word 1`, `(length of y)`           | the same, one part after the other      | a part of a part                |
+| `it`                                        | nothing                                 | the copy itself                 |
+| `beginning`, `word before it`               | `MakeObjectAlias`                       | a place in the copy             |
+| `text 1 thru it`, `word 1 whose length > 2` | the code of the range or of the filter  | a range or a filter of the copy |
+| `{it, length}`, `{a:it}`                    | the same form again, with its own `Pop` | a list or a record of parts     |
+| `count`, `count words`, `current date`      | `Push0`, `MessageSend`                  | a command that gets the copy    |
+| `f(it, y)`, `g to y`                        | the arguments, then the call            | a handler that gets the copy    |
 
 A word in this place is the name of a part: `tab` is a property of the
 copy here, and so is the name `y` of a variable. In `f(it, y)`, the
@@ -3527,14 +3527,14 @@ end between `GCSwap` and the last `MakeObjectAlias`. What the compiler
 writes for an end depends on what the end is. `osacompile` was asked
 for 2,178 pairs of ends, inside a `tell` block:
 
-| The end in the source                   | Code of the end                          | What the end is                     |
-|-----------------------------------------|------------------------------------------|-------------------------------------|
-| `3`, `y`, `(length of x)`, `(get tab)`  | `Pop`, then the code of the value        | a value: the copy is removed        |
-| `word 2`, `length`, `(its length)`      | the code of the part, with no container  | a part of the copy                  |
-| `it`                                    | nothing                                  | the copy itself                     |
-| `(get it)`                              | `Pop`, `PushIt`                          | the target of the `tell` block      |
-| `tab`, `pi`, `(tab)`, `«property ret »` | `PushGlobal`                             | a global of the language: no `Pop`  |
-| `return`, a global of the script        | `Pop`, `PushGlobal`                      | a value                             |
+| The end in the source                   | Code of the end                         | What the end is                    |
+|-----------------------------------------|-----------------------------------------|------------------------------------|
+| `3`, `y`, `(length of x)`, `(get tab)`  | `Pop`, then the code of the value       | a value: the copy is removed       |
+| `word 2`, `length`, `(its length)`      | the code of the part, with no container | a part of the copy                 |
+| `it`                                    | nothing                                 | the copy itself                    |
+| `(get it)`                              | `Pop`, `PushIt`                         | the target of the `tell` block     |
+| `tab`, `pi`, `(tab)`, `«property ret »` | `PushGlobal`                            | a global of the language: no `Pop` |
+| `return`, a global of the script        | `Pop`, `PushGlobal`                     | a value                            |
 
 So inside a range, a part with no container is a part of the container
 of the range, and `it` is this container. The tool prints an end as
@@ -3955,12 +3955,12 @@ prints. In the tool:
 
 In short:
 
-| What is not as a compiler writes it | What `decompile` prints | In the JSON of `disassemble` |
-|-------------------------------------|-------------------------|------------------------------|
-| **the order:** a jump that ends no block, or a branch into another instruction | the first line `-- the jumps of this code are not those a compiler writes: it may not run in the order printed`; the jump as `«jump to label 1»`; the statements that are never reached as comments | `findings` with `"kind": "order"`, `unreachable`, `hidden_instructions` |
-| **the values:** a value kept from one statement for a later statement, or a count that is not written in the code | the first line `-- the values of this code are not kept as a compiler keeps them: a statement may not run with the values printed` | `findings` with `"kind": "values"` |
-| **the stored source:** the source that an editable script keeps is not the source of its code, or a comment is made to be read as code | the code, with the comments of the file printed so that they stay comments; a diagnostic for a comment that no compiler stores | |
-| **the rest:** names, handlers, script objects, targets, scripts carried as data, characters that hide text, a file in two languages | a source that says what runs, and a diagnostic for each case | |
+| What is not as a compiler writes it                                                                                                    | What `decompile` prints                                                                                                                                                                             | In the JSON of `disassemble`                                            |
+|----------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------|
+| **the order:** a jump that ends no block, or a branch into another instruction                                                         | the first line `-- the jumps of this code are not those a compiler writes: it may not run in the order printed`; the jump as `«jump to label 1»`; the statements that are never reached as comments | `findings` with `"kind": "order"`, `unreachable`, `hidden_instructions` |
+| **the values:** a value kept from one statement for a later statement, or a count that is not written in the code                      | the first line `-- the values of this code are not kept as a compiler keeps them: a statement may not run with the values printed`                                                                  | `findings` with `"kind": "values"`                                      |
+| **the stored source:** the source that an editable script keeps is not the source of its code, or a comment is made to be read as code | the code, with the comments of the file printed so that they stay comments; a diagnostic for a comment that no compiler stores                                                                      |                                                                         |
+| **the rest:** names, handlers, script objects, targets, scripts carried as data, characters that hide text, a file in two languages    | a source that says what runs, and a diagnostic for each case                                                                                                                                        |                                                                         |
 
 In a handler whose order or values are not those of a compiler,
 `--pass strings` follows no variable.
@@ -5121,13 +5121,13 @@ that the compiler reads as something else when the word is alone. The
 compiler was asked for each of the 215 words of the language table,
 with `its` and without:
 
-| The word alone                 | Words                                                    | The tool prints |
-|--------------------------------|----------------------------------------------------------|-----------------|
-| the property of the target     | `name`, `length`, `contents`, `version` and 47 others    | `name`          |
-| a class that has a plural name | `class`, `item`, `date` and 18 others                    | `its class`     |
-| a class with no plural name    | `window`, `month`, `missing value`, `January`: 125 words | `its month`     |
-| a global of AppleScript        | `pi`, `tab`, `space`, `quote`, `return`, `linefeed`, `result`, `minutes`, `hours`, `days`, `weeks`, `AppleScript` | `its pi` |
-| the property, but not after `return` | `key`, `key kind`                                  | `its key`       |
+| The word alone                       | Words                                                                                                             | The tool prints |
+|--------------------------------------|-------------------------------------------------------------------------------------------------------------------|-----------------|
+| the property of the target           | `name`, `length`, `contents`, `version` and 47 others                                                             | `name`          |
+| a class that has a plural name       | `class`, `item`, `date` and 18 others                                                                             | `its class`     |
+| a class with no plural name          | `window`, `month`, `missing value`, `January`: 125 words                                                          | `its month`     |
+| a global of AppleScript              | `pi`, `tab`, `space`, `quote`, `return`, `linefeed`, `result`, `minutes`, `hours`, `days`, `weeks`, `AppleScript` | `its pi`        |
+| the property, but not after `return` | `key`, `key kind`                                                                                                 | `its key`       |
 
 In a handler that has a variable with the same word, the word alone is
 that variable, so the property keeps `its`: `its name`
@@ -5221,12 +5221,12 @@ gives each word one token (`TASLexer::CheckIdentifier`), and the
 grammar has the token of a class name in every form of a reference.
 The token comes from what the word is:
 
-| The word is                    | Token                    | Examples                |
-|--------------------------------|--------------------------|-------------------------|
-| a keyword of the dialect       | its own token            | `text`, `reference`     |
-| a class                        | 81, `class name`         | `item`, `string`        |
-| the plural name of a class     | 757, `plural class name` | `items`, `styled text`  |
-| a property                     | 84, `property`           | `name`, `key`           |
+| The word is                | Token                    | Examples               |
+|----------------------------|--------------------------|------------------------|
+| a keyword of the dialect   | its own token            | `text`, `reference`    |
+| a class                    | 81, `class name`         | `item`, `string`       |
+| the plural name of a class | 757, `plural class name` | `items`, `styled text` |
+| a property                 | 84, `property`           | `name`, `key`          |
 
 The lexer looks among the keywords before it looks in the
 dictionaries. Only the name of a parameter of the command that is
@@ -5286,13 +5286,13 @@ class, a property, an enumerator (`TTermEntry::ShouldReplaceTerm`). So
 inside the block a word has one reading, and it is the reading of the
 application:
 
-| In the dictionary of the application        | Word                      | The compiler reads the word as  |
-|---------------------------------------------|---------------------------|---------------------------------|
-| a `class`, a `record-type`, a `value-type`  | `folder`, `RGB color`     | the class                       |
-| a `property` or `contents`, and no class    | `desktop`, `startup disk` | the property                    |
-| a class and a property with one name        | `color` in TextEdit       | the class                       |
-| the plural name of a class                  | `folders`                 | every object of the class       |
-| a command                                   | `keystroke`               | the command                     |
+| In the dictionary of the application       | Word                      | The compiler reads the word as |
+|--------------------------------------------|---------------------------|--------------------------------|
+| a `class`, a `record-type`, a `value-type` | `folder`, `RGB color`     | the class                      |
+| a `property` or `contents`, and no class   | `desktop`, `startup disk` | the property                   |
+| a class and a property with one name       | `color` in TextEdit       | the class                      |
+| the plural name of a class                 | `folders`                 | every object of the class      |
+| a command                                  | `keystroke`               | the command                    |
 
 The compiler sorts the elements of a definition file in this way
 (`TTerminology::ScanScriptingDefinition`, `TTermEntry::DoSubNodes`), and
@@ -5370,12 +5370,12 @@ Apple's tools print the word in each of these cases
 **A word with two codes:** A dictionary can give one word to two
 codes:
 
-| In the dictionary                                  | Word                                       | First code | Second code |
-|----------------------------------------------------|--------------------------------------------|------------|-------------|
-| a `synonym` element with a code                    | `desktop pictures folder` in System Events | `dtp$`     | `dtpQ`      |
-| two enumerators of two enumerations                | `light` in System Events                   | `ftsslite` | `dystlite`  |
-| an enumerator, and one of a file that is included  | `standard` in System Events                | `enumlwst` | `ftssstnd`  |
-| two enumerators of Standard Additions              | `frontmost application`                    | `appfegfp` | `afdmegfp`  |
+| In the dictionary                                 | Word                                       | First code | Second code |
+|---------------------------------------------------|--------------------------------------------|------------|-------------|
+| a `synonym` element with a code                   | `desktop pictures folder` in System Events | `dtp$`     | `dtpQ`      |
+| two enumerators of two enumerations               | `light` in System Events                   | `ftsslite` | `dystlite`  |
+| an enumerator, and one of a file that is included | `standard` in System Events                | `enumlwst` | `ftssstnd`  |
+| two enumerators of Standard Additions             | `frontmost application`                    | `appfegfp` | `afdmegfp`  |
 
 Between two terms of one kind with one name, the table of names keeps
 the first one of the file (`TTermEntry::ShouldReplaceTerm`). So the
@@ -5452,13 +5452,13 @@ knows in every place of a line, also after a keyword
 (`TASLexer::NextToken`). So a word that the tool prints after another
 word can be read with that word, as one longer word:
 
-| Printed line                                  | The compiler reads                                 | What the compiler does                                                    |
-|-----------------------------------------------|----------------------------------------------------|---------------------------------------------------------------------------|
-| `return key of x`                             | `return key`, an enumerator of the language        | `Can’t get return key of x. Access not allowed.`                          |
-| `set y to nearest`                            | `to nearest`, an enumerator of Standard Additions  | `A application constant or consideration can’t go after this identifier.` |
-| `if not arranged then`, in a block for Finder | `not arranged`, an enumerator of Finder            | it compiles the line to another code                                      |
-| `on styles()`                                 | `on styles`, a property of the language            | `A “(” can’t go after this property.`                                     |
-| `script code`                                 | `script code`, a property of the language          | `Expected end of line, etc. but found “script”.`, at `end script`         |
+| Printed line                                  | The compiler reads                                | What the compiler does                                                    |
+|-----------------------------------------------|---------------------------------------------------|---------------------------------------------------------------------------|
+| `return key of x`                             | `return key`, an enumerator of the language       | `Can’t get return key of x. Access not allowed.`                          |
+| `set y to nearest`                            | `to nearest`, an enumerator of Standard Additions | `A application constant or consideration can’t go after this identifier.` |
+| `if not arranged then`, in a block for Finder | `not arranged`, an enumerator of Finder           | it compiles the line to another code                                      |
+| `on styles()`                                 | `on styles`, a property of the language           | `A “(” can’t go after this property.`                                     |
+| `script code`                                 | `script code`, a property of the language         | `Expected end of line, etc. but found “script”.`, at `end script`         |
 
 The part of the printer that writes a word does not know the word
 before it. So the tool reads each line again once it is printed, as the
@@ -5592,17 +5592,17 @@ tool reads the `.sdef` files first, then the script suites.
 **An `.sdef` file** is XML: the text that `/usr/bin/sdef` prints. These
 elements give words:
 
-| Element                                            | What it gives                                                 |
-|----------------------------------------------------|---------------------------------------------------------------|
-| `command`, with `name` and `code`                  | a command: the code is an event class and an event identifier |
-| `direct-parameter`, in a command                   | the command has a direct parameter                            |
-| `parameter`, with `name`, `code` and `type`        | a labeled parameter of the command                            |
-| `class`, `record-type`, `value-type`               | a word for a class, with `name` and `code`                    |
-| `property`, `contents`, with `name` and `code`     | a word for a property                                         |
-| `synonym`, with a `code` and no `name`             | a second code for the word of the element that holds it       |
-| `enumeration`, with a `code`                       | the first half of the code of its enumerators                 |
-| `enumerator`, with `name` and `code`               | an enumerator                                                 |
-| `xi:include`, with `href`                          | suites that come from another file                            |
+| Element                                        | What it gives                                                 |
+|------------------------------------------------|---------------------------------------------------------------|
+| `command`, with `name` and `code`              | a command: the code is an event class and an event identifier |
+| `direct-parameter`, in a command               | the command has a direct parameter                            |
+| `parameter`, with `name`, `code` and `type`    | a labeled parameter of the command                            |
+| `class`, `record-type`, `value-type`           | a word for a class, with `name` and `code`                    |
+| `property`, `contents`, with `name` and `code` | a word for a property                                         |
+| `synonym`, with a `code` and no `name`         | a second code for the word of the element that holds it       |
+| `enumeration`, with a `code`                   | the first half of the code of its enumerators                 |
+| `enumerator`, with `name` and `code`           | an enumerator                                                 |
+| `xi:include`, with `href`                      | suites that come from another file                            |
 
 * **First and last:** Inside one file, a code keeps the first word that
   it gets, and a command keeps its last definition.
@@ -6109,28 +6109,28 @@ end repeat
 The tool also takes the words of an expression, where two ways to
 write it are the same code:
 
-| The author wrote                                             | From the code alone, the tool prints |
-|--------------------------------------------------------------|--------------------------------------|
-| `first item of x`, `tenth item of x`                         | `item 1 of x`, `item 10 of x`        |
-| `last item of x`                                             | `item -1 of x`                       |
-| `2nd item of x`, `11th item of x`                            | `item 2 of x`, `item 11 of x`        |
-| `front window`, `back window`                                | `window 1`, `window -1`              |
-| `items of x`                                                 | `every item of x`                    |
-| `x's name`, `name in x`                                      | `name of x`                          |
-| `my name`                                                    | `name of me`                         |
-| `its name`, in a `tell` block                                | `name`                               |
-| `a is b`, `a is equal to b`                                  | `a = b`                              |
-| `a is not b`, `a is not equal to b`                          | `a ≠ b`                              |
-| `a is less than b`, `a comes before b`                       | `a < b`                              |
-| `a is greater than b`, `a comes after b`                     | `a > b`                              |
-| `a is less than or equal to b`, `a does not come after b`    | `a ≤ b`                              |
-| `a is greater than or equal to b`, `a does not come before b`| `a ≥ b`                              |
-| `a is not greater than b`, `a is not less than b`            | `a ≤ b`, `a ≥ b`                     |
-| `a begins with b`                                            | `a starts with b`                    |
-| `a is in b`                                                  | `b contains a`                       |
-| `a does not contain b`, `a is not in b`                      | `not (a contains b)`, `not (b contains a)` |
-| `a does not start with b`, `a does not end with b`           | `not (a starts with b)`, `not (a ends with b)` |
-| `the x`                                                      | `x`                                  |
+| The author wrote                                              | From the code alone, the tool prints           |
+|---------------------------------------------------------------|------------------------------------------------|
+| `first item of x`, `tenth item of x`                          | `item 1 of x`, `item 10 of x`                  |
+| `last item of x`                                              | `item -1 of x`                                 |
+| `2nd item of x`, `11th item of x`                             | `item 2 of x`, `item 11 of x`                  |
+| `front window`, `back window`                                 | `window 1`, `window -1`                        |
+| `items of x`                                                  | `every item of x`                              |
+| `x's name`, `name in x`                                       | `name of x`                                    |
+| `my name`                                                     | `name of me`                                   |
+| `its name`, in a `tell` block                                 | `name`                                         |
+| `a is b`, `a is equal to b`                                   | `a = b`                                        |
+| `a is not b`, `a is not equal to b`                           | `a ≠ b`                                        |
+| `a is less than b`, `a comes before b`                        | `a < b`                                        |
+| `a is greater than b`, `a comes after b`                      | `a > b`                                        |
+| `a is less than or equal to b`, `a does not come after b`     | `a ≤ b`                                        |
+| `a is greater than or equal to b`, `a does not come before b` | `a ≥ b`                                        |
+| `a is not greater than b`, `a is not less than b`             | `a ≤ b`, `a ≥ b`                               |
+| `a begins with b`                                             | `a starts with b`                              |
+| `a is in b`                                                   | `b contains a`                                 |
+| `a does not contain b`, `a is not in b`                       | `not (a contains b)`, `not (b contains a)`     |
+| `a does not start with b`, `a does not end with b`            | `not (a starts with b)`, `not (a ends with b)` |
+| `the x`                                                       | `x`                                            |
 
 The record of such an expression says which words the source has, and
 where the code of the expression ends ([2.6](#26-the-stored-source)).
@@ -6229,18 +6229,18 @@ as the text with no form ([10.6](#106-tests)).
 What the tool still prints in the form of the code, from an editable
 script too:
 
-| The author wrote                          | The tool prints                    |
-|-------------------------------------------|------------------------------------|
-| parentheses that the code does not need   | no parentheses                     |
-| a line that goes on, with `¬`             | one line                           |
-| `count of x`                              | `count x`                          |
-| `items 1 through 2 of x`                  | `items 1 thru 2 of x`              |
-| `window in front of window 2`             | `window before window 2`           |
-| `every file of x where its name is "a"`   | `every file of x whose name is "a"`|
-| `f(1) of x`                               | `x's f(1)`                         |
-| `my name of x`, `x's (item y)`            | `name of my x`, `x's item y`       |
-| `not the x`                               | `not x`                            |
-| `its name`, in the test of a filter       | `name`                             |
+| The author wrote                        | The tool prints                     |
+|-----------------------------------------|-------------------------------------|
+| parentheses that the code does not need | no parentheses                      |
+| a line that goes on, with `¬`           | one line                            |
+| `count of x`                            | `count x`                           |
+| `items 1 through 2 of x`                | `items 1 thru 2 of x`               |
+| `window in front of window 2`           | `window before window 2`            |
+| `every file of x where its name is "a"` | `every file of x whose name is "a"` |
+| `f(1) of x`                             | `x's f(1)`                          |
+| `my name of x`, `x's (item y)`          | `name of my x`, `x's item y`        |
+| `not the x`                             | `not x`                             |
+| `its name`, in the test of a filter     | `name`                              |
 
 The compiler itself writes one comment. For `it's name`, it stores
 `its name` and the comment `-- Grammar Police`, in the middle of the
@@ -7161,25 +7161,25 @@ program that uses the library sees one module.
 A program that uses the library calls one function, and reads the
 result:
 
-| Name                       | What it is                                                                   |
-|----------------------------|------------------------------------------------------------------------------|
-| `decompile(_:options:)`    | bytes or `Data` → `DecompileResult`                                          |
-| `disassemble(_:options:)`  | bytes or `Data` → `Disassembly` (`text()`, `json()`)                         |
-| `DecompileOptions`         | `strict`, `disableEmbeddedUnwrap`, `forceEmbeddedUnwrap`, `limits`, `terminology`, `passes`, `comments` |
-| `DecompilePass`            | a pass to run on the tree: `strings`                                         |
+| Name                       | What it is                                                                                                                                                                                            |
+|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `decompile(_:options:)`    | bytes or `Data` → `DecompileResult`                                                                                                                                                                   |
+| `disassemble(_:options:)`  | bytes or `Data` → `Disassembly` (`text()`, `json()`)                                                                                                                                                  |
+| `DecompileOptions`         | `strict`, `disableEmbeddedUnwrap`, `forceEmbeddedUnwrap`, `limits`, `terminology`, `passes`, `comments`                                                                                               |
+| `DecompilePass`            | a pass to run on the tree: `strings`                                                                                                                                                                  |
 | `DecompileResult`          | `source` (a `String`), `sourceData` (`Data`, UTF-8), `tokens()`, `readTokens(_:)`, `diagnostics`, `embedded`, `holdsUnopenedScript`, `omitsOuterCode`, `inputIsDataAlone`, `language`, `commentCount` |
-| `ScriptLanguage`           | the language of a script: `appleScript`, `javaScript`                        |
-| `SourceToken`              | one piece of the source text: its `kind`, and its `range` in the bytes of `sourceData` |
-| `DisassembleOptions`       | `strict`, `limits`, `terminology`                                            |
-| `DisassemblyFunction`      | one handler of a `Disassembly`: its name, its `instructions`, its `findings` |
-| `DisassemblyInstruction`   | one instruction: its `offset`, `mnemonic`, `operands` and `annotations`      |
-| `DisassemblyOperand`       | one operand of an instruction: its `kind` and its `value`                    |
-| `DisassemblyFinding`       | a place where the listing can mislead a reader: `offset`, `message`, `kind`  |
-| `Diagnostic`               | a problem the tool recovered from                                            |
-| `Limits`                   | upper bounds for a damaged or hostile file                                   |
-| `ScriptingTerminology`     | the dictionaries: built in, saved, or learned                                |
-| `HiddenCharacter`          | a character of a source text that a reader does not see as it is: `read(_:shown:hidden:)`, `count(in:)`, `marked(_:)` |
-| `StrictDecompilationError` | thrown in strict mode when the source was made with diagnostics: it has both |
+| `ScriptLanguage`           | the language of a script: `appleScript`, `javaScript`                                                                                                                                                 |
+| `SourceToken`              | one piece of the source text: its `kind`, and its `range` in the bytes of `sourceData`                                                                                                                |
+| `DisassembleOptions`       | `strict`, `limits`, `terminology`                                                                                                                                                                     |
+| `DisassemblyFunction`      | one handler of a `Disassembly`: its name, its `instructions`, its `findings`                                                                                                                          |
+| `DisassemblyInstruction`   | one instruction: its `offset`, `mnemonic`, `operands` and `annotations`                                                                                                                               |
+| `DisassemblyOperand`       | one operand of an instruction: its `kind` and its `value`                                                                                                                                             |
+| `DisassemblyFinding`       | a place where the listing can mislead a reader: `offset`, `message`, `kind`                                                                                                                           |
+| `Diagnostic`               | a problem the tool recovered from                                                                                                                                                                     |
+| `Limits`                   | upper bounds for a damaged or hostile file                                                                                                                                                            |
+| `ScriptingTerminology`     | the dictionaries: built in, saved, or learned                                                                                                                                                         |
+| `HiddenCharacter`          | a character of a source text that a reader does not see as it is: `read(_:shown:hidden:)`, `count(in:)`, `marked(_:)`                                                                                 |
+| `StrictDecompilationError` | thrown in strict mode when the source was made with diagnostics: it has both                                                                                                                          |
 
 The result gives the source in two forms:
 
@@ -7235,27 +7235,27 @@ it. This branch is not pushed to the public repository: on the other
 branches, these names have the access level `package`, or they are not
 there.
 
-| Name                                    | What the app reads of it                                                      |
-|-----------------------------------------|-------------------------------------------------------------------------------|
-| `ScriptContainer`                       | the scripts of a file or of a bundle: `init(examining:)`, `init(at:maximumFiles:)`, `scripts`, `defaultScript`, `isCut` |
-| `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                  |
-| `DecompileResult`                       | `codePlaces`, `declarationPlaces`, `scriptRange`, `isRunOnly`                 |
-| `carriedScripts(of:options:)`           | bytes → `CarriedScript`: the script, with the scripts that it carries as data |
-| `CarriedScript`                         | one of them: `size`, `language`, `carried`, `opened`, `isDataAlone`, `isCut`  |
-| `DecompileOptions.carriedPath`          | the one of them to read, by its place in the tree                             |
-| `CodePlace`                             | a part of the source and its code: `kind`, `source`, `function`, `code`, `bytes` ([10.3](#103-how-decompile-works)) |
-| `DeclarationPlace`                      | a property, a `use` line or a line of a script object, and where the file stores it: `source`, `slots`, `block` ([10.3](#103-how-decompile-works)) |
-| `DisassemblyFunction`                   | `codeOffset`: where the code of the function is in the file                   |
-| `Disassembly`                           | `readTokens(_:)`: the parts of the listing, each with its kind ([10.2](#102-how-disassemble-works)) |
-| `templateTree(_:)`                      | bytes → `TemplateTree` ([10.9](#109-how-tree-works))                          |
-| `TemplateTree`                          | `nodes`, `count`, `error`, `path(to:)`, `preview(of:in:)`                     |
-| `TemplateNode`                          | one line of the tree: `label`, `value`, `range`, `children`, `isSection`, `isCollapsed` |
-| `TemplateSyntax`                        | the kinds of the text of a line: `label(_:)`, `value(_:label:)`, `Piece`      |
-| `sourceTokens(_:language:terminology:)` | a source text that is no compiled script → `[SourceToken]`                    |
-| `wrappedText(atPath:)`, `WrappedText`   | the data of a file where a source text can be: its `name`, its `bytes`        |
+| Name                                    | What the app reads of it                                                                                                                                                |
+|-----------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ScriptContainer`                       | the scripts of a file or of a bundle: `init(examining:)`, `init(at:maximumFiles:)`, `scripts`, `defaultScript`, `isCut`                                                 |
+| `ContainedScript`                       | one of them: `name`, `language`, `size`, `isMain`, `bytes()`                                                                                                            |
+| `DecompileResult`                       | `codePlaces`, `declarationPlaces`, `scriptRange`, `isRunOnly`                                                                                                           |
+| `carriedScripts(of:options:)`           | bytes → `CarriedScript`: the script, with the scripts that it carries as data                                                                                           |
+| `CarriedScript`                         | one of them: `size`, `language`, `carried`, `opened`, `isDataAlone`, `isCut`                                                                                            |
+| `DecompileOptions.carriedPath`          | the one of them to read, by its place in the tree                                                                                                                       |
+| `CodePlace`                             | a part of the source and its code: `kind`, `source`, `function`, `code`, `bytes` ([10.3](#103-how-decompile-works))                                                     |
+| `DeclarationPlace`                      | a property, a `use` line or a line of a script object, and where the file stores it: `source`, `slots`, `block` ([10.3](#103-how-decompile-works))                      |
+| `DisassemblyFunction`                   | `codeOffset`: where the code of the function is in the file                                                                                                             |
+| `Disassembly`                           | `readTokens(_:)`: the parts of the listing, each with its kind ([10.2](#102-how-disassemble-works))                                                                     |
+| `templateTree(_:)`                      | bytes → `TemplateTree` ([10.9](#109-how-tree-works))                                                                                                                    |
+| `TemplateTree`                          | `nodes`, `count`, `error`, `path(to:)`, `preview(of:in:)`                                                                                                               |
+| `TemplateNode`                          | one line of the tree: `label`, `value`, `range`, `children`, `isSection`, `isCollapsed`                                                                                 |
+| `TemplateSyntax`                        | the kinds of the text of a line: `label(_:)`, `value(_:label:)`, `Piece`                                                                                                |
+| `sourceTokens(_:language:terminology:)` | a source text that is no compiled script → `[SourceToken]`                                                                                                              |
+| `wrappedText(atPath:)`, `WrappedText`   | the data of a file where a source text can be: its `name`, its `bytes`                                                                                                  |
 | `TerminologyDictionary`                 | one dictionary: `name`, `bundleIdentifier`, `sources`, `isLanguage`, `isScriptingAddition`, `entries`, and `builtIn()`, `learned(from:)`, `saved(in:)`, `data(saving:)` |
-| `TerminologyEntry`                      | one word of a dictionary: `kind`, `name`, `code`, `detail`                    |
-| `ScriptingTerminology.init(_:)`         | the terminology of chosen dictionaries, and of no other one                   |
+| `TerminologyEntry`                      | one word of a dictionary: `kind`, `name`, `code`, `detail`                                                                                                              |
+| `ScriptingTerminology.init(_:)`         | the terminology of chosen dictionaries, and of no other one                                                                                                             |
 
 * **The scripts of a file:** `init(examining:)` reads the start of a
   file to tell if it holds a script, so a program can call it for each
@@ -8288,9 +8288,9 @@ The pass reads three commands: `ASCII character`, `ASCII number` and
 character, and the last one can give a list:
 `(do shell script "x") & "a"` is then a list, not a text.
 
-| Where the handler is | The code for which it answers                                                              |
-|----------------------|--------------------------------------------------------------------------------------------|
-| in the script        | all the code of the file, also the handlers of a script object                             |
+| Where the handler is | The code for which it answers                                                             |
+|----------------------|-------------------------------------------------------------------------------------------|
+| in the script        | all the code of the file, also the handlers of a script object                            |
 | in a script object   | the handlers of the object, and a handler of the script that is called through the object |
 
 The rule of the pass is simpler: when a handler for a command is in
@@ -8381,14 +8381,14 @@ It knows the forms below. It finds a form by what the handler does: the
 name of the handler and the names of its variables do not matter. The
 handler stays in the output, so the reader can check the text.
 
-| What the handler does                                                                           | Where the form comes from                   |
-|-------------------------------------------------------------------------------------------------|---------------------------------------------|
-| It returns `string id` or `character id` of its parameter                                       | `Otemachi` in `seccon.scpt`                 |
-| It starts with `""` and appends each text of a list                                             | `deobfuscateStringList` in `demo.scpt`      |
-| It starts with `""` and appends a character for each number of a list                           | `Roppongi` in `seccon.scpt`                 |
-| The same, with a number added to each number of the list, or subtracted from it                 | [Red Canary's analysis of Atomic Stealer][] |
-| It takes `id of` a text, changes each number of that list in the same way, and returns `string id` of the list | [SentinelOne's analysis of XCSSET][] |
-| It takes `ASCII number` of each character of a text, changes that number in steps, and appends `ASCII character` of the result | a script of XCSSET |
+| What the handler does                                                                                                          | Where the form comes from                   |
+|--------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------|
+| It returns `string id` or `character id` of its parameter                                                                      | `Otemachi` in `seccon.scpt`                 |
+| It starts with `""` and appends each text of a list                                                                            | `deobfuscateStringList` in `demo.scpt`      |
+| It starts with `""` and appends a character for each number of a list                                                          | `Roppongi` in `seccon.scpt`                 |
+| The same, with a number added to each number of the list, or subtracted from it                                                | [Red Canary's analysis of Atomic Stealer][] |
+| It takes `id of` a text, changes each number of that list in the same way, and returns `string id` of the list                 | [SentinelOne's analysis of XCSSET][]        |
+| It takes `ASCII number` of each character of a text, changes that number in steps, and appends `ASCII character` of the result | a script of XCSSET                          |
 
 The number that is added or subtracted is written in the handler, or
 it is the second parameter. For this number, for a code point and for
@@ -8448,14 +8448,14 @@ each result is a number from 0 to 127. Then no statement of the loop
 can fail, and the `try` block catches nothing. For every other text
 the call stays as it is written:
 
-| Value                               | What AppleScript gives                               |
-|-------------------------------------|------------------------------------------------------|
-| `ASCII number "é"`                  | 142, the number of the character in MacRoman         |
-| a character that MacRoman has not   | 63, the number of `?`                                |
-| `ASCII character 128`               | `Ä`, the character with that number in MacRoman      |
-| `ASCII character 256`, or `-1`      | error -1720                                          |
-| `ASCII number "AB"`                 | 65, the number of the first character                |
-| `ASCII number ""`                   | 0                                                    |
+| Value                             | What AppleScript gives                          |
+|-----------------------------------|-------------------------------------------------|
+| `ASCII number "é"`                | 142, the number of the character in MacRoman    |
+| a character that MacRoman has not | 63, the number of `?`                           |
+| `ASCII character 128`             | `Ä`, the character with that number in MacRoman |
+| `ASCII character 256`, or `-1`    | error -1720                                     |
+| `ASCII number "AB"`               | 65, the number of the first character           |
+| `ASCII number ""`                 | 0                                               |
 
 For the numbers from 0 to 127, `ASCII character` gives the character
 with that code point, and `ASCII number` gives the number back: all
@@ -9168,16 +9168,16 @@ script has its `name` and its `tree`
   `Sources/Toolbox/TemplateTcl.swift` writes them as the Tcl of Hex
   Fiend (8.5) does:
 
-  | Value                          | Tcl 8.5                                  | Swift                     |
-  |--------------------------------|------------------------------------------|---------------------------|
-  | the real number 10000          | `10000.0`                                | `10000.0`                 |
-  | the real number 1e300          | `1e+300`                                 | `1e+300`                  |
-  | 1099514114116857.25            | `1099514114116857.3`: the digit above    | `…857.2`: the even digit  |
-  | 2^-1018                        | `3.560118173611523e-307`: a mistake      | `3.5601181736115222e-307` |
-  | a number of 16 bytes           | all of its digits                        | no such number            |
-  | the small letter of `İ`        | `i`, one letter                          | `i̇`, two characters       |
-  | the small letter of `Ꙁ`        | `Ꙁ`: its table does not know the letter  | `ꙁ`                       |
-  | the byte `ff` read as UTF-8    | the character U+00FF                     | U+FFFD                    |
+  | Value                       | Tcl 8.5                                 | Swift                     |
+  |-----------------------------|-----------------------------------------|---------------------------|
+  | the real number 10000       | `10000.0`                               | `10000.0`                 |
+  | the real number 1e300       | `1e+300`                                | `1e+300`                  |
+  | 1099514114116857.25         | `1099514114116857.3`: the digit above   | `…857.2`: the even digit  |
+  | 2^-1018                     | `3.560118173611523e-307`: a mistake     | `3.5601181736115222e-307` |
+  | a number of 16 bytes        | all of its digits                       | no such number            |
+  | the small letter of `İ`     | `i`, one letter                         | `i̇`, two characters       |
+  | the small letter of `Ꙁ`     | `Ꙁ`: its table does not know the letter | `ꙁ`                       |
+  | the byte `ff` read as UTF-8 | the character U+00FF                    | U+FFFD                    |
 
   The table of small letters was read from `/usr/bin/tclsh`, one
   character at a time, with its mistakes: the small letter of the
@@ -9219,39 +9219,39 @@ script has its `name` and its `tree`
 
 ### 10.10 Where to look
 
-| Subject                                    | Source                                                | Tests                                               |
-|--------------------------------------------|-------------------------------------------------------|-----------------------------------------------------|
-| the format of the file                     | `Sources/FAS/Parser.swift`                            | `Tests/FASTests`                                    |
-| tables, functions, script objects          | `Sources/Model.swift`                                 | `Tests/ModelTests`                                  |
-| the instructions                           | `Sources/Bytecode/Opcode.swift`                       | `Tests/BytecodeTests`                               |
-| the shape of compiled code                 | `Sources/ControlFlow/Shape.swift`                     | `Tests/ControlFlowTests/ShapeTests.swift`           |
-| what the code can reach, and the frames    | `Sources/ControlFlow/Graph.swift`, `Frames.swift`     | `Tests/ControlFlowTests/GraphTests.swift`           |
-| the stack                                  | `Sources/ControlFlow/Stack.swift`, `StackPaths.swift` | `Tests/ControlFlowTests/StackTests.swift`           |
-| statements from instructions               | `Sources/Decompilation/Instructions.swift`            | `Tests/DecompilationTests`                          |
-| names, script objects, the `global` line   | `Sources/Decompilation/Decompiler.swift`              | `Tests/DecompilationTests/ForgeryTests.swift`       |
-| parameters, names stored as codes          | `Sources/Decompilation/HandlerSignature.swift`        | `Tests/DecompilationTests/HandlerHeaderTests.swift` |
-| where a word stands, and how it is printed | `Sources/AST/FormatExpressions.swift` (`keyword`, `variable`), `Sources/Terminology/Registry.swift` (`variableWord`, `isNotClassWord`) | `Tests/ASTTests/FormatTests.swift`, `Tests/TerminologyTests/RegistryTests.swift` |
-| a word that is read with the word before it | `Sources/AST/FormatWords.swift` (`readable`), `Sources/Terminology/Registry.swift` (`readsLonger`) | `Tests/ASTTests/WordAfterWordFormatTests.swift` |
-| the second code of a word                  | `Sources/Terminology/SDEF.swift`, `Registry.swift` (`secondCodes`, `isNotEnumeratorWord`) | `Tests/TerminologyTests/SecondCodeTests.swift` |
-| values, aliases, creator codes             | `Sources/Decompilation/Literal.swift`                 | `Tests/DecompilationTests/LiteralTests.swift`       |
-| loaders and carried scripts                | `Sources/Toolbox/Decompile.swift`                     | `Tests/ToolboxTests/LoaderTests.swift`              |
-| facts about the compiler, as small scripts | `Tests/testdata/probes`                               | `Tests/ToolboxTests/ProbeTests.swift`               |
-| code made at random                        | `Fuzz/BytecodeFuzzTarget.swift`                       | `Scripts/fuzz.sh bytecode`                          |
-| a JXA file                                 | `Sources/FAS/JXA.swift`                               | `Tests/FASTests`                                    |
-| a resource fork, AppleDouble, MacBinary    | `Sources/Forks`                                       | `Tests/ForksTests`                                  |
-| a script inside other data                 | `Sources/FAS/Find.swift`                              | `Tests/FASTests/FindTests.swift`                    |
-| the scripts of a file or of a folder       | `Sources/Toolbox/ScriptContainer.swift`               | `Tests/ToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift` |
-| files made at random that hold a script    | `Fuzz/ContainerFuzzTarget.swift`                      | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift` |
-| the source printer                         | `Sources/AST/Format.swift` and the files beside it    | `Tests/ASTTests`                                    |
-| the kind of each word, and the colours     | `Sources/Toolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift` | `Tests/ToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift` |
-| the `strings` pass                         | `Sources/Passes/Strings.swift`, `StringDecoders.swift` | `Tests/PassesTests`                                 |
-| codes and words                            | `Sources/Terminology`                                 | `Tests/TerminologyTests`                            |
-| the tree of a file, text and JSON          | `Sources/Toolbox/CompiledScriptTemplate.swift`, `TemplateCommands.swift`, `TemplateTcl.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift`, `TemplateTclTests.swift`, `HexFiendTemplateTests.swift` |
-| the listing, text and JSON                 | `Sources/Toolbox/Disassembly.swift`                   | `Tests/ToolboxTests`                                |
-| where the code of a statement is           | `Sources/Toolbox/CodePlace.swift`                     | `Tests/ToolboxTests/CodePlaceTests.swift`           |
-| the kind of each word of a source text     | `Sources/Toolbox/SourceTextTokens.swift`, `AppleScriptLexer.swift`, `Sources/Terminology/SourceWords.swift` | `Tests/ToolboxTests/SourceTextTokensTests.swift`, `AppleScriptLexerTests.swift` |
-| the text that a file wraps                 | `Sources/Toolbox/WrappedText.swift`                   | `Tests/ToolboxTests/WrappedTextTests.swift`         |
-| the commands                               | `Sources/osatool`                                     | `Tests/ToolboxTests/CommandLineTests.swift`         |
+| Subject                                     | Source                                                                                                                                                               | Tests                                                                                                 |
+|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| the format of the file                      | `Sources/FAS/Parser.swift`                                                                                                                                           | `Tests/FASTests`                                                                                      |
+| tables, functions, script objects           | `Sources/Model.swift`                                                                                                                                                | `Tests/ModelTests`                                                                                    |
+| the instructions                            | `Sources/Bytecode/Opcode.swift`                                                                                                                                      | `Tests/BytecodeTests`                                                                                 |
+| the shape of compiled code                  | `Sources/ControlFlow/Shape.swift`                                                                                                                                    | `Tests/ControlFlowTests/ShapeTests.swift`                                                             |
+| what the code can reach, and the frames     | `Sources/ControlFlow/Graph.swift`, `Frames.swift`                                                                                                                    | `Tests/ControlFlowTests/GraphTests.swift`                                                             |
+| the stack                                   | `Sources/ControlFlow/Stack.swift`, `StackPaths.swift`                                                                                                                | `Tests/ControlFlowTests/StackTests.swift`                                                             |
+| statements from instructions                | `Sources/Decompilation/Instructions.swift`                                                                                                                           | `Tests/DecompilationTests`                                                                            |
+| names, script objects, the `global` line    | `Sources/Decompilation/Decompiler.swift`                                                                                                                             | `Tests/DecompilationTests/ForgeryTests.swift`                                                         |
+| parameters, names stored as codes           | `Sources/Decompilation/HandlerSignature.swift`                                                                                                                       | `Tests/DecompilationTests/HandlerHeaderTests.swift`                                                   |
+| where a word stands, and how it is printed  | `Sources/AST/FormatExpressions.swift` (`keyword`, `variable`), `Sources/Terminology/Registry.swift` (`variableWord`, `isNotClassWord`)                               | `Tests/ASTTests/FormatTests.swift`, `Tests/TerminologyTests/RegistryTests.swift`                      |
+| a word that is read with the word before it | `Sources/AST/FormatWords.swift` (`readable`), `Sources/Terminology/Registry.swift` (`readsLonger`)                                                                   | `Tests/ASTTests/WordAfterWordFormatTests.swift`                                                       |
+| the second code of a word                   | `Sources/Terminology/SDEF.swift`, `Registry.swift` (`secondCodes`, `isNotEnumeratorWord`)                                                                            | `Tests/TerminologyTests/SecondCodeTests.swift`                                                        |
+| values, aliases, creator codes              | `Sources/Decompilation/Literal.swift`                                                                                                                                | `Tests/DecompilationTests/LiteralTests.swift`                                                         |
+| loaders and carried scripts                 | `Sources/Toolbox/Decompile.swift`                                                                                                                                    | `Tests/ToolboxTests/LoaderTests.swift`                                                                |
+| facts about the compiler, as small scripts  | `Tests/testdata/probes`                                                                                                                                              | `Tests/ToolboxTests/ProbeTests.swift`                                                                 |
+| code made at random                         | `Fuzz/BytecodeFuzzTarget.swift`                                                                                                                                      | `Scripts/fuzz.sh bytecode`                                                                            |
+| a JXA file                                  | `Sources/FAS/JXA.swift`                                                                                                                                              | `Tests/FASTests`                                                                                      |
+| a resource fork, AppleDouble, MacBinary     | `Sources/Forks`                                                                                                                                                      | `Tests/ForksTests`                                                                                    |
+| a script inside other data                  | `Sources/FAS/Find.swift`                                                                                                                                             | `Tests/FASTests/FindTests.swift`                                                                      |
+| the scripts of a file or of a folder        | `Sources/Toolbox/ScriptContainer.swift`                                                                                                                              | `Tests/ToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift`                        |
+| files made at random that hold a script     | `Fuzz/ContainerFuzzTarget.swift`                                                                                                                                     | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift`                           |
+| the source printer                          | `Sources/AST/Format.swift` and the files beside it                                                                                                                   | `Tests/ASTTests`                                                                                      |
+| the kind of each word, and the colours      | `Sources/Toolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift`                                                | `Tests/ToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift`                             |
+| the `strings` pass                          | `Sources/Passes/Strings.swift`, `StringDecoders.swift`                                                                                                               | `Tests/PassesTests`                                                                                   |
+| codes and words                             | `Sources/Terminology`                                                                                                                                                | `Tests/TerminologyTests`                                                                              |
+| the tree of a file, text and JSON           | `Sources/Toolbox/CompiledScriptTemplate.swift`, `TemplateCommands.swift`, `TemplateTcl.swift`, `TemplateTree.swift`, `TemplateListing.swift`, `TemplateSyntax.swift` | `Tests/ToolboxTests/TemplateTreeTests.swift`, `TemplateTclTests.swift`, `HexFiendTemplateTests.swift` |
+| the listing, text and JSON                  | `Sources/Toolbox/Disassembly.swift`                                                                                                                                  | `Tests/ToolboxTests`                                                                                  |
+| where the code of a statement is            | `Sources/Toolbox/CodePlace.swift`                                                                                                                                    | `Tests/ToolboxTests/CodePlaceTests.swift`                                                             |
+| the kind of each word of a source text      | `Sources/Toolbox/SourceTextTokens.swift`, `AppleScriptLexer.swift`, `Sources/Terminology/SourceWords.swift`                                                          | `Tests/ToolboxTests/SourceTextTokensTests.swift`, `AppleScriptLexerTests.swift`                       |
+| the text that a file wraps                  | `Sources/Toolbox/WrappedText.swift`                                                                                                                                  | `Tests/ToolboxTests/WrappedTextTests.swift`                                                           |
+| the commands                                | `Sources/osatool`                                                                                                                                                    | `Tests/ToolboxTests/CommandLineTests.swift`                                                           |
 
 The comments in these sources give more details than this document. For
 each fact, they name the function of the system.
