@@ -1,8 +1,12 @@
 osatool
 https://melomac.com/osatool
 
-The source code is available at: https://codeberg.org/melomac/osatool
-A mirror is available at: https://github.com/melomac/osatool
+The source code is available at:
+https://codeberg.org/melomac/osatool
+
+A mirror is available at:
+https://github.com/melomac/osatool
+
 The osatool binary is built from the tag matching its version (osatool --version).
 
 osatool is licensed under the GNU General Public License version 3, see LICENSE.
