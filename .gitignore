@@ -2,12 +2,6 @@
 .swiftpm/
 .DS_Store
 *.xcodeproj
-.build-fuzz/
-Fuzz/corpus/
-Fuzz/corpus-bytecode/
-Fuzz/corpus-terminology/
-Fuzz/corpus-containers/
-Fuzz/artifacts/
 
 # Xcode local configuration
 local.xcconfig

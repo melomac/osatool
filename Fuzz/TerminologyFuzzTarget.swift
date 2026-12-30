@@ -1,5 +1,6 @@
 import Extensions
 import Foundation
+import OSAToolbox
 import Terminology
 
 /**
@@ -13,6 +14,7 @@ import Terminology
 
  ```
  input ─┬─ TerminologyStore        a saved file: JSON, compact JSON, or a zlib stream
+        ├─ TerminologyDictionary   the same file, as a program that shows its words reads it
         ├─ parseLanguageDefinition  the language file
         ├─ parseSDEF                an XML scripting definition
         └─ parseScriptSuite         the older pair of property lists
@@ -77,6 +79,15 @@ private func readTerminology(_ input: Data) {
         }
         _ = registry.using(applications)
         _ = registry.using(applications, scriptingAdditions: false)
+    }
+    // A program lists the words of each dictionary of a saved file, and it makes a terminology of them.
+    if let dictionaries = try? TerminologyDictionary.saved(in: input) {
+        for dictionary in dictionaries {
+            _ = (dictionary.name, dictionary.bundleIdentifier, dictionary.sources, dictionary.isLanguage, dictionary.isScriptingAddition)
+            _ = dictionary.entries
+        }
+        _ = ScriptingTerminology(dictionaries).dictionaryNames
+        _ = try? TerminologyDictionary.data(saving: dictionaries)
     }
     _ = try? parseLanguageDefinition(input)
     if let definition = try? parseSDEFDocument(name: "fuzz", data: input) {

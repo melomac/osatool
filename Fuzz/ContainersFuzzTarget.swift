@@ -40,7 +40,7 @@ import OSAToolbox
  with a file is decided by the functions above.
  */
 @_cdecl("LLVMFuzzerTestOneInput")
-public func fuzzContainerInput(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CInt {
+public func fuzzContainersInput(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CInt {
     let input: [UInt8] = if let start = unsafe start, count > 0 {
         unsafe Array(UnsafeBufferPointer(start: start, count: count))
     } else {

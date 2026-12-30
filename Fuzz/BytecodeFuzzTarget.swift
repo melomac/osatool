@@ -13,7 +13,7 @@ import Terminology
 /**
  The entry point libFuzzer calls for the code of one function.
 
- The target for scripts (`FuzzTarget`) changes the bytes of a whole
+ The target for scripts (`ScriptsFuzzTarget`) changes the bytes of a whole
  file, and most of what it makes is refused by the reader of the file
  before any code is looked at. This one starts where the code starts:
 
@@ -57,7 +57,7 @@ import Terminology
  the tool and the checks do not see alike.
  */
 @_cdecl("LLVMFuzzerTestOneInput")
-public func fuzzBytecode(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CInt {
+public func fuzzBytecodeInput(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CInt {
     guard
         let start = unsafe start,
         count > 1

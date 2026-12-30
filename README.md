@@ -71,7 +71,7 @@ from the compiler.
   command.
 * **The tests:** Apple's own tools check the result. The source that
   `osatool` prints must compile back to the same data, and
-  `osadecompile` must print this source unchanged. Four fuzz targets
+  `osadecompile` must print this source unchanged. Five fuzz targets
   then look for an input that makes the tool crash.
 
 This work was done with Claude Mythos, an AI model of Anthropic, used to

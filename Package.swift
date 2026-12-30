@@ -169,53 +169,38 @@ let package = Package(
     ],
 )
 
-// The four libFuzzer targets: one for compiled scripts, one for the code
+// The five libFuzzer targets: one for compiled scripts, one for the code
 // of one function, one for the terminology files that `learn` reads, one
-// for the files that hold a script. A target has no `main` of its own
-// (libFuzzer brings it), so it links only with `-sanitize=fuzzer`. They are
-// added only when the environment variable OSATOOL_FUZZ is set; a normal
-// build never sees them. Use Scripts/fuzz.sh, which sets the variable and
-// the compiler flags.
+// for the files that hold a script, one for the texts that a program
+// draws. A target has no `main` of its own (libFuzzer brings it), so it
+// links only with `-sanitize=fuzzer`. They are added only when the
+// environment variable OSATOOL_FUZZ is set; a normal build never sees
+// them. Use Scripts/fuzz.sh, which sets the variable and the compiler
+// flags.
 if Context.environment["OSATOOL_FUZZ"] != nil {
-    // Each target is one file of the folder Fuzz. The rest is data.
-    let fuzzData = [
-        "osatool.dict", "bytecode.dict", "terminology.dict", "containers.dict",
-        "corpus", "corpus-bytecode", "corpus-terminology", "corpus-containers", "artifacts",
+    let fuzzTargets: [(name: String, dependencies: [Target.Dependency])] = [
+        ("scripts", ["OSAToolbox"]),
+        ("bytecode", ["AST", "Bytecode", "ControlFlow", "Decompilation", "Extensions", "FAS", "Model", "OSAToolbox", "Passes", "Terminology"]),
+        ("terminology", ["Terminology", "Extensions", "OSAToolbox"]),
+        ("containers", ["OSAToolbox", "FAS", "Forks", "Extensions"]),
+        ("sources", ["OSAToolbox"]),
     ]
-    package.products.append(.executable(name: "osatool-fuzz", targets: ["osatool-fuzz"]))
-    package.targets.append(.executableTarget(
-        name: "osatool-fuzz",
-        dependencies: ["OSAToolbox"],
-        path: "Fuzz",
-        exclude: fuzzData + ["BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift", "ContainerFuzzTarget.swift"],
-        sources: ["FuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
-    ))
-    package.products.append(.executable(name: "osatool-fuzz-bytecode", targets: ["osatool-fuzz-bytecode"]))
-    package.targets.append(.executableTarget(
-        name: "osatool-fuzz-bytecode",
-        dependencies: ["AST", "Bytecode", "ControlFlow", "Decompilation", "Extensions", "FAS", "Model", "OSAToolbox", "Passes", "Terminology"],
-        path: "Fuzz",
-        exclude: fuzzData + ["FuzzTarget.swift", "TerminologyFuzzTarget.swift", "ContainerFuzzTarget.swift"],
-        sources: ["BytecodeFuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
-    ))
-    package.products.append(.executable(name: "osatool-fuzz-terminology", targets: ["osatool-fuzz-terminology"]))
-    package.targets.append(.executableTarget(
-        name: "osatool-fuzz-terminology",
-        dependencies: ["Terminology", "Extensions"],
-        path: "Fuzz",
-        exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift", "ContainerFuzzTarget.swift"],
-        sources: ["TerminologyFuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
-    ))
-    package.products.append(.executable(name: "osatool-fuzz-containers", targets: ["osatool-fuzz-containers"]))
-    package.targets.append(.executableTarget(
-        name: "osatool-fuzz-containers",
-        dependencies: ["OSAToolbox", "FAS", "Forks", "Extensions"],
-        path: "Fuzz",
-        exclude: fuzzData + ["FuzzTarget.swift", "BytecodeFuzzTarget.swift", "TerminologyFuzzTarget.swift"],
-        sources: ["ContainerFuzzTarget.swift"],
-        swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
-    ))
+    // Each name comes from the name of the target: the program
+    // `osatool-fuzz-scripts` is the file `ScriptsFuzzTarget.swift` of the
+    // folder Fuzz, and its dictionary is `scripts.dict`.
+    func source(_ name: String) -> String {
+        name.prefix(1).uppercased() + name.dropFirst() + "FuzzTarget.swift"
+    }
+    let fuzzFiles = fuzzTargets.flatMap { ["\($0.name).dict", source($0.name)] }
+    for target in fuzzTargets {
+        package.products.append(.executable(name: "osatool-fuzz-\(target.name)", targets: ["osatool-fuzz-\(target.name)"]))
+        package.targets.append(.executableTarget(
+            name: "osatool-fuzz-\(target.name)",
+            dependencies: target.dependencies,
+            path: "Fuzz",
+            exclude: fuzzFiles.filter { $0 != source(target.name) },
+            sources: [source(target.name)],
+            swiftSettings: [.unsafeFlags(["-parse-as-library"]), .strictMemorySafety()],
+        ))
+    }
 }

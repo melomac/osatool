@@ -89,9 +89,17 @@ brew: xcode
 FUZZ_SECONDS ?= 900
 FUZZ_FLAGS ?=
 
-# Compiled scripts: disassemble and decompile.
+# The tree of the fuzzers: their build, their corpora and what they found.
+OSATOOL_FUZZ_DIR ?= .build/fuzz
+
+# The five targets at the same time. They share the CPUs of the machine.
 .PHONY: fuzz
 fuzz:
+	Scripts/fuzz.sh -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
+
+# Compiled scripts: disassemble and decompile.
+.PHONY: fuzz-scripts
+fuzz-scripts:
 	Scripts/fuzz.sh scripts -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
 
 # The code of one function: the checks of its shape and of its stack, and the rebuilding of its statements.
@@ -109,15 +117,35 @@ fuzz-terminology:
 fuzz-containers:
 	Scripts/fuzz.sh containers -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
 
+# The texts that a program draws: the lexers of an AppleScript and of a JavaScript, and the lines of the template tree.
+.PHONY: fuzz-sources
+fuzz-sources:
+	Scripts/fuzz.sh sources -max_total_time=$(FUZZ_SECONDS) $(FUZZ_FLAGS)
+
+# Makes the corpora small again: in each one, only the files that reach
+# something more than the others stay. With FUZZ_FROM, takes such files
+# from the corpora of another tree.
+.PHONY: fuzz-merge
+fuzz-merge:
+	Scripts/fuzz.sh merge $(FUZZ_FROM)
+
+# A report of the code that the corpora reach.
+.PHONY: fuzz-coverage
+fuzz-coverage:
+	Scripts/fuzz.sh coverage
+
+# The builds of the fuzzers, and the coverage report. The corpora and
+# what the fuzzers found stay.
 .PHONY: fuzz-clean
 fuzz-clean:
-	rm -rf .build-fuzz
+	rm -rf $(OSATOOL_FUZZ_DIR)/swiftpm $(OSATOOL_FUZZ_DIR)/coverage
 
 # ----------------------------------------------------------------------------
 # Housekeeping
 # ----------------------------------------------------------------------------
 
-# Kept: the local Xcode settings, and what the fuzzer found and gathered.
+# Kept: the local Xcode settings. The tree of the fuzzers goes with
+# .build: set OSATOOL_FUZZ_DIR to a folder outside the project to keep it.
 .PHONY: distclean
-distclean: clean xcode-clean fuzz-clean
-	git clean -dx --force --exclude local.xcconfig --exclude Fuzz/artifacts --exclude Fuzz/corpus --exclude Fuzz/corpus-terminology
+distclean: clean xcode-clean
+	git clean -dx --force --exclude local.xcconfig

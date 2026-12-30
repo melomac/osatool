@@ -79,7 +79,7 @@ private struct ContainerFuzzGenerator {
 
 /**
  The promises of the readers that are broken for one input. They are
- the ones that the fuzz target checks: see `Fuzz/ContainerFuzzTarget.swift`.
+ the ones that the fuzz target checks: see `Fuzz/ContainersFuzzTarget.swift`.
  */
 private func brokenPromises(_ input: [UInt8]) -> [String] {
     var broken: [String] = []

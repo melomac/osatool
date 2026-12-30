@@ -8875,90 +8875,250 @@ OSATOOL_APPLE_TOOLS=1 swift test
 
 ### 10.7 Fuzzing
 
-`Scripts/fuzz.sh` builds a [libFuzzer][] target and runs it on inputs
-that libFuzzer makes from seed files. The script needs a swift.org
-toolchain, for example one that swiftly installed, because the Swift of
-Xcode has no libFuzzer.
+`Scripts/fuzz.sh` builds five [libFuzzer][] targets and runs them on
+inputs that libFuzzer makes from seed files. The script needs a
+swift.org toolchain, for example one that swiftly installed, because
+the Swift of Xcode has no libFuzzer.
 
-There are four targets:
+| Target        | Its input                              | What runs                                                                   |
+|---------------|----------------------------------------|-----------------------------------------------------------------------------|
+| `scripts`     | a compiled script                      | the whole library, then what a program shows of the result                  |
+| `bytecode`    | the code of one function               | the checks of the jumps and of the stack, the rebuilding of the statements  |
+| `terminology` | a file for `osatool terminology learn` | the readers of a saved file, of a `.sdef` file and of a script suite        |
+| `containers`  | a file that holds a script             | the readers of a fork, and the search for a script inside other data        |
+| `sources`     | a text                                 | the two lexers, the search for hidden characters, the reader of a tree line |
 
-* **`scripts`** (the default) runs the whole library on a compiled
-  script: `disassemble`, then `decompile`. The seeds are the sample
-  scripts, the JXA scripts, the compiled probes and the scripts with
-  comments, which keep their source.
-* **`bytecode`** runs the tool on the code of one function, with no file
-  around it. The input is the bytecode itself. So every run reaches the
-  checks of the jumps and of the stack, and the code that rebuilds the
-  statements. The seeds are the code of each function of the sample
-  scripts and of the probes. This target fails on a crash. It also fails
-  when a promise of the checks is broken:
-  * code that has the shape of compiled code, and that still reaches an
-    instruction inside another instruction;
-  * a label at a place that the code never reaches;
-  * the two ways to follow the stack, when they do not agree on such
-    code.
+`scripts` runs the most code. After `disassemble` and `decompile`, it
+reads what a program shows of the result: the tokens of the source,
+the places of its code, the scripts that the script carries, and the
+tree of the template, which reads the same bytes with code of its own.
+`bytecode` has no file around its input, so every run reaches the
+checks and the code that rebuilds the statements. `containers` reads
+what holds a script ([1.8](#18-what-holds-a-script)): a resource file,
+an AppleDouble file, a MacBinary file.
 
-  With `OSATOOL_FUZZ_VALUES=1`, the target also stops on code that
-  passes the checks, when the tool does not read this code as the system
-  runs it. This option is a way to look for such instructions. It is not
-  a promise.
-* **`terminology`** runs the readers of the files that `osatool
-  terminology learn` accepts: a saved terminology file in its three
-  forms, a `.sdef` file, and a script suite.
-* **`containers`** runs the readers of what holds a script
-  ([1.8](#18-what-holds-a-script)): a resource file, an AppleDouble
-  file, a MacBinary file, and the search for scripts inside other data.
-  The seeds are the forks of the tests, and files that the script makes
-  from them: a script inside other bytes, a script after a `#!` line,
-  an AppleSingle file. This target fails on a crash. It also fails when
-  a promise of the readers is broken:
-  * a resource, a part or a script that is not inside the input;
-  * a reader that gives another answer when the input is a part of a
-    larger array;
-  * a file that the reader accepts, and that the first bytes refuse
-    (the walk of a folder reads a file in full only after this test);
-  * a script that the search found, and that is not read again as a
-    script;
-  * two scripts of one container with the same name, or a script that
-    does not give its bytes.
-
-  The walk of a folder is not fuzzed: it reads no format, and these
-  functions decide what it does with a file.
+The seeds are files of the tests: the sample scripts, the compiled
+probes, the code of each of their functions, the forks, the source
+texts, and some files that the script makes from them. The script
+copies them into the corpora at every start, so a new test file is
+fuzzed too.
 
 ```sh
-Scripts/fuzz.sh -max_total_time=300      # fuzz scripts for five minutes
-Scripts/fuzz.sh bytecode -max_total_time=300
-Scripts/fuzz.sh terminology -max_total_time=300
-Scripts/fuzz.sh containers -max_total_time=300
-Scripts/fuzz.sh -fork=8 -ignore_crashes=1 -ignore_timeouts=1 -ignore_ooms=1
-Scripts/fuzz.sh Fuzz/artifacts/crash-…   # run one saved input again
+make fuzz                       # the five targets together, for 15 minutes
+make fuzz FUZZ_SECONDS=28800    # the same, for eight hours
+make fuzz-containers            # one target
+make fuzz-merge                 # make the corpora small again
+make fuzz-coverage              # report the code that no input reaches
+Scripts/fuzz.sh .build/fuzz/artifacts/containers/crash-…   # run one saved input again
 ```
 
-`make fuzz`, `make fuzz-bytecode`, `make fuzz-terminology` and
-`make fuzz-containers` run the four targets, for 15 minutes each or for
-`FUZZ_SECONDS=…`.
+The header of `Scripts/fuzz.sh` describes every option. This section
+says what a target checks, what the runs found, and why the script is
+written as it is.
 
-With `SANITIZE=fuzzer,address`, the script also builds the target with
-the address sanitizer. A run then stops on a read or a write outside
-its memory, also in the code of C that the tool calls:
+#### What a target checks
+
+A fuzzer stops on a crash, on an input that takes too long, and on an
+input that needs too much memory. A tool that reads files of unknown
+origin can also give a wrong answer with no crash. So each target
+checks promises of the code on every input, and a broken promise is a
+finding:
+
+* **`scripts`:** The tokens of the source are all of the source, one
+  after the other. Two places of the code do not overlap. A line of
+  the tree shows no byte after the end of the file, and its pieces are
+  its text.
+* **`bytecode`:** Code that has the shape of compiled code reaches no
+  instruction inside another instruction. No label is at a place that
+  the code never reaches. The two ways to follow the stack agree on
+  such code.
+* **`terminology`:** A saved terminology file is read the same in its
+  three forms: JSON, compact JSON, and a zlib stream.
+* **`containers`:** A resource, a part or a script is inside the
+  input. A reader gives the same answer when the input is a part of a
+  larger array. A file that a reader accepts passes the test of its
+  first bytes: the walk of a folder reads a file in full only after
+  this test. A script that the search found is read again as a script.
+  Two scripts of one container have different names, and each one
+  gives its bytes.
+* **`sources`:** The parts that a reader gives are all of the text,
+  one after the other.
+
+The walk of a folder is not fuzzed: it reads no format, and these
+functions decide what it does with a file.
+
+With `OSATOOL_FUZZ_VALUES=1`, the `bytecode` target also stops on code
+that passes the checks, when the tool does not read this code as the
+system runs it. This option is a way to look for such instructions. It
+is not a promise.
+
+#### What the runs found
+
+**A slow loss of memory:** After seven hours in one process, the
+`containers` target stopped with
+`libFuzzer: out-of-memory (used: 2049Mb; limit: 2048Mb)`. The message
+named the last input, which was not the cause: the tool lost a little
+memory at each input, in the loops of the graph
+([10.5](#105-limits)). The tool `leaks` of macOS lists the blocks of
+memory that nothing refers to when a process ends, each one with the
+calls that made it:
 
 ```sh
-SANITIZE=fuzzer,address Scripts/fuzz.sh containers -max_total_time=300
+MallocStackLogging=1 leaks --atExit -- .build/fuzz/swiftpm/release/osatool-fuzz-containers -rss_limit_mb=8192 -runs=0 .build/fuzz/corpus/containers
 ```
 
-Such a run is slower, and it needs more memory: the sanitizer keeps the
-memory that the program frees, to find a later use of it. One pass over
-a corpus of 17,000 scripts takes about 30 minutes and uses 4.6 GB. The
-same pass takes 8 minutes and uses 170 MB without the sanitizer. So the
-script lets a run with the sanitizer use 16 GB, and a run without it
-2 GB (`-rss_limit_mb`). In both, one allocation of 2 GB stops the run.
-With the limit of 2 GB, a run with the sanitizer stops in the middle of
-that pass with `libFuzzer: out-of-memory`, and this is no fault of the
-input that it names.
+It listed 14,789 lost blocks for one pass over a corpus of 6,203
+files. It lists none since the tool takes the graph apart. A normal
+run does not find such a loss: with `-fork`, a process fuzzes for five
+minutes at most, and another process then replaces it. A run of
+several hours with `JOBS=1` finds it.
 
-The fuzzer saves each input that fails in `Fuzz/artifacts`. After the
+**A slow printer:** The `bytecode` target found 4 KB of code that the
+tool printed in 24 seconds: 512 `try` blocks, one inside the other.
+The printer read a line once for each block around it
+([6.2](#62-a-word-that-names-a-property)). It now reads each line
+once, and it prints that code in 0.36 seconds.
+
+**Code that no input reached:** A fuzzer prints a number of branches
+(`cov`), not the code that it never ran. `make fuzz-coverage` builds
+the fuzzers a second time, with the counters of llvm-cov, and it runs
+each file of each corpus once. Its first report had `Toolbox` at 27%:
+no target called its lexers and its template, which only a program
+that shows a script uses. The target `sources` and the new calls of
+`scripts` came from that report:
+
+```
+Sources             Lines      Run            Functions      Run
+AST                  3909     3793    97.0%         748      701
+Bytecode              281      278    98.9%          30       29
+ControlFlow          1940     1903    98.1%         237      228
+Decompilation        6498     6141    94.5%        1002      918
+Extensions            687      627    91.3%         100       81
+FAS                  1454     1335    91.8%         192      174
+Forks                 211      211   100.0%          34       34
+Model.swift           362      351    97.0%          43       39
+Passes               1394     1072    76.9%         177      152
+Terminology          2352     1937    82.4%         402      338
+Toolbox              4362     3813    87.4%         628      529
+All                 23450    21461    91.5%        3593     3223
+```
+
+The report is in the folder `coverage/report` of the tree. `files.txt`
+has these numbers for each source file. `unrun.txt` lists each group
+of ten lines or more that was never run, the longest first. The folder
+`sources` has each source file, with the count of each line.
+
+Code that is never run is not always a gap of the corpora. Some code
+reads a path of the disk, so no input reaches it. The command-line
+tool is not in the report, because no fuzzer holds its code.
+
+**A finding becomes a test:** A fuzzer saves the input of a finding in
+the folder `artifacts` of its target, and it continues. At the end of
+a run, the script lists the files that the run wrote there. After the
 problem is fixed, copy the file to `Tests/testdata/fuzz`, so that
 `swift test` keeps checking it.
+
+#### Why the script is written as it is
+
+A run uses every CPU of the machine: each target fuzzes in several
+processes, with the `-fork` mode of libFuzzer, and the targets share
+the CPUs. With 24 CPUs, each of the five targets has 4 processes.
+`JOBS=…` sets that number. What this mode does on macOS explains much
+of the script:
+
+* **A crash with the status 0:** A fuzzer that stops on a crash prints
+  `INFO: exiting: 19712`, and its exit status is 0. So the script does
+  not use the status of a fuzzer. It looks at the files that the run
+  wrote to `artifacts`, and its own status is 1 when there is one.
+* **A fuzzer that ignores Ctrl-C:** The main process of a fuzzer
+  ignores the signal while one of its processes runs (`ExecuteCommand`
+  in `FuzzerUtilDarwin.cpp` of libFuzzer). In a test, three fuzzers
+  that were still reading their corpus continued after Ctrl-C. So the
+  script starts each fuzzer in a process group of its own, and it
+  sends the signal to each group.
+* **A space in a name:** With a space in the name of its corpus, a
+  fuzzer reads no input of the corpus, and it keeps none. So the
+  script refuses a tree whose name has a space.
+* **The corpus first:** A fuzzer reads its whole corpus in one
+  process, and it looks at `-max_total_time` only after that. For a
+  large corpus this takes some minutes, so a short run lasts that
+  long.
+* **One process stops at its first finding:** libFuzzer continues
+  after a finding only with `-fork`. A run with `JOBS=1` stops there.
+
+**The address sanitizer:** With `SANITIZE=fuzzer,address`, a run also
+stops on a read or a write outside its memory, also in the code of C
+that the tool calls. The sanitizer keeps the memory that the program
+frees, to find a later use of it, so such a run needs much more:
+
+| One pass over 17,000 scripts | Time             | Memory |
+|------------------------------|------------------|--------|
+| With the sanitizer           | about 30 minutes | 4.6 GB |
+| Without it                   | 8 minutes        | 170 MB |
+
+So a process may use 16 GB with the sanitizer, and 2 GB without it
+(`-rss_limit_mb`). With the limit of 2 GB, a run with the sanitizer
+stops in the middle of that pass with `libFuzzer: out-of-memory`, and
+this is no fault of the input that it names.
+
+**The same branches in every process:** Swift orders the elements of a
+`Set` and of a `Dictionary` again in each process. Code that goes over
+one then takes its branches in another order, so two counts of the
+same files differ. The script sets `SWIFT_DETERMINISTIC_HASHING=1` for
+every fuzzer:
+
+| Two passes over `containers` | First                | Second               |
+|------------------------------|----------------------|----------------------|
+| Without the variable         | `cov: 1584 ft: 9461` | `cov: 1587 ft: 9493` |
+| With the variable            | `cov: 1579 ft: 9427` | `cov: 1579 ft: 9427` |
+
+#### The corpora and their tree
+
+**A smaller corpus:** A run adds thousands of files to a corpus in an
+hour, and every run first reads them all. Most of them reach nothing
+that another file does not reach. `make fuzz-merge` keeps the others.
+For each target, the script copies the seeds into a new folder,
+libFuzzer adds the files of the corpus that reach something more
+(`-merge=1`), and the new folder takes the place of the corpus. The
+first merge kept 21,718 files of 100,560. One pass over the `scripts`
+corpus then took 135 seconds, where it took 450 before.
+
+* A merge takes the seeds as they are in the project now. A run never
+  replaces a seed of a corpus, so an old corpus holds old seeds.
+* A file that crashes the tool, or that takes too long, is not kept.
+  libFuzzer saves it as a finding.
+* A second merge keeps about 1% fewer files: what a file reaches
+  depends a little on the files that ran before it.
+* `make fuzz-merge FUZZ_FROM=~/fuzz/laptop` takes the corpora of
+  another tree, for example a copy of the tree of another machine. The
+  files that reach something more are added, and the other tree is not
+  changed.
+
+**One tree:** Everything that a run makes is in one tree. By default
+it is the folder `.build/fuzz` of the project, which `make distclean`
+removes:
+
+```
+ .build/fuzz/
+   swiftpm               the build of the fuzzers
+   corpus/<target>       the inputs that libFuzzer keeps between runs
+   artifacts/<target>    the findings
+   logs                  what libFuzzer printed during a merge
+   coverage              the build and the report of `make fuzz-coverage`
+```
+
+`OSATOOL_FUZZ_DIR` names another tree. A tree outside the project is
+one folder to copy to another machine, without `swiftpm` and
+`coverage`:
+
+```sh
+make fuzz OSATOOL_FUZZ_DIR=~/fuzz/osatool
+```
+
+The data is not in the folder `Fuzz`, beside the sources of the
+fuzzers. Xcode watches the folder of an open package, and a run writes
+new files to a corpus all the time: the corpora can hold 100,000
+files. Xcode does not watch `.build`.
 
 ### 10.8 Built-in terminology
 
@@ -9235,7 +9395,8 @@ script has its `name` and its `tree`
 | a resource fork, AppleDouble, MacBinary     | `Sources/Forks`                                                                                                                                                      | `Tests/ForksTests`                                                                                    |
 | a script inside other data                  | `Sources/FAS/Find.swift`                                                                                                                                             | `Tests/FASTests/FindTests.swift`                                                                      |
 | the scripts of a file or of a folder        | `Sources/Toolbox/ScriptContainer.swift`                                                                                                                              | `Tests/ToolboxTests/ScriptContainerTests.swift`, `ContainerCommandTests.swift`                        |
-| files made at random that hold a script     | `Fuzz/ContainerFuzzTarget.swift`                                                                                                                                     | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift`                           |
+| files made at random that hold a script     | `Fuzz/ContainersFuzzTarget.swift`                                                                                                                                    | `Scripts/fuzz.sh containers`, `Tests/ToolboxTests/ContainerFuzzTests.swift`                           |
+| texts made at random                        | `Fuzz/SourcesFuzzTarget.swift`                                                                                                                                       |                                                                                                       |
 | the source printer                          | `Sources/AST/Format.swift` and the files beside it                                                                                                                   | `Tests/ASTTests`                                                                                      |
 | the kind of each word, and the colours      | `Sources/Toolbox/SourceToken.swift`, `JavaScriptLexer.swift`, `HiddenCharacter.swift`, `Sources/osatool/Colors.swift`                                                | `Tests/ToolboxTests/SourceTokenTests.swift`, `HiddenCharacterTests.swift`                             |
 | the `strings` pass                          | `Sources/Passes/Strings.swift`, `StringDecoders.swift`                                                                                                               | `Tests/PassesTests`                                                                                   |
