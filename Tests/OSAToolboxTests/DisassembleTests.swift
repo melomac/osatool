@@ -170,11 +170,11 @@ func listingLines(_ listing: Disassembly) -> [[String]] {
             instructions: [
                 DisassemblyInstruction(
                     offset: 0, opcode: 0x59, mnemonic: "Jump", rawHex: "590004",
-                    operands: [DisassemblyOperand(kind: "branch-target", value: 5)],
+                    operands: [DisassemblyOperand(kind: .branchTarget, value: 5)],
                 ),
                 DisassemblyInstruction(
                     offset: 3, opcode: 0x61, mnemonic: "PushLiteralExtended", rawHex: "61000f",
-                    operands: [DisassemblyOperand(kind: "literal-index", value: 15)],
+                    operands: [DisassemblyOperand(kind: .literalIndex, value: 15)],
                     annotations: ["\"hello\"", "constant(0x636f626a) 'cobj' item"], unreachable: true,
                 ),
             ],
@@ -251,6 +251,271 @@ func listingLines(_ listing: Disassembly) -> [[String]] {
     }
 }
 
+/** What a token of a listing is of, as a short text: `0`, `0.name`, `0:1.operand 0`, `0:0h.offset` for a hidden instruction, `-` for no part. */
+func partText(_ part: ListingPart?) -> String {
+    guard let part else {
+        return "-"
+    }
+    let line = "\(part.function)" + (part.instruction.map { ":\($0)" + (part.isHidden ? "h" : "") } ?? "")
+    return switch part.kind {
+    case .name: line + ".name"
+    case .offset: line + ".offset"
+    case .bytes: line + ".bytes"
+    case .mnemonic: line + ".mnemonic"
+    case let .operand(index): line + ".operand \(index)"
+    case .annotation: line + ".annotation"
+    case .other: line
+    }
+}
+
+/**
+ A token of the listing names what it is of: the function, the
+ instruction, and the part of the line. A program that ties the listing
+ to the source and to the bytes counts no line and no token.
+
+ A line is of its function or of its instruction from its first
+ character to its line feed. The lines that the tool writes about a
+ function are of no part.
+ */
+@Test func `each token of the listing names what it is of`() {
+    let listing = Disassembly(version: "1.10", functions: [
+        DisassemblyFunction(offset: 1, name: "\"first\"", arguments: "nil", instructions: [
+            DisassemblyInstruction(offset: 0, opcode: 0x0f, mnemonic: "Return", rawHex: "0f"),
+        ]),
+        DisassemblyFunction(
+            offset: 2, name: "\"run\"", arguments: "nil",
+            instructions: [
+                DisassemblyInstruction(
+                    offset: 0, opcode: 0x59, mnemonic: "Jump", rawHex: "590004",
+                    operands: [DisassemblyOperand(kind: .branchTarget, value: 5)],
+                ),
+                DisassemblyInstruction(
+                    offset: 3, opcode: 0x62, mnemonic: "PushParentVariable", rawHex: "6200010000",
+                    operands: [DisassemblyOperand(kind: .parentDepth, value: 1), DisassemblyOperand(kind: .variableIndex, value: 0)],
+                    annotations: ["\"saved\""], unreachable: true,
+                ),
+            ],
+            findings: [DisassemblyFinding(offset: 0, message: "Jump leads to 0x5, inside another instruction")],
+            hiddenInstructions: [DisassemblyInstruction(offset: 5, opcode: 0x0f, mnemonic: "Return", rawHex: "0f")],
+        ),
+    ])
+    // Each line, with the parts of its tokens that are not the rest of the line.
+    var lines: [String] = [""]
+    var named: [String] = []
+    listing.readParts { token, text, part in
+        if let part, part.kind != .other {
+            named.append("\(partText(part)) \(token.kind) \(text)")
+        }
+        for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            if index > 0 {
+                lines.append("")
+            }
+            if !line.isEmpty, !lines[lines.count - 1].hasSuffix("[\(partText(part))]") {
+                lines[lines.count - 1] += "[\(partText(part))]"
+            }
+        }
+    }
+    #expect(named == [
+        "0.name function \"first\"",
+        "0:0.offset comment 00000", "0:0.bytes comment 0f", "0:0.mnemonic keyword Return",
+        "1.name function \"run\"",
+        "1:0.offset comment 00000", "1:0.bytes comment 590004", "1:0.mnemonic keyword Jump", "1:0.operand 0 number 0x5",
+        "1:1.offset comment 00003", "1:1.bytes comment 6200010000", "1:1.mnemonic keyword PushParentVariable",
+        "1:1.operand 0 number 1", "1:1.operand 1 number 0",
+        "1:1.annotation plain \"saved\", ", "1:1.annotation note never reached",
+        "1:0h.offset comment 00005", "1:0h.bytes comment 0f", "1:0h.mnemonic keyword Return",
+    ])
+    // The parts of each line, in its order: a line is of one function, or of one instruction.
+    #expect(lines == [
+        "[-]",
+        "",
+        "[0][0.name][0]",
+        "[0:0][0:0.offset][0:0][0:0.bytes][0:0][0:0.mnemonic][0:0]",
+        "",
+        "[1][1.name][1]",
+        "[-]",
+        "[-]",
+        "[1:0][1:0.offset][1:0][1:0.bytes][1:0][1:0.mnemonic][1:0][1:0.operand 0]",
+        "[1:1][1:1.offset][1:1][1:1.bytes][1:1][1:1.mnemonic][1:1][1:1.operand 0][1:1][1:1.operand 1][1:1][1:1.annotation]",
+        "[-]",
+        "[1:0h][1:0h.offset][1:0h][1:0h.bytes][1:0h][1:0h.mnemonic][1:0h]",
+        "",
+    ])
+    #expect(ListingPart(kind: .operand(1), function: 1, instruction: 1) != ListingPart(kind: .operand(1), function: 1, instruction: 1, isHidden: true))
+}
+
+/**
+ A mark is longer than the character that it is written for, and the
+ parts after it move with the text: the name of a function with a
+ mark in it is still one part, and the instruction after it has its
+ own parts.
+ */
+@Test func `the parts of the listing move with the marks`() {
+    let listing = Disassembly(version: "1.10", functions: [
+        DisassemblyFunction(
+            offset: 2, name: "\"a\u{1b}[2Kb\"", arguments: "nil",
+            instructions: [
+                DisassemblyInstruction(
+                    offset: 0, opcode: 0xe0, mnemonic: "Push\u{1b}Literal", rawHex: "e0",
+                    operands: [DisassemblyOperand(kind: .literalIndex, value: 0)],
+                    annotations: ["\"a\u{2800}b\"", "no\u{a0}break"],
+                ),
+            ],
+        ),
+        // A part that is a mark from its first byte to its last.
+        DisassemblyFunction(offset: 3, name: "\u{1b}", arguments: "nil", instructions: [
+            DisassemblyInstruction(offset: 0, opcode: 0x0f, mnemonic: "Return", rawHex: "0f"),
+        ]),
+    ])
+    var named: [String] = []
+    listing.readParts { token, text, part in
+        if let part, part.kind != .other {
+            named.append("\(partText(part)) \(token.kind) \(text)")
+        }
+    }
+    #expect(named == [
+        "0.name function \"a", "0.name mark «U+001B»", "0.name function [2Kb\"",
+        "0:0.offset comment 00000", "0:0.bytes comment e0",
+        "0:0.mnemonic keyword Push", "0:0.mnemonic mark «U+001B»", "0:0.mnemonic keyword Literal",
+        "0:0.operand 0 number 0",
+        "0:0.annotation plain \"a", "0:0.annotation hidden \u{2800}", "0:0.annotation plain b\", no",
+        "0:0.annotation hidden \u{a0}", "0:0.annotation plain break",
+        "1.name mark «U+001B»",
+        "1:0.offset comment 00000", "1:0.bytes comment 0f", "1:0.mnemonic keyword Return",
+    ])
+}
+
+/**
+ In the listing of a file, the tokens that name their part are the
+ tokens of `readTokens`, cut where a part ends: together they are all
+ of the text. The text of a part is what the listing has for its
+ instruction: its offset, its bytes, its mnemonic, the value of its
+ operand. Each instruction has its line, in the order of the listing.
+ */
+@Test func `the parts of the listing of a file are those of its instructions`() throws {
+    let fuzz = try TestData.names(in: "fuzz", suffix: ".scpt").map { "fuzz/\($0)" }
+    var instructions = 0
+    for name in TestData.compiledFixtures.map({ "compiled/\($0)" }) + fuzz + ["demo", "seccon", "showcase", "poc/guard-skipped"] {
+        guard let listing = try? disassemble(TestData.bytes("\(name).scpt")) else {
+            #expect(name.hasPrefix("fuzz/"), "\(name)")
+            continue
+        }
+        var tokens: [SourceToken] = []
+        listing.readTokens { token, _ in
+            tokens.append(token)
+        }
+        var joined = ""
+        var end = 0
+        // The tokens of the parts, put together again where two that follow each other have one kind.
+        var merged: [SourceToken] = []
+        // The lines that were read: the line of each function, then one for each of its instructions.
+        var read: [ListingPart] = []
+        listing.readParts { token, text, part in
+            #expect(token.range.lowerBound == end && text.utf8.count == token.range.count && !text.isEmpty, "\(name)")
+            end = token.range.upperBound
+            joined += text
+            if let last = merged.last, last.kind == token.kind, token.kind != .hidden {
+                merged[merged.count - 1].range = last.range.lowerBound ..< token.range.upperBound
+            } else {
+                merged.append(token)
+            }
+            guard let part else {
+                return
+            }
+            let function = listing.functions[part.function]
+            guard let index = part.instruction else {
+                if part.kind == .name {
+                    #expect(function.name.contains(text) || token.kind == .mark || token.kind == .hidden, "\(name)")
+                    read.append(part)
+                }
+                return
+            }
+            let instruction = (part.isHidden ? function.hiddenInstructions : function.instructions)[index]
+            switch part.kind {
+            case .offset:
+                #expect(Int(text, radix: 16) == instruction.offset && token.kind == .comment, "\(name)")
+                read.append(part)
+            case .bytes:
+                #expect(text == instruction.rawHex && text.utf8.count == 2 * instruction.byteCount, "\(name)")
+            case .mnemonic:
+                #expect(text == instruction.mnemonic && token.kind == .keyword, "\(name)")
+            case let .operand(operand):
+                let value = instruction.operands[operand].value
+                let hexadecimal = instruction.operands[operand].kind == .branchTarget
+                let written = text.hasPrefix("-") ? text.dropFirst() : text[...]
+                #expect((hexadecimal ? Int(written.dropFirst(2), radix: 16) : Int(written)) == abs(value) && token.kind == .number, "\(name): \(text)")
+            case .annotation:
+                #expect(!instruction.annotations.isEmpty || instruction.unreachable, "\(name)")
+            case .name:
+                Issue.record("\(name): an instruction has no name")
+            case .other:
+                #expect(token.kind == .plain, "\(name): \(text)")
+            }
+        }
+        #expect(joined == listing.text(), "\(name)")
+        #expect(merged == tokens, "\(name)")
+        // One line for each function and for each instruction, in the order of the listing. A name with a mark in it is read in several tokens.
+        var expected: [ListingPart] = []
+        for (index, function) in listing.functions.enumerated() {
+            expected.append(ListingPart(kind: .name, function: index))
+            expected += function.instructions.indices.map { ListingPart(kind: .offset, function: index, instruction: $0) }
+            expected += function.hiddenInstructions.indices.map { ListingPart(kind: .offset, function: index, instruction: $0, isHidden: true) }
+            instructions += function.instructions.count + function.hiddenInstructions.count
+        }
+        var lines: [ListingPart] = []
+        for part in read where lines.last != part {
+            lines.append(part)
+        }
+        #expect(lines == expected, "\(name)")
+    }
+    #expect(instructions > 7000)
+}
+
+/**
+ The kind of an operand is one of five, and its raw value is the text
+ that the listings have always written: the label in the text, and
+ `kind` in the JSON.
+ */
+@Test func `the kind of an operand has the text of the listing`() throws {
+    #expect(DisassemblyOperand.Kind.allCases.map(\.rawValue) == ["signed-word", "literal-index", "variable-index", "parent-depth", "branch-target"])
+    let listing = try disassemble(TestData.bytes("showcase.scpt"))
+    var seen: Set<DisassemblyOperand.Kind> = []
+    for function in listing.functions {
+        for instruction in function.instructions {
+            for operand in instruction.operands {
+                seen.insert(operand.kind)
+            }
+        }
+    }
+    #expect(seen == Set(DisassemblyOperand.Kind.allCases))
+    let json = listing.json()
+    let text = listing.text()
+    for kind in DisassemblyOperand.Kind.allCases {
+        #expect(json.contains("\"kind\": \"\(kind.rawValue)\""))
+        #expect(text.contains("\(kind.rawValue)="))
+    }
+}
+
+/**
+ An instruction tells how many bytes it is. In code that a compiler
+ wrote, the instructions follow each other: the next one starts where
+ this one ends.
+ */
+@Test func `an instruction tells its number of bytes`() throws {
+    #expect(DisassemblyInstruction(offset: 0, opcode: 0x62, mnemonic: "PushParentVariable", rawHex: "6200010000").byteCount == 5)
+    #expect(DisassemblyInstruction(offset: 0, opcode: 0x0f, mnemonic: "Return", rawHex: "0f").byteCount == 1)
+    var checked = 0
+    for name in ["demo", "showcase", "seccon"] {
+        for function in try disassemble(TestData.bytes("\(name).scpt")).functions where function.findings.isEmpty {
+            for (instruction, next) in zip(function.instructions, function.instructions.dropFirst()) {
+                #expect(instruction.offset + instruction.byteCount == next.offset, "\(name): \(function.name) at \(instruction.offset)")
+                checked += 1
+            }
+        }
+    }
+    #expect(checked > 2500)
+}
+
 /**
  The annotations start on one column: the `;` is 20 characters after
  the start of the operands. Operands that are too long for this move it
@@ -258,7 +523,7 @@ func listingLines(_ listing: Disassembly) -> [[String]] {
  of it: long lines that follow each other are aligned too.
  */
 @Test func `the annotations of the listing start on one column`() throws {
-    func line(_ operands: [(String, Int)]) -> String {
+    func line(_ operands: [(DisassemblyOperand.Kind, Int)]) -> String {
         let instruction = DisassemblyInstruction(
             offset: 0, opcode: 0xe0, mnemonic: "PushLiteral", rawHex: "e0",
             operands: operands.map { DisassemblyOperand(kind: $0.0, value: $0.1) }, annotations: ["x"],
@@ -268,12 +533,12 @@ func listingLines(_ listing: Disassembly) -> [[String]] {
     }
     let start = "  00000  e0           PushLiteral             "
     #expect(line([]) == start + "                    ; x")
-    #expect(line([("literal-index", 0)]) == start + "literal-index=0     ; x")
-    #expect(line([("variable-index", 100)]) == start + "variable-index=100  ; x")
-    #expect(line([("variable-index", 1000)]) == start + "variable-index=1000     ; x")
-    #expect(line([("parent-depth", 1), ("variable-index", 0)]) == start + "parent-depth=1, variable-index=0    ; x")
-    #expect(line([("literal-index", 42), ("literal-index", 43)]) == start + "literal-index=42, literal-index=43  ; x")
-    #expect(line([("literal-index", 420), ("literal-index", 43)]) == start + "literal-index=420, literal-index=43     ; x")
+    #expect(line([(.literalIndex, 0)]) == start + "literal-index=0     ; x")
+    #expect(line([(.variableIndex, 100)]) == start + "variable-index=100  ; x")
+    #expect(line([(.variableIndex, 1000)]) == start + "variable-index=1000     ; x")
+    #expect(line([(.parentDepth, 1), (.variableIndex, 0)]) == start + "parent-depth=1, variable-index=0    ; x")
+    #expect(line([(.literalIndex, 42), (.literalIndex, 43)]) == start + "literal-index=42, literal-index=43  ; x")
+    #expect(line([(.literalIndex, 420), (.literalIndex, 43)]) == start + "literal-index=420, literal-index=43     ; x")
 
     // In the listings of the fixtures, nearly every annotation is on the first column.
     var (first, later) = (0, 0)

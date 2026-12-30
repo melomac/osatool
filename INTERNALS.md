@@ -7172,8 +7172,8 @@ result:
 | `SourceToken`              | one piece of the source text: its `kind`, and its `range` in the bytes of `sourceData`                                                                                                                |
 | `DisassembleOptions`       | `strict`, `limits`, `terminology`                                                                                                                                                                     |
 | `DisassemblyFunction`      | one handler of a `Disassembly`: its name, its `instructions`, its `findings`                                                                                                                          |
-| `DisassemblyInstruction`   | one instruction: its `offset`, `mnemonic`, `operands` and `annotations`                                                                                                                               |
-| `DisassemblyOperand`       | one operand of an instruction: its `kind` and its `value`                                                                                                                                             |
+| `DisassemblyInstruction`   | one instruction: its `offset`, `mnemonic`, `byteCount`, `operands` and `annotations`                                                                                                                  |
+| `DisassemblyOperand`       | one operand of an instruction: its `kind` (`literalIndex`, `variableIndex`, `branchTarget`, …) and its `value`                                                                                        |
 | `DisassemblyFinding`       | a place where the listing can mislead a reader: `offset`, `message`, `kind`                                                                                                                           |
 | `Diagnostic`               | a problem the tool recovered from                                                                                                                                                                     |
 | `Limits`                   | upper bounds for a damaged or hostile file                                                                                                                                                            |
@@ -7243,7 +7243,8 @@ only what the library makes public. These names are public for it:
 | `CodePlace`                             | a part of the source and its code: `kind`, `source`, `function`, `code`, `bytes` ([10.3](#103-how-decompile-works))                                                     |
 | `DeclarationPlace`                      | a property, a `use` line or a line of a script object, and where the file stores it: `source`, `slots`, `block` ([10.3](#103-how-decompile-works))                      |
 | `DisassemblyFunction`                   | `codeOffset`: where the code of the function is in the file                                                                                                             |
-| `Disassembly`                           | `readTokens(_:)`: the parts of the listing, each with its kind ([10.2](#102-how-disassemble-works))                                                                     |
+| `Disassembly`                           | `readTokens(_:)`: the parts of the listing, each with its kind; `readParts(_:)`: and what each part is of ([10.2](#102-how-disassemble-works))                          |
+| `ListingPart`                           | what a token of the listing is of: `function`, `instruction`, `isHidden`, and `kind` (`offset`, `bytes`, `mnemonic`, `operand`, …)                                      |
 | `templateTree(_:)`                      | bytes → `TemplateTree` ([10.9](#109-how-tree-works))                                                                                                                    |
 | `TemplateTree`                          | `nodes`, `count`, `error`, `path(to:)`, `preview(of:in:)`                                                                                                               |
 | `TemplateNode`                          | one line of the tree: `label`, `value`, `range`, `children`, `isSection`, `isCollapsed`                                                                                 |
@@ -7493,6 +7494,37 @@ An annotation has the kind of what it is, where the code tells it:
 * **The parts** are read by the command line and by Script Decompiler
   app (`Disassembly.readTokens`). They are part of what the library
   gives to another program.
+* **What a part is of:** a second reader gives the same text, and
+  says of each token which function and which instruction it belongs
+  to, and what it is on the line (`Disassembly.readParts`,
+  `ListingPart`):
+
+  ```
+    00000  e0     PushLiteral   literal-index=0   ; "hello"
+    │      │      │                           │     └ annotation
+    │      │      └ mnemonic                  └ operand 0
+    │      └ bytes
+    └ offset
+  ```
+
+  A line is of one function, or of one instruction, from its first
+  character to its line feed. What the tool wrote about a function is
+  of no part:
+
+  ```
+  FAS 1.10                                       no part
+                                                 no part
+  function[2] "run" arguments=nil                function 0
+    ; not the code of a compiler: …              no part
+    ; 00000: Jump leads to 0x5, …                no part
+    00000  590004       Jump                 …   function 0, instruction 0
+    00003  61000f       PushLiteralExtended  …   function 0, instruction 1
+    ; reached inside the instructions above:     no part
+    00005  0f           Return                   function 0, hidden instruction 0
+  ```
+
+  So a program that shows the listing beside the source and the bytes
+  goes from a token to its instruction, and counts no line.
 
 A finding belongs to one function. It says where the code of that
 function is not the code of a compiler. Each finding is also a

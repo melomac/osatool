@@ -112,13 +112,43 @@ public struct DisassemblyFinding: Sendable, Equatable {
 
 /** The kind and value of one instruction operand. */
 public struct DisassemblyOperand: Sendable, Equatable {
-    /** `signed-word`, `literal-index`, `variable-index`, `parent-depth` or `branch-target`. */
-    public var kind: String
+    /**
+     What the value of an operand is. The raw value is the text of
+     `kind` in the JSON, and the label of the operand in the text
+     listing: `literal-index=4`.
+     */
+    public enum Kind: String, Sendable, CaseIterable {
+        /** A number that the instruction holds as it is: the word of `Tell`. */
+        case signedWord = "signed-word"
+        /** The index of a literal of the function. */
+        case literalIndex = "literal-index"
+        /** The index of a variable: of the function, or of a scope around it when a `parentDepth` is in front. */
+        case variableIndex = "variable-index"
+        /** How many scopes up a variable is: 1 is the nearest. The operand after it is the index of the variable there. */
+        case parentDepth = "parent-depth"
+        /** Where a jump leads, as an offset in the code of the function. The text listing writes it in hexadecimal. */
+        case branchTarget = "branch-target"
+    }
+
+    public var kind: Kind
     public var value: Int
 
-    public init(kind: String, value: Int) {
+    public init(kind: Kind, value: Int) {
         self.kind = kind
         self.value = value
+    }
+}
+
+extension DisassemblyOperand.Kind {
+    /** The kind that the decoder gives to an operand. */
+    init(_ kind: OperandKind) {
+        self = switch kind {
+        case .signedWord: .signedWord
+        case .literalIndex: .literalIndex
+        case .variableIndex: .variableIndex
+        case .parentDepth: .parentDepth
+        case .branchTarget: .branchTarget
+        }
     }
 }
 
@@ -129,6 +159,11 @@ public struct DisassemblyInstruction: Sendable {
     public var mnemonic: String
     /** The instruction bytes as hexadecimal text. */
     public var rawHex: String
+    /** How many bytes the instruction is: its opcode and what follows it. The next instruction is at `offset + byteCount`. */
+    public var byteCount: Int {
+        self.rawHex.utf8.count / 2
+    }
+
     public var operands: [DisassemblyOperand]
     /**
      What the tool knows about the instruction, as short texts: the
@@ -330,24 +365,39 @@ extension Disassembly {
      that is called is a function, the word of an event is a command.
      */
     func listing() -> SourceText {
-        var out = SourceText("FAS \(version)\n", .plain)
+        var writer = ListingWriter()
+        self.write(to: &writer)
+        // No character of the file, or of a terminology that was learned, reaches a terminal as it is.
+        return writer.out.marked()
+    }
+
+    /** Writes the text listing, before its characters are marked. */
+    private func write(to writer: inout ListingWriter) {
+        writer.begin(nil)
+        writer.out.append("FAS \(self.version)\n", .plain)
         /** A line that the tool wrote about the code: a comment of the listing. */
         func note(_ text: String) {
-            out.append("  ", .plain)
-            out.append(text, .note)
-            out.append("\n", .plain)
+            writer.begin(nil)
+            writer.out.append("  ", .plain)
+            writer.out.append(text, .note)
+            writer.out.append("\n", .plain)
         }
-        for function in self.functions {
-            out.append("\nfunction[\(function.offset)] ", .plain)
-            out.append(function.name, .function)
-            out.append(" arguments=\(function.arguments)", .plain)
+        for (index, function) in self.functions.enumerated() {
+            writer.begin(nil)
+            writer.out.append("\n", .plain)
+            writer.begin(ListingPart(kind: .other, function: index))
+            writer.out.append("function[\(function.offset)] ", .plain)
+            writer.begin(ListingPart(kind: .name, function: index))
+            writer.out.append(function.name, .function)
+            writer.begin(ListingPart(kind: .other, function: index))
+            writer.out.append(" arguments=\(function.arguments)", .plain)
             if !function.owner.isEmpty {
-                out.append(" owner=\(function.owner)", .plain)
+                writer.out.append(" owner=\(function.owner)", .plain)
             }
             if !function.path.isEmpty {
-                out.append(" path=\(function.path)", .plain)
+                writer.out.append(" path=\(function.path)", .plain)
             }
-            out.append("\n", .plain)
+            writer.out.append("\n", .plain)
             if let first = function.findings.first {
                 let what = switch first.kind {
                 case .order: "a run may not follow the order of the listing"
@@ -358,16 +408,20 @@ extension Disassembly {
                     note("; \(finding.offset.hex(width: 5)): \(finding.message)")
                 }
             }
-            function.instructions.forEach { $0.write(to: &out) }
+            for (number, instruction) in function.instructions.enumerated() {
+                instruction.write(to: &writer, function: index, instruction: number)
+            }
             if !function.hiddenInstructions.isEmpty {
                 note("; reached inside the instructions above:")
-                function.hiddenInstructions.forEach { $0.write(to: &out) }
+                for (number, instruction) in function.hiddenInstructions.enumerated() {
+                    instruction.write(to: &writer, function: index, instruction: number, isHidden: true)
+                }
             }
         }
-        // No character of the file, or of a terminology that was learned, reaches a terminal as it is.
-        return out.marked()
     }
+}
 
+public extension Disassembly {
     /**
      Reads the text listing part by part, from its start to its end,
      and gives the text of each part with its kind. The range of a
@@ -377,19 +431,137 @@ extension Disassembly {
      prints it in colours. It is public for Script Decompiler app,
      which draws it beside the source.
      */
-    public func readTokens(_ body: (SourceToken, Substring) -> Void) {
+    func readTokens(_ body: (SourceToken, Substring) -> Void) {
         self.listing().readTokens(body)
+    }
+
+    /**
+     Reads the text listing as `readTokens` does, and tells what each
+     token is of: a function, one of its instructions, a part of the
+     line of that instruction (`ListingPart`). `nil` for text that is
+     of no function.
+
+     A token is of one part. So a piece of the listing that
+     `readTokens` gives as one token comes here as several, when it is
+     of several parts: the line feed of a line and the spaces that
+     start the next one are such a piece. The tokens are all of
+     `text()`, in its order, and their ranges count its bytes.
+
+     It is public for Script Decompiler app, which ties each
+     instruction of the listing to the source and to the bytes of the
+     file.
+     */
+    func readParts(_ body: (SourceToken, Substring, ListingPart?) -> Void) {
+        var writer = ListingWriter(keepsParts: true)
+        self.write(to: &writer)
+        var starts = writer.starts.map(\.at)
+        let parts = writer.starts.map(\.part)
+        let listing = writer.out.marked(moving: &starts)
+        // The part that is read: the last one that starts at the place that is read, or in front of it.
+        var part = 0
+        listing.readTokens { token, text in
+            let utf8 = text.utf8
+            var index = utf8.startIndex
+            var start = token.range.lowerBound
+            let end = token.range.upperBound
+            while start < end {
+                while part + 1 < starts.count, starts[part + 1] <= start {
+                    part += 1
+                }
+                let next = part + 1 < starts.count ? Swift.min(starts[part + 1], end) : end
+                let cut = utf8.index(index, offsetBy: next - start)
+                body(SourceToken(kind: token.kind, range: start ..< next), text[index ..< cut], parts.isEmpty ? nil : parts[part])
+                index = cut
+                start = next
+            }
+        }
     }
 }
 
-private extension SourceText {
-    /** Adds a text of one kind, then spaces until the two are `width` characters long. */
-    mutating func append(_ text: String, _ kind: PieceKind, paddedTo width: Int) {
-        self.append(text, kind)
-        let count = text.unicodeScalars.count
-        if count < width {
-            self.append(String(repeating: " ", count: width - count), .plain)
+/**
+ What a token of the text listing is of: a function, one of its
+ instructions, a part of the line of that instruction.
+
+ ```
+ function[2] "run" arguments=nil                       function 0
+             └ name
+
+   00000  e0     PushLiteral   literal-index=0   ; "hello"      function 0, instruction 0
+   │      │      │                           │     └ annotation
+   │      │      └ mnemonic                  └ operand 0
+   │      └ bytes
+   └ offset
+ ```
+
+ A program that shows the listing beside the source and the bytes of
+ the file goes from a token to its instruction with these, and from
+ the instruction to the file (`DisassemblyFunction.codeOffset`,
+ `DisassemblyInstruction.offset`). It counts no line and no token.
+
+ A line is of one function, or of one instruction, from its first
+ character to its line feed. What the tool writes about a function is
+ of no part: the lines of its findings, and
+ `; reached inside the instructions above:`. Neither are the first
+ line of the listing and its empty lines.
+ */
+public struct ListingPart: Sendable, Hashable {
+    public enum Kind: Sendable, Hashable {
+        /** The name of the function, on its line. */
+        case name
+        /** The offset of the instruction, at the start of its line. */
+        case offset
+        /** The bytes of the instruction. */
+        case bytes
+        case mnemonic
+        /** The value of an operand: its index in `DisassemblyInstruction.operands`. */
+        case operand(Int)
+        /** What follows the `;` of the line: the annotations, and `never reached`. */
+        case annotation
+        /** The rest of the line: its spaces, the label of an operand, the `;`, the line feed. */
+        case other
+    }
+
+    public var kind: Kind
+    /** The function of the line: its index in `Disassembly.functions`. */
+    public var function: Int
+    /** The instruction of the line: its index in `instructions`, or in `hiddenInstructions` when `isHidden` is true. `nil` on the line of the function. */
+    public var instruction: Int?
+    /** True for an instruction of `DisassemblyFunction.hiddenInstructions`. */
+    public var isHidden: Bool
+
+    public init(kind: Kind, function: Int, instruction: Int? = nil, isHidden: Bool = false) {
+        self.kind = kind
+        self.function = function
+        self.instruction = instruction
+        self.isHidden = isHidden
+    }
+}
+
+/**
+ The text listing while it is written, and where each of its parts
+ starts, for a reader that asks what its tokens are of (`readParts`).
+ */
+struct ListingWriter {
+    var out = SourceText()
+    /** False when no reader asks for the parts: none is kept. */
+    var keepsParts = false
+    /** Where each part starts in `out`, in bytes of UTF-8 and in the order of the text. The text from there to the next start is of `part`: of no function when it is `nil`. */
+    private(set) var starts: [(at: Int, part: ListingPart?)] = []
+
+    /** What is written from here on is of `part`. */
+    mutating func begin(_ part: ListingPart?) {
+        guard self.keepsParts else {
+            return
         }
+        let size = self.out.size
+        // Nothing was written of the part that started here.
+        if let last = self.starts.last, last.at == size {
+            self.starts.removeLast()
+        }
+        if let last = self.starts.last, last.part == part {
+            return
+        }
+        self.starts.append((size, part))
     }
 }
 
@@ -419,44 +591,68 @@ extension DisassemblyInstruction {
      */
     static let annotationStep = 4
 
-    /** Writes the line of the instruction in the text listing. */
-    func write(to out: inout SourceText) {
-        out.append("  ", .plain)
-        out.append(self.offset.hex(width: 5), .comment)
-        out.append("  ", .plain)
-        out.append(self.rawHex, .comment, paddedTo: 12)
-        out.append(" ", .plain)
-        out.append(self.mnemonic, .keyword, paddedTo: 24)
+    /**
+     Writes the line of the instruction in the text listing.
+
+     - `function`, `instruction`, `isHidden`: where the instruction is
+       in the listing, for the parts of the line: see `ListingPart`.
+     */
+    func write(to writer: inout ListingWriter, function: Int, instruction: Int, isHidden: Bool = false) {
+        /** What is written from here on is this part of the line. */
+        func begin(_ kind: ListingPart.Kind) {
+            if writer.keepsParts {
+                writer.begin(ListingPart(kind: kind, function: function, instruction: instruction, isHidden: isHidden))
+            }
+        }
+        /** Adds a text of one kind as a part of the line, then spaces until the two are `width` characters long. */
+        func append(_ text: String, _ kind: PieceKind, as part: ListingPart.Kind, paddedTo width: Int = 0) {
+            begin(part)
+            writer.out.append(text, kind)
+            begin(.other)
+            let count = text.unicodeScalars.count
+            if count < width {
+                writer.out.append(String(repeating: " ", count: width - count), .plain)
+            }
+        }
+        begin(.other)
+        writer.out.append("  ", .plain)
+        append(self.offset.hex(width: 5), .comment, as: .offset)
+        writer.out.append("  ", .plain)
+        append(self.rawHex, .comment, as: .bytes, paddedTo: 12)
+        writer.out.append(" ", .plain)
+        append(self.mnemonic, .keyword, as: .mnemonic, paddedTo: 24)
         // The size of the operands, in characters.
         var width = 0
         for (index, operand) in self.operands.enumerated() {
-            let label = "\(index > 0 ? ", " : "")\(operand.kind)="
+            let label = "\(index > 0 ? ", " : "")\(operand.kind.rawValue)="
             let value = operand.text
-            out.append(label, .plain)
-            out.append(value, .number)
+            writer.out.append(label, .plain)
+            append(value, .number, as: .operand(index))
             width += label.unicodeScalars.count + value.unicodeScalars.count
         }
         if !self.annotations.isEmpty || self.unreachable {
             let step = Self.annotationStep
             let column = Swift.max(Self.annotationColumn, (width + 2 + step - 1) / step * step)
-            out.append(String(repeating: " ", count: column - width) + "; ", .plain)
+            writer.out.append(String(repeating: " ", count: column - width) + "; ", .plain)
+            begin(.annotation)
             for (index, annotation) in self.annotations.enumerated() {
                 if index > 0 {
-                    out.append(", ", .plain)
+                    writer.out.append(", ", .plain)
                 }
                 // An annotation that `disassemble` did not make, or that was changed, has no kinds.
                 if self.annotationTexts.indices.contains(index), self.annotationTexts[index] == annotation {
-                    out.append(self.annotationTexts[index])
+                    writer.out.append(self.annotationTexts[index])
                 } else {
-                    out.append(annotation, .plain)
+                    writer.out.append(annotation, .plain)
                 }
             }
             if self.unreachable {
-                out.append(self.annotations.isEmpty ? "" : ", ", .plain)
-                out.append("never reached", .note)
+                writer.out.append(self.annotations.isEmpty ? "" : ", ", .plain)
+                writer.out.append("never reached", .note)
             }
+            begin(.other)
         }
-        out.append("\n", .plain)
+        writer.out.append("\n", .plain)
     }
 
     /** The instruction in the JSON listing. */
@@ -469,7 +665,7 @@ extension DisassemblyInstruction {
         ]
         if !self.operands.isEmpty {
             fields.append(("operands", .array(self.operands.map {
-                .object([("kind", .string($0.kind)), ("value", .number($0.value))])
+                .object([("kind", .string($0.kind.rawValue)), ("value", .number($0.value))])
             })))
         }
         if !self.annotations.isEmpty {
@@ -485,7 +681,7 @@ extension DisassemblyInstruction {
 extension DisassemblyOperand {
     /** The value as the listing prints it: a branch target in hexadecimal, any other value in decimal. */
     var text: String {
-        if self.kind == OperandKind.branchTarget.rawValue {
+        if self.kind == .branchTarget {
             // A branch of damaged code can lead before the code: `-0x1b86`.
             return self.value.address
         }

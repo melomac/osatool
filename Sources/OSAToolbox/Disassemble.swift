@@ -120,7 +120,7 @@ func list(_ script: CompiledScript, into out: inout Disassembly, options: Disass
             let texts = comments.comments(for: inst, before: next, in: function, scopes: scopes)
             var made = DisassemblyInstruction(
                 offset: inst.offset, opcode: inst.byte, mnemonic: inst.mnemonic, rawHex: inst.raw.hex,
-                operands: inst.operands.map { DisassemblyOperand(kind: $0.kind.rawValue, value: $0.value) },
+                operands: inst.operands.map { DisassemblyOperand(kind: DisassemblyOperand.Kind($0.kind), value: $0.value) },
                 annotations: texts.map(\.text),
                 unreachable: unreachable,
             )

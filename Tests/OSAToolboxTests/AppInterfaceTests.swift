@@ -41,6 +41,20 @@ import TestSupport
         kinds.insert(token.kind)
     }
     #expect(kinds.count > 1)
+    // Each token of the listing names its instruction, which leads to the bytes of the file.
+    var offsets: Set<Int> = []
+    listing.readParts { token, text, part in
+        guard let part, part.kind == .offset, let index = part.instruction, let code = listing.functions[part.function].codeOffset else {
+            return
+        }
+        let instruction = (part.isHidden ? listing.functions[part.function].hiddenInstructions : listing.functions[part.function].instructions)[index]
+        #expect(token.kind == .comment && Int(text, radix: 16) == instruction.offset)
+        offsets.insert(code + instruction.offset)
+        #expect(code + instruction.offset + instruction.byteCount <= bytes.count)
+    }
+    #expect(offsets.contains(place.bytes.lowerBound))
+    #expect(ListingPart(kind: .operand(0), function: 0, instruction: 0).isHidden == false)
+    #expect(listing.functions.contains { $0.instructions.contains { $0.operands.first?.kind == .literalIndex } })
 
     // The tree: the lines around the bytes of the place, and the kinds of their texts.
     let tree = templateTree(bytes)

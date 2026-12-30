@@ -420,6 +420,17 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
      the text.
      */
     package func marked() -> SourceText {
+        var none: [Int] = []
+        return self.marked(moving: &none)
+    }
+
+    /**
+     The same as `marked()`, for a caller that keeps places of its own:
+     `offsets` count bytes of this text, and each one is moved to where
+     the same place is in the new text. An offset is never inside a
+     character.
+     */
+    package func marked(moving offsets: inout [Int]) -> SourceText {
         // Most of what the printer writes is printable ASCII in lines: there is nothing to do.
         if self.text.utf8.allSatisfy({ ($0 >= 0x20 && $0 < 0x7f) || $0 == 0x0a }) {
             return self
@@ -499,6 +510,9 @@ package struct SourceText: Sendable, ExpressibleByStringInterpolation {
             place.start = moved(place.start)
             place.end = moved(place.end)
             return place
+        }
+        if !marks.isEmpty {
+            offsets = offsets.map(moved)
         }
         return out
     }
