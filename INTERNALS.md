@@ -2632,6 +2632,39 @@ the source from the code.
  using terms from      application  Pop  body
 ```
 
+The same forms in the listing of a small handler. An arrow is a branch
+that an instruction takes:
+
+```
+          00000  PushVariable x                             if x then
+   ┌───── 00001  TestIf → 0xc
+   │      00004  Push1, Push0, MessageSend log                  log 1
+ ┌─┼───── 00009  Jump → 0x11                                else
+ │ └────▶ 0000c  Push2, Push0, MessageSend log                  log 2
+ └──────▶ 00011  StoreResult                                end if
+
+          00012  LinkRepeat → 0x22                          repeat while x
+          00015  PushUndefined
+ ┌──────▶ 00016  PushVariable x
+ │        00017  RepeatWhile
+ │        00018  Push3, Push0, MessageSend log                  log 3
+ │        0001d  Dup, StoreResult
+ └─────── 0001f  Jump → 0x16                                end repeat
+          00022  StoreResult
+
+          00023  ErrorHandler → 0x2e                        try
+          00026  PushLiteral 4, Push0, MessageSend log          log 4
+ ┌─────── 0002b  EndErrorHandler → 0x38                     on error
+ │        0002e  HandleError
+ │        00033  PushLiteral 5, Push0, MessageSend log          log 5
+ └──────▶ 00038  Return                                     end try
+```
+
+`LinkRepeat` and `ErrorHandler` take no branch. Each one keeps its
+address in a frame ([3.3](#33-frames)): the end of the loop, where the
+test of the loop goes when it is false, and the start of the `on error`
+part, where an error goes.
+
 These forms give four rules. With the rules for the parts of a block,
 which follow them, they are the **shape** of compiled code:
 
@@ -5578,12 +5611,20 @@ What `terminology learn` reads:
 * The tool does not read a file larger than 64 MiB.
 
 **Where a file belongs:** All the files of one application are one
-dictionary. The dictionary has the name of the innermost bundle around
-the file: `Instruments` for a file of `Instruments.app` inside
-`Xcode.app`. A file in an `.osax` bundle belongs to a scripting
-addition. A script library that has words of its own is a bundle with an
-`.sdef` file: `osatool terminology learn Tools.scptd` makes the
-dictionary `Tools`, the name that `use script "Tools"` has
+dictionary, which has the name of the innermost bundle around the file:
+
+```
+ /Applications/Keynote.app/Contents/Resources/Keynote.sdef                           →  Keynote
+ /System/Library/CoreServices/Database Events.app/…/Database.scriptSuite             ┐
+ /System/Library/CoreServices/Database Events.app/…/DatabaseEvents.scriptSuite       ┴→ Database Events
+ /Applications/Xcode.app/Contents/Applications/Instruments.app/…/Instruments.sdef    →  Instruments
+ /System/Library/ScriptingAdditions/StandardAdditions.osax/…/StandardAdditions.sdef  →  StandardAdditions
+ Tools.scptd/Contents/Resources/Tools.sdef                                           →  Tools
+```
+
+A file in an `.osax` bundle belongs to a scripting addition. A script
+library that has words of its own is a bundle with an `.sdef` file:
+`Tools` is the name that `use script "Tools"` has
 ([4.7](#47-tell-blocks-that-the-compiler-adds)). The tool also keeps the
 identifier of an application, from the key `CFBundleIdentifier` of its
 `Info.plist`. Inside one dictionary, a code keeps its first word: the
@@ -7628,11 +7669,21 @@ tool reports the difference:
 `MessageSend leaves 2 values to read where the system has 1`.
 
 **Comments:** While the tool reads the code of a function, it notes
-where each statement is: the offset of the instruction that made the
-statement, and for a block, the instruction that opened it and the
-instructions of its statements. Then the tool reads the comments of the
-function from the stored source ([2.6](#26-the-stored-source)), and
-puts each one where its offsets say:
+where each statement is: the instruction that made it, and for a block,
+the instruction that opened it and the instructions of its statements.
+
+```
+ 00000  PushVariable y, Push2, GreaterThan
+ 00003  TestIf → 0x10                           if y > 2 then          made at 3
+ 00006  PushVariable y, Push0, MessageSend log
+ 0000b  StoreResult                                 log y              made at 0xb
+ 0000c  GetResult                                   (an empty line)    made at 0xc
+ 0000d  Jump → 0x11                             end if                 its statements: after 3, up to 0x10
+```
+
+Then the tool reads the comments of the function from the stored source
+([2.6](#26-the-stored-source)), and puts each one where its offsets
+say:
 
 ```
  on a line of its own          in the innermost block that holds its offset, before

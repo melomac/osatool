@@ -36,9 +36,9 @@ package struct ScanResult: Sendable {
  All the files of one application go into one dictionary, named after it:
 
  ```
- /Applications/Keynote.app/Contents/Resources/Keynote.sdef        →  "Keynote"
- /System/…/System Events.app/Contents/Resources/SystemEvents.sdef  ┐
- /System/…/System Events.app/Contents/Resources/Power.scriptSuite  ┴→ "System Events"
+ /Applications/Keynote.app/Contents/Resources/Keynote.sdef                    →  "Keynote"
+ /System/…/Database Events.app/Contents/Resources/Database.scriptSuite        ┐
+ /System/…/Database Events.app/Contents/Resources/DatabaseEvents.scriptSuite  ┴→ "Database Events"
  ```
 
  Inside one dictionary a code keeps its first meaning: SDEF files are
