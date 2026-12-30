@@ -36,7 +36,7 @@ struct OSATool: ParsableCommand {
         commandName: "osatool",
         abstract: "Decompiler and disassembler for compiled AppleScript (.scpt), including run-only scripts.",
         discussion: copyright,
-        version: "1.3.2",
+        version: "1.4.0",
         subcommands: [
             Decompile.self,
             Disassemble.self,
