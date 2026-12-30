@@ -41,34 +41,6 @@ package struct Tree: StreamCommand {
 
     package init() {}
 
-    /**
-     Returns the text of the tree in colours: each part of it is drawn
-     by `TerminalColors`, with the colours of the source.
-
-     A character of the file that draws nothing is drawn as its mark,
-     in reverse video, as in the source and in the listing.
-     */
-    func colored(_ tree: TemplateTree, of input: [UInt8]) -> String {
-        var out = ""
-        tree.readTokens(of: input) { token, text in
-            if token.kind == .hidden, let scalar = text.unicodeScalars.first {
-                TerminalColors.write(Substring(scalar.mark), .hidden, to: &out)
-            } else {
-                TerminalColors.write(text, token.kind, to: &out)
-            }
-        }
-        return out
-    }
-
-    /**
-     Writes the tree of one script as text, then the error of the
-     template when it could not read the script to its end.
-     */
-    func write(_ tree: TemplateTree, of input: [UInt8], _ streams: Streams) -> Int32 {
-        streams.writeOutput(self.color.isOn(streams) ? self.colored(tree, of: input) : tree.text(of: input))
-        return self.status(of: tree, streams)
-    }
-
     /** Writes the error of a tree that is not whole, and returns the status of the tree. */
     func status(of tree: TemplateTree, _ streams: Streams) -> Int32 {
         guard let error = tree.error else {
@@ -78,35 +50,26 @@ package struct Tree: StreamCommand {
         return Status.failure
     }
 
-    package func run(_ streams: Streams) -> Int32 {
-        do {
-            if self.from.all {
-                var trees: [(name: String, tree: TemplateTree)] = []
-                let status = try streams.readAll(at: self.from.file, headers: !self.json, colors: self.color.isOn(streams)) { name, input, streams in
-                    let tree = templateTree(input)
-                    guard self.json else {
-                        return self.write(tree, of: input, streams)
-                    }
-                    trees.append((name, tree))
-                    return self.status(of: tree, streams)
-                }
-                if self.json {
-                    // One document has every tree: a program reads one value.
-                    streams.writeOutput(TemplateTree.json(of: trees))
-                }
-                return status
-            }
-            let input = try streams.input(at: self.from.file, script: self.from.script)
+    package func work(_ streams: Streams) throws -> Int32 {
+        let colors = self.color.isOn(streams)
+        // With `--all`, one JSON document has every tree: a program reads one value.
+        var trees: [(name: String, tree: TemplateTree)] = []
+        let status = try streams.read(self.from, headers: !self.json, colors: colors, options: {}) { name, input, _, streams in
             let tree = templateTree(input)
-            guard self.json else {
-                return self.write(tree, of: input, streams)
+            if !self.json {
+                streams.writeOutput(colors ? TerminalColors.text(of: { tree.readTokens(of: input, $0) }) : tree.text(of: input))
+            } else if let name {
+                trees.append((name, tree))
+            } else {
+                // JSON is for a program: it has no colours.
+                streams.writeOutput(tree.json())
             }
-            // JSON is for a program: it has no colours.
-            streams.writeOutput(tree.json())
+            // The error of the template comes after the tree with what was read.
             return self.status(of: tree, streams)
-        } catch {
-            streams.writeError(error.message.marked() + "\n")
-            return Status.failure
         }
+        if self.json, self.from.all {
+            streams.writeOutput(TemplateTree.json(of: trees))
+        }
+        return status
     }
 }

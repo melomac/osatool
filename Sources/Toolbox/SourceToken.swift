@@ -250,6 +250,26 @@ public extension DecompileResult {
     }
 }
 
+extension SourceText {
+    /**
+     Reads a text that the tool wrote, piece by piece, from its start
+     to its end: each piece is a token, and it comes with its text. A
+     listing and a tree are read this way.
+     */
+    func readTokens(_ body: (SourceToken, Substring) -> Void) {
+        let utf8 = self.text.utf8
+        var index = utf8.startIndex
+        var start = 0
+        for piece in self.pieces {
+            let length = Int(piece.length)
+            let end = utf8.index(index, offsetBy: length)
+            body(SourceToken(kind: piece.kind.tokenKind, range: start ..< start + length), self.text[index ..< end])
+            index = end
+            start += length
+        }
+    }
+}
+
 extension PieceKind {
     /** The kind of the token that a piece of the printer is. */
     var tokenKind: SourceToken.Kind {

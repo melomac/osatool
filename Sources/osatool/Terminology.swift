@@ -64,36 +64,31 @@ package struct ListTerminology: StreamCommand {
 
     package init() {}
 
-    package func run(_ streams: Streams) -> Int32 {
-        do {
-            let saved = try streams.savedTerminology()
-            func shown(_ text: String) -> String {
-                streams.outputIsTerminal ? text.marked() : text
-            }
-            let rows = saved.store.dictionaries.map { dictionary in
-                [
-                    shown(dictionary.name), dictionary.bundleID.isEmpty ? "-" : shown(dictionary.bundleID),
-                    "\(dictionary.commands.count) commands", "\(dictionary.terms.count) terms", "\(dictionary.enums.count) enumerators",
-                    shown(dictionary.origin),
-                ]
-            }
-            let widths = (0 ..< 5).map { column in rows.map { $0[column].unicodeScalars.count }.max() ?? 0 }
-            var out = ""
-            for row in rows {
-                var line = row[0].padded(to: widths[0]) + "  " + row[1].padded(to: widths[1])
-                // The numbers are in line on their right side.
-                for column in 2 ..< 5 {
-                    line += "  " + String(repeating: " ", count: widths[column] - row[column].unicodeScalars.count) + row[column]
-                }
-                out += (row[5].isEmpty ? line : line + "  " + row[5]) + "\n"
-            }
-            out += "\(rows.count) dictionaries in \(shown(saved.file.path))\n"
-            streams.writeOutput(out)
-            return Status.success
-        } catch {
-            streams.writeError(error.message.marked() + "\n")
-            return Status.failure
+    package func work(_ streams: Streams) throws -> Int32 {
+        let saved = try streams.savedTerminology()
+        func shown(_ text: String) -> String {
+            streams.outputIsTerminal ? text.marked() : text
         }
+        let rows = saved.store.dictionaries.map { dictionary in
+            [
+                shown(dictionary.name), dictionary.bundleID.isEmpty ? "-" : shown(dictionary.bundleID),
+                "\(dictionary.commands.count) commands", "\(dictionary.terms.count) terms", "\(dictionary.enums.count) enumerators",
+                shown(dictionary.origin),
+            ]
+        }
+        let widths = (0 ..< 5).map { column in rows.map { $0[column].unicodeScalars.count }.max() ?? 0 }
+        var out = ""
+        for row in rows {
+            var line = row[0].padded(to: widths[0]) + "  " + row[1].padded(to: widths[1])
+            // The numbers are in line on their right side.
+            for column in 2 ..< 5 {
+                line += "  " + String(repeating: " ", count: widths[column] - row[column].unicodeScalars.count) + row[column]
+            }
+            out += (row[5].isEmpty ? line : line + "  " + row[5]) + "\n"
+        }
+        out += "\(rows.count) dictionaries in \(shown(saved.file.path))\n"
+        streams.writeOutput(out)
+        return Status.success
     }
 }
 
@@ -153,37 +148,32 @@ package struct DeleteTerminology: StreamCommand {
         }
     }
 
-    package func run(_ streams: Streams) -> Int32 {
-        do {
-            var saved = try streams.savedTerminology()
-            for name in self.names where !saved.store.dictionaries.contains(where: { $0.isNamed(name) }) {
-                throw ScriptError("no dictionary named \(name.quoted) in \(saved.file.path)")
-            }
-            let deleted = saved.store.dictionaries.filter { dictionary in self.all || self.names.contains { dictionary.isNamed($0) } }
-            saved.store.dictionaries.removeAll { dictionary in self.all || self.names.contains { dictionary.isNamed($0) } }
-            if saved.store.dictionaries.isEmpty {
-                if FileManager.default.fileExists(atPath: saved.file.path) {
-                    try FileManager.default.removeItem(at: saved.file)
-                }
-            } else if !deleted.isEmpty {
-                try saved.store.data().write(to: saved.file, options: .atomic)
-            }
-            func shown(_ text: String) -> String {
-                streams.outputIsTerminal ? text.marked() : text
-            }
-            var out = ""
-            for dictionary in deleted {
-                out += "\(shown(dictionary.name)): deleted" + (dictionary.origin.isEmpty ? "" : " (\(shown(dictionary.origin)))") + "\n"
-            }
-            out += saved.store.dictionaries.isEmpty
-                ? "no dictionaries left in \(shown(saved.file.path))\n"
-                : "\(saved.store.dictionaries.count) dictionaries saved in \(shown(saved.file.path))\n"
-            streams.writeOutput(out)
-            return Status.success
-        } catch {
-            streams.writeError(error.message.marked() + "\n")
-            return Status.failure
+    package func work(_ streams: Streams) throws -> Int32 {
+        var saved = try streams.savedTerminology()
+        for name in self.names where !saved.store.dictionaries.contains(where: { $0.isNamed(name) }) {
+            throw ScriptError("no dictionary named \(name.quoted) in \(saved.file.path)")
         }
+        let deleted = saved.store.dictionaries.filter { dictionary in self.all || self.names.contains { dictionary.isNamed($0) } }
+        saved.store.dictionaries.removeAll { dictionary in self.all || self.names.contains { dictionary.isNamed($0) } }
+        if saved.store.dictionaries.isEmpty {
+            if FileManager.default.fileExists(atPath: saved.file.path) {
+                try FileManager.default.removeItem(at: saved.file)
+            }
+        } else if !deleted.isEmpty {
+            try saved.store.data().write(to: saved.file, options: .atomic)
+        }
+        func shown(_ text: String) -> String {
+            streams.outputIsTerminal ? text.marked() : text
+        }
+        var out = ""
+        for dictionary in deleted {
+            out += "\(shown(dictionary.name)): deleted" + (dictionary.origin.isEmpty ? "" : " (\(shown(dictionary.origin)))") + "\n"
+        }
+        out += saved.store.dictionaries.isEmpty
+            ? "no dictionaries left in \(shown(saved.file.path))\n"
+            : "\(saved.store.dictionaries.count) dictionaries saved in \(shown(saved.file.path))\n"
+        streams.writeOutput(out)
+        return Status.success
     }
 }
 

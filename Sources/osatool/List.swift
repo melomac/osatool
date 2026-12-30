@@ -33,34 +33,22 @@ package struct ListScripts: StreamCommand {
 
     package init() {}
 
-    package func run(_ streams: Streams) -> Int32 {
-        do {
-            let container = try self.file == "-" ? ScriptContainer(data: streams.readInput()) : ScriptContainer(at: self.file)
-            if container.isCut {
-                streams.writeError("note: the search for compiled scripts stopped at a limit: there can be more of them\n")
-            }
-            if container.unreadFiles > 0 {
-                let files = container.unreadFiles == 1 ? "1 file" : "\(container.unreadFiles) files"
-                streams.writeError("note: \(files) of the folder could not be opened: they are not searched for a compiled script\n")
-            }
-            guard !container.scripts.isEmpty else {
-                throw ScriptError("\(self.file == "-" ? "standard input" : self.file) holds no compiled script")
-            }
-            let width = container.scripts.map { String($0.size).count }.max() ?? 0
-            var out = ""
-            let read = container.defaultScript?.name
-            for script in container.scripts {
-                let size = String(script.size)
-                out += script.name == read ? "* " : "  "
-                out += script.language.rawValue.padded(to: "AppleScript".count)
-                out += "  " + String(repeating: " ", count: width - size.count) + size
-                out += "  " + (streams.outputIsTerminal ? script.name.marked() : script.name) + "\n"
-            }
-            streams.writeOutput(out)
-            return Status.success
-        } catch {
-            streams.writeError(error.message.marked() + "\n")
-            return Status.failure
+    package func work(_ streams: Streams) throws -> Int32 {
+        let container = try streams.container(at: self.file)
+        guard !container.scripts.isEmpty else {
+            throw ScriptError("\(self.file == "-" ? "standard input" : self.file) holds no compiled script")
         }
+        let width = container.scripts.map { String($0.size).count }.max() ?? 0
+        var out = ""
+        let read = container.defaultScript?.name
+        for script in container.scripts {
+            let size = String(script.size)
+            out += script.name == read ? "* " : "  "
+            out += script.language.rawValue.padded(to: "AppleScript".count)
+            out += "  " + String(repeating: " ", count: width - size.count) + size
+            out += "  " + (streams.outputIsTerminal ? script.name.marked() : script.name) + "\n"
+        }
+        streams.writeOutput(out)
+        return Status.success
     }
 }

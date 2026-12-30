@@ -152,11 +152,26 @@ enum Status {
  test calls `run(_:)` with streams kept in memory.
  */
 package protocol StreamCommand: ParsableCommand {
-    /** Runs the command and returns the exit status. */
-    func run(_ streams: Streams) -> Int32
+    /**
+     Does the work of the command, and returns the exit status.
+
+     - Throws: what stops the command. `run(_:)` writes it to standard
+       error, and the status is then 1.
+     */
+    func work(_ streams: Streams) throws -> Int32
 }
 
 package extension StreamCommand {
+    /** Runs the command and returns the exit status. */
+    func run(_ streams: Streams) -> Int32 {
+        do {
+            return try self.work(streams)
+        } catch {
+            streams.writeError(error.message.marked() + "\n")
+            return Status.failure
+        }
+    }
+
     func run() throws {
         let status = self.run(.standard)
         if status != Status.success {
@@ -219,11 +234,38 @@ extension Streams {
     }
 
     /**
+     Runs a command on what `from` asks for: one script of the input
+     (see `input(at:script:)`), or each of its scripts with `--all`
+     (see `readAll`, which also tells `headers` and `colors`).
+
+     - `options`: makes what the command needs for every script. It is
+       called one time, with these streams: a file of learned
+       terminology that cannot be read is told one time.
+     - `body`: the work of the command on one script. It is given the
+       name of the script, which is `nil` when one script was asked
+       for, its bytes, the options, and the streams to write to. It
+       returns the status for this script.
+     */
+    func read<Options>(
+        _ from: ScriptInput, headers: Bool, colors: Bool, options: () throws -> Options,
+        _ body: (_ name: String?, _ input: [UInt8], _ options: Options, _ streams: Streams) throws -> Int32,
+    ) throws -> Int32 {
+        guard from.all else {
+            let input = try self.input(at: from.file, script: from.script)
+            return try body(nil, input, options(), self)
+        }
+        let options = try options()
+        return try self.readAll(at: from.file, headers: headers, colors: colors) { name, input, streams in
+            try body(name, input, options, streams)
+        }
+    }
+
+    /**
      Finds the compiled scripts of the input: standard input for `-`,
      a file or a folder for any other path. A note tells when the
      search could not look at all of it.
      */
-    private func container(at path: String) throws -> ScriptContainer {
+    func container(at path: String) throws -> ScriptContainer {
         let container = try path == "-" ? ScriptContainer(data: self.readInput()) : ScriptContainer(at: path)
         if container.isCut {
             self.note("the search for compiled scripts stopped at a limit: \(Self.name(of: container)) can hold more of them")

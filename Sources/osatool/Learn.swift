@@ -70,7 +70,7 @@ package struct Learn: StreamCommand {
 
     package init() {}
 
-    package func run(_ streams: Streams) -> Int32 {
+    package func work(_ streams: Streams) -> Int32 {
         let scan = scanTerminology(paths: self.paths)
         for problem in scan.problems {
             streams.writeError(problem + "\n")

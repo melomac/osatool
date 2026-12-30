@@ -743,14 +743,14 @@ func withoutColors(_ text: String) -> String {
  reverse video, as in the source. This listing is made by hand, so the
  text around the mark has no kind and no colour.
  */
-@Test func `a hidden character of the listing is a mark in colours`() throws {
+@Test func `a hidden character of the listing is a mark in colours`() {
     let listing = Disassembly(version: "1.10", functions: [
         DisassemblyFunction(offset: 2, name: "\"run\"", arguments: "nil", instructions: [
             DisassemblyInstruction(offset: 0, opcode: 0xe0, mnemonic: "PushLiteral", rawHex: "e0", annotations: ["\"a\u{2800}b\""]),
         ]),
     ])
     #expect(listing.text().contains("  ; \"a\u{2800}b\"\n"))
-    let colored = try Disassemble.parse(["-"]).colored(listing)
+    let colored = TerminalColors.text(of: listing.readTokens)
     let (esc, reset) = ("\u{1b}[", "\u{1b}[0m")
     #expect(colored.contains("  ; \"a\(esc)7m«U+2800»\(reset)b\"\n"))
     #expect(!colored.contains("\u{2800}"))

@@ -124,17 +124,7 @@ package extension TemplateTree {
      command line prints it in colours.
      */
     func readTokens(of input: [UInt8], _ body: (SourceToken, Substring) -> Void) {
-        let listing = self.listing(of: input)
-        let utf8 = listing.text.utf8
-        var index = utf8.startIndex
-        var start = 0
-        for piece in listing.pieces {
-            let length = Int(piece.length)
-            let end = utf8.index(index, offsetBy: length)
-            body(SourceToken(kind: piece.kind.tokenKind, range: start ..< start + length), listing.text[index ..< end])
-            index = end
-            start += length
-        }
+        self.listing(of: input).readTokens(body)
     }
 }
 

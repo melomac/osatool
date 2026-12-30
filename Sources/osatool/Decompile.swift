@@ -102,7 +102,7 @@ package struct Decompile: StreamCommand {
 
     /**
      Returns the source text in colours: each token of the result is
-     drawn by `TerminalColors`.
+     drawn by `TerminalColors.text`.
 
      A hidden character is drawn as its mark, in reverse video, in the
      source of an AppleScript too: a no-break space in a text is seen.
@@ -115,16 +115,8 @@ package struct Decompile: StreamCommand {
      terminal and in a file.
      */
     func colored(_ result: DecompileResult, _ streams: Streams) -> String {
-        var out = ""
         var found: Set<Unicode.Scalar> = []
-        result.readTokens { token, text in
-            if token.kind == .hidden, let scalar = text.unicodeScalars.first {
-                found.insert(scalar)
-                TerminalColors.write(Substring(scalar.mark), .hidden, to: &out)
-            } else {
-                TerminalColors.write(text, token.kind, to: &out)
-            }
-        }
+        let out = TerminalColors.text(of: result.readTokens) { found.insert($0) }
         if let told = self.told(found) {
             let other = if result.language == .appleScript {
                 "--color never prints the characters themselves"
@@ -223,22 +215,10 @@ package struct Decompile: StreamCommand {
         streams.writeOutput(self.shown(result, streams))
     }
 
-    package func run(_ streams: Streams) -> Int32 {
-        do {
-            if self.from.all {
-                // The options are made one time: a file of learned terminology that cannot be read is told one time.
-                let options = try self.options(streams)
-                return try streams.readAll(at: self.from.file, headers: true, colors: self.color.isOn(streams)) { _, input, streams in
-                    try self.write(input, options, streams)
-                    return Status.success
-                }
-            }
-            let input = try streams.input(at: self.from.file, script: self.from.script)
-            try self.write(input, self.options(streams), streams)
+    package func work(_ streams: Streams) throws -> Int32 {
+        try streams.read(self.from, headers: true, colors: self.color.isOn(streams), options: { try self.options(streams) }) { _, input, options, streams in
+            try self.write(input, options, streams)
             return Status.success
-        } catch {
-            streams.writeError(error.message.marked() + "\n")
-            return Status.failure
         }
     }
 }

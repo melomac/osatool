@@ -66,11 +66,11 @@ enum ColorChoice: String, ExpressibleByArgument, CaseIterable {
 
  The text between two sequences must have no control character of its
  own. The source of an AppleScript has none, and a hidden character is
- drawn as its mark (see `Decompile.colored`).
+ drawn as its mark (see `text(of:hidden:)`).
 
  The parts of a listing have the same kinds, so the same colours: see
- `Disassembly.listing` and `Disassemble.colored`. So have the parts of
- a tree: see `TemplateTree.listing` and `Tree.colored`.
+ `Disassembly.listing`. So have the parts of a tree: see
+ `TemplateTree.listing`.
  */
 enum TerminalColors {
     /** Sets the terminal back to its own colours. */
@@ -93,6 +93,33 @@ enum TerminalColors {
         case .raw: "31"
         case .mark, .hidden: "7"
         }
+    }
+
+    /**
+     Returns a text in colours: each token is drawn in the colour of
+     its kind. `read` gives the tokens of a source, of a listing or of
+     a tree, one after the other.
+
+     A hidden character is drawn as its mark, in reverse video, and
+     `hidden` is told which one it is. A listing and a tree have an
+     escape for each character of the file that is not printable, but
+     a character that draws nothing is printable: they write a braille
+     blank (U+2800) as it is. In colours, the reader sees its mark.
+     */
+    static func text(of read: ((SourceToken, Substring) -> Void) -> Void, hidden: (Unicode.Scalar) -> Void = { _ in }) -> String {
+        var out = ""
+        // Swift refuses a closure that does not escape inside a closure given to another one: this call allows it.
+        withoutActuallyEscaping(hidden) { hidden in
+            read { token, text in
+                if token.kind == .hidden, let scalar = text.unicodeScalars.first {
+                    hidden(scalar)
+                    self.write(Substring(scalar.mark), .hidden, to: &out)
+                } else {
+                    self.write(text, token.kind, to: &out)
+                }
+            }
+        }
+        return out
     }
 
     /** Adds `text` to `out`, in the colour of `kind`. */

@@ -25,26 +25,11 @@ package struct Disassemble: StreamCommand {
 
     package init() {}
 
-    /**
-     Returns the text listing in colours: each part of it is drawn by
-     `TerminalColors`, with the colours of the source.
-
-     An annotation in quotes has an escape for each character of the
-     file that is not printable, but a character that draws nothing is
-     printable: a braille blank (U+2800) is written as it is. Here it
-     is drawn as its mark, in reverse video, as in the source. The
-     listing is not text for a compiler, so no note tells it.
-     */
-    func colored(_ listing: Disassembly) -> String {
-        var out = ""
-        listing.readTokens { token, text in
-            if token.kind == .hidden, let scalar = text.unicodeScalars.first {
-                TerminalColors.write(Substring(scalar.mark), .hidden, to: &out)
-            } else {
-                TerminalColors.write(text, token.kind, to: &out)
-            }
-        }
-        return out
+    /** The options of the library that the options of the command ask for. */
+    func options(_ streams: Streams) throws -> DisassembleOptions {
+        var options = DisassembleOptions(strict: strict)
+        options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
+        return options
     }
 
     /**
@@ -61,45 +46,28 @@ package struct Disassemble: StreamCommand {
         return self.strict && !result.diagnostics.isEmpty ? nil : result
     }
 
-    package func run(_ streams: Streams) -> Int32 {
-        do {
-            var options = DisassembleOptions(strict: strict)
-            if self.from.all {
-                // The terminology is read one time: a file of learned terminology that cannot be read is told one time.
-                options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
-                var listings: [(name: String, listing: Disassembly)] = []
-                let status = try streams.readAll(at: self.from.file, headers: !self.json, colors: self.color.isOn(streams)) { name, input, streams in
-                    guard let result = try self.listing(of: input, options, streams) else {
-                        return Status.failure
-                    }
-                    if self.json {
-                        listings.append((name, result))
-                    } else {
-                        streams.writeOutput(self.color.isOn(streams) ? self.colored(result) : result.text())
-                    }
-                    return Status.success
-                }
-                if self.json {
-                    // One document has every listing: a program reads one value.
-                    streams.writeOutput(Disassembly.json(of: listings))
-                }
-                return status
-            }
-            let input = try streams.input(at: self.from.file, script: self.from.script)
-            options.terminology = try streams.terminology(builtInOnly: self.builtinTerminology)
+    package func work(_ streams: Streams) throws -> Int32 {
+        let colors = self.color.isOn(streams)
+        // With `--all`, one JSON document has every listing: a program reads one value.
+        var listings: [(name: String, listing: Disassembly)] = []
+        let status = try streams.read(self.from, headers: !self.json, colors: colors, options: { try self.options(streams) }) { name, input, options, streams in
             guard let result = try self.listing(of: input, options, streams) else {
                 return Status.failure
             }
-            if self.json {
+            if !self.json {
+                // The listing is not text for a compiler: no note tells its hidden characters.
+                streams.writeOutput(colors ? TerminalColors.text(of: result.readTokens) : result.text())
+            } else if let name {
+                listings.append((name, result))
+            } else {
                 // JSON is for a program: it has no colours.
                 streams.writeOutput(result.json())
-            } else {
-                streams.writeOutput(self.color.isOn(streams) ? self.colored(result) : result.text())
             }
             return Status.success
-        } catch {
-            streams.writeError(error.message.marked() + "\n")
-            return Status.failure
         }
+        if self.json, self.from.all {
+            streams.writeOutput(Disassembly.json(of: listings))
+        }
+        return status
     }
 }
