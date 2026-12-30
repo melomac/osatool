@@ -57,6 +57,8 @@ struct ResourceTerminology {
     var type: Code4?
     /** The creator of the file: the signature of its application. */
     var creator: Code4?
+    /** The icon of the file, when its resources have one for its type: see `ClassicIcon`. */
+    var icon: ClassicIcon?
     /** One line for each thing that is not read. */
     var problems: [String] = []
 
@@ -145,6 +147,7 @@ struct ResourceTerminology {
             guard let file = ResourceFile(bytes[fork]) else {
                 continue
             }
+            self.icon = self.icon ?? ClassicIcon(of: file, in: bytes, type: self.type)
             for resource in file.resources where resource.type == Self.resourceType {
                 let data = bytes[resource.data]
                 let header = AETEHeader(data)
@@ -178,6 +181,7 @@ struct ResourceTerminology {
             self.dictionary = nil
         }
         self.dictionary?.sources = [path]
+        self.dictionary?.icon = self.icon
         if compressed == 1 {
             self.problems.append("\(path): 1 aete resource is compressed, and it is not read")
         } else if compressed > 1 {
@@ -221,8 +225,8 @@ let creatorsOfAnotherApplication: [Code4: Code4] = ["fsfx": "MACS"]
 
  So a file that is no application gives its words to the application
  with its creator in the nearest folder around it: its dictionary gets
- the name and the creator of that application. A file with no such
- application stays a dictionary of its own name.
+ the name, the creator and the icon of that application. A file with
+ no such application stays a dictionary of its own name.
 
  - `files`: for each file, its path and what was read from it.
  - Returns: the dictionaries, the applications first, each in path order.
@@ -232,22 +236,22 @@ func namedAfterApplications(_ files: [(path: String, resources: ResourceTerminol
     func folder(_ path: String) -> String {
         (path as NSString).deletingLastPathComponent
     }
-    /** The name of the first application with a creator in a folder. */
-    var applications: [String: String] = [:]
+    /** The first application with a creator in a folder: its name and its icon. */
+    var applications: [String: (name: String, icon: ClassicIcon?)] = [:]
     func key(_ creator: Code4, _ folder: String) -> String {
         creator.text + "\u{0}" + folder
     }
     for (path, resources) in sorted where resources.isApplication {
         if let creator = resources.creator, applications[key(creator, folder(path))] == nil {
-            applications[key(creator, folder(path))] = resources.name
+            applications[key(creator, folder(path))] = (resources.name, resources.icon)
         }
     }
-    func application(around path: String, creator: Code4) -> (name: String, creator: Code4)? {
+    func application(around path: String, creator: Code4) -> (name: String, creator: Code4, icon: ClassicIcon?)? {
         let wanted = creatorsOfAnotherApplication[creator] ?? creator
         var around = folder(path)
         while true {
             if let found = applications[key(wanted, around)] {
-                return (found, wanted)
+                return (found.name, wanted, found.icon)
             }
             let parent = folder(around)
             if parent == around || around.isEmpty {
@@ -270,6 +274,7 @@ func namedAfterApplications(_ files: [(path: String, resources: ResourceTerminol
             // The words are now words of the application: a script finds them as it finds the application.
             dictionary.name = application.name
             dictionary.creator = application.creator.isCreator ? application.creator : Code4()
+            dictionary.icon = application.icon
         }
         result.append(dictionary)
     }

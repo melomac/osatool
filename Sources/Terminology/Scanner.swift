@@ -197,6 +197,8 @@ package func scanTerminology(paths: [String]) -> ScanResult {
                 classic.append((path, resources))
             }
         } else if var dictionary = resources.dictionary {
+            // A bundle is an application of today: the system has its icon.
+            dictionary.iconPNG = nil
             dictionary.name = path.dictionaryName
             dictionary.bundleID = applicationInfo(path).identifier
             dictionary.creator = applicationInfo(path).creator

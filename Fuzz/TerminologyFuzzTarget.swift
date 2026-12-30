@@ -19,8 +19,10 @@ import Terminology
         ├─ parseLanguageDefinition  the language file
         ├─ parseSDEF                an XML scripting definition
         ├─ parseScriptSuite         the older pair of property lists
-        └─ parseAETE                an old dictionary: the data of an `aete` resource,
-                                    and each `aete` resource of a resource file
+        ├─ parseAETE                an old dictionary: the data of an `aete` resource,
+        │                           and each `aete` resource of a resource file
+        └─ ClassicIcon              the icon of an old application: a PNG picture of a
+                                    saved file, and the icon resources of a resource file
  ```
 
  A store that is read is written again in its three forms and read
@@ -34,7 +36,8 @@ import Terminology
  each one is worked out, as `learn` does before it reads one.
 
  The old dictionaries of an input are merged and added to a registry,
- as `learn` and `decompile` do with them.
+ as `learn` and `decompile` do with them. An icon that is read is
+ written as a PNG picture and read back.
 
  An input a reader rejects with an error is fine. Only a crash, a run
  that takes too long, or too much memory is a finding.
@@ -115,8 +118,18 @@ private func readTerminology(_ input: Data) {
     // An old dictionary: the input itself, then each `aete` resource when the input is a resource file.
     let bytes = [UInt8](input)
     var resources = [bytes[...]]
+    var icons = [ClassicIcon(png: input)]
     if let file = ResourceFile(bytes[...]) {
         resources += file.resources.filter { $0.typeText == "aete" }.map { bytes[$0.data] }
+        // The icon of an application, and the icon of a file of the first type that the input names.
+        icons.append(ClassicIcon(of: file, in: bytes, type: nil))
+        icons.append(ClassicIcon(of: file, in: bytes, type: bytes.count >= 4 ? Code4(bytes: bytes[0 ..< 4]) : nil))
+    }
+    for icon in icons.compactMap(\.self) {
+        // What the tool wrote, the tool reads: a failure here is a finding.
+        guard let picture = try? icon.png(), picture.count <= ClassicIcon.maximumPNGSize, ClassicIcon(png: picture) == icon else {
+            fatalError("an icon that was read is not read back the same")
+        }
     }
     var old = ScriptingDictionary(name: "fuzz")
     for resource in resources {

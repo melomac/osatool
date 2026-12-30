@@ -18,6 +18,7 @@ package let terminologyStoreSchemaVersion = 1
      { "name": "Finder",
        "id": "com.apple.finder",
        "creator": "MACS",
+       "icon": "iVBORw0KGgo…",
        "sources": ["/System/Library/CoreServices/Finder.app/…/Finder.sdef"],
        "commands":    [{ "code": "fndrgstl", "name": "sort", "direct": true,
                          "parameters": [{ "code": "by  ", "name": "by", "type": "property" }] }],
@@ -38,7 +39,12 @@ package let terminologyStoreSchemaVersion = 1
  before.
 
  `id` and `creator` are the bundle identifier and the creator code of
- the application. A dictionary that has none has no such line.
+ the application. `icon` is the icon of an application of the classic
+ Mac OS: a PNG picture, in base64 (see `ClassicIcon`). A dictionary
+ that has none has no such line. The picture is not read with the
+ file, since `decompile` needs no icon: it is checked when a program
+ asks for it, and when the file is written again. A text that is not
+ such a picture is then left out.
 
  Lists are sorted by code, so two versions of a file can be compared.
 
@@ -128,8 +134,9 @@ package struct TerminologyStore: Sendable {
             // A list with nothing in it is left out.
             let identifier: [(String, JSONValue)] = dictionary.bundleID.isEmpty ? [] : [("id", .string(dictionary.bundleID))]
             let creator: [(String, JSONValue)] = dictionary.creator.isCreator ? [("creator", .string(dictionary.creator.text))] : []
+            let picture = (try? dictionary.icon?.png()).map { [("icon", JSONValue.string($0.base64EncodedString()))] } ?? []
             let filled = lists.filter { !$0.1.isEmpty }.map { ($0.0, JSONValue.array($0.1)) }
-            return .object([("name", .string(dictionary.name))] + identifier + creator + filled)
+            return .object([("name", .string(dictionary.name))] + identifier + creator + picture + filled)
         }
         var root: [(String, JSONValue)] = [("schema_version", .number(terminologyStoreSchemaVersion))]
         if !self.system.isEmpty {
@@ -229,6 +236,9 @@ package extension ScriptingDictionary {
         if !self.creator.isCreator {
             self.creator = other.creator
         }
+        if self.iconPNG == nil {
+            self.iconPNG = other.iconPNG
+        }
     }
 }
 
@@ -267,6 +277,7 @@ private struct StoreDictionary: Decodable {
     var name: String
     var id: String?
     var creator: String?
+    var icon: String?
     var sources: [String]?
     var commands: [StoreCommand]?
     var terms: [StoreEntry]?
@@ -282,7 +293,7 @@ private struct StoreDictionary: Decodable {
     var variableWords: [StoreEntry]?
 
     enum CodingKeys: String, CodingKey {
-        case name, id, creator, sources, commands, terms, enumerators, constants, plurals, classes, properties, keywords
+        case name, id, creator, icon, sources, commands, terms, enumerators, constants, plurals, classes, properties, keywords
         case secondCodes = "second_codes"
         case secondConstants = "second_constants"
         case reservedWords = "reserved_words"
@@ -294,6 +305,8 @@ private struct StoreDictionary: Decodable {
         dictionary.reservedWords = Set(self.reservedWords ?? [])
         dictionary.keywords = Set(self.keywords ?? [])
         dictionary.bundleID = self.id ?? ""
+        // The picture is kept unread. A text that is too long for an icon is left out now.
+        dictionary.iconPNG = self.icon.flatMap { $0.utf8.count <= 2 * ClassicIcon.maximumPNGSize ? Data(base64Encoded: $0) : nil }
         do {
             if let creator = self.creator {
                 dictionary.creator = try Code4(parsing: creator)

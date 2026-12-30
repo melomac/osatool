@@ -54,6 +54,20 @@ public struct TerminologyDictionary: Sendable {
         self.dictionary.sources
     }
 
+    /**
+     The icon of the application as a PNG picture of 32 by 32 points,
+     for a dictionary that was read from the resources of an
+     application of the classic Mac OS. `nil` for every other
+     dictionary: a program asks the system for the icon of an
+     application that is on the Mac.
+
+     The picture is always one that this library wrote, also for a
+     dictionary of a saved file: see `ClassicIcon.init(png:)`.
+     */
+    public var iconPNG: Data? {
+        try? self.dictionary.icon?.png()
+    }
+
     /** True for the dictionary of the AppleScript language. */
     public var isLanguage: Bool {
         self.dictionary.name == languageDictionaryName

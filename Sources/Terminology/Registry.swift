@@ -153,6 +153,27 @@ package struct ScriptingDictionary: Sendable {
      the name is the one of another version: see `Registry.naming`.
      */
     package var creator = Code4()
+    /**
+     The icon of the application as a PNG picture, for a dictionary
+     that was read from the resources of a file: an application of the
+     classic Mac OS is on no Mac of today, so the system has no icon
+     for it.
+
+     The bytes of a saved file are kept as they are, and nothing reads
+     them when a script is decompiled. They are checked when the icon
+     is asked for: see `icon`.
+     */
+    package var iconPNG: Data?
+
+    /**
+     The icon of `iconPNG`, or `nil` when the dictionary has none, or
+     when the bytes are not a picture that the tool wrote (see
+     `ClassicIcon.init(png:)`).
+     */
+    package var icon: ClassicIcon? {
+        get { self.iconPNG.flatMap(ClassicIcon.init(png:)) }
+        set { self.iconPNG = try? newValue?.png() }
+    }
 
     /**
      True for a scripting addition: a dictionary read from an `.osax`

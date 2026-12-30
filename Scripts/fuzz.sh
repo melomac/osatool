@@ -480,13 +480,15 @@ EOF
     "$TOOL" terminology learn --output "$WORK/seed-store.json" "$WORK/seed.sdef" "$WORK/seed.scriptSuite" "$WORK/seed-language.json" > /dev/null
     "$TOOL" terminology learn --compact --output "$WORK/seed-store-compact.json" "$WORK/seed-store.json" > /dev/null
     "$TOOL" terminology learn --compact --compress --output "$WORK/seed-store.sref" "$WORK/seed-store.json" > /dev/null
+    # A saved file with the icon of an old application.
+    "$TOOL" terminology learn --output "$WORK/seed-store-icon.json" Tests/testdata/aete/Thing.rsrc > /dev/null
     plutil -convert binary1 -o "$WORK/seed-binary.scriptSuite" "$WORK/seed.scriptSuite"
     plutil -convert xml1 -o "$WORK/seed-xml.scriptTerminology" "$WORK/seed.scriptTerminology"
     for file in "$WORK"/seed*; do
         seed "$file" "$(basename "$file")"
     done
     rm -r "$WORK"
-    # An old application: a resource file with `aete` resources.
+    # An old application: a resource file with `aete` resources and an icon.
     seed Tests/testdata/aete/Thing.rsrc seed-old-application.rsrc
 }
 

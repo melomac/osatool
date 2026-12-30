@@ -172,3 +172,23 @@ import TestSupport
         #expect(source.contains("name of \(word)"), "\(source)")
     }
 }
+
+@Test func `the app gets the icon of an application of the classic Mac OS as a PNG picture`() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("osatool-app-icon-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    // The resources of an application that does not exist, with words and an icon.
+    try Data(contentsOf: TestData.url("aete/Thing.rsrc")).write(to: root.appendingPathComponent("Thing.rsrc"))
+    let scan = TerminologyDictionary.learned(from: [root.path])
+    #expect(scan.problems.isEmpty && scan.dictionaries.map(\.name) == ["Thing"])
+    let picture = try #require(scan.dictionaries.first?.iconPNG)
+    #expect(picture.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+
+    // The saved file keeps the picture, in each of its forms.
+    for (compact, compressed) in [(false, false), (true, true)] {
+        let kept = try TerminologyDictionary.saved(in: TerminologyDictionary.data(saving: scan.dictionaries, compact: compact, compressed: compressed))
+        #expect(kept.map(\.iconPNG) == [picture])
+    }
+    // An application of today has its icon in its bundle: its dictionary keeps none.
+    #expect(try TerminologyDictionary.builtIn().allSatisfy { $0.iconPNG == nil })
+}

@@ -5687,6 +5687,10 @@ whatever identifier another application claims. A creator code finds a
 dictionary only for a name that no dictionary has, so it takes no
 script away from an application that the tool knows by its name.
 
+A saved file can also hold a picture, the icon of an old application.
+The tool gives a program only a picture that it wrote itself
+([6.4](#64-what-terminology-learn-reads-and-writes)).
+
 ### 6.4 What `terminology learn` reads and writes
 
 ```sh
@@ -5942,6 +5946,31 @@ the scripts that name another version of it
 ([6.1](#61-where-a-word-is-known)). A dictionary of another file keeps
 none: every scripting addition has the creator `ascr`, and a document
 has the creator of its editor.
+
+**The icon** of an application of the classic Mac OS is kept with its
+dictionary. No Mac of today has the application, so the system has no
+icon for it, and Script Decompiler app shows the kept one in its list
+of dictionaries. A file holds several icons, its own and those of its
+documents. Its bundle resources tell which one is its own:
+
+```
+ FREF 128    APPL, icon 0   ┐
+ BNDL 128    icon 0 → 128   ┴→  ICN# 128    the icon in black and white, and its mask
+                                icl8 128    32 × 32 points, each with one of 256 colours
+```
+
+The saved file keeps the icon as a PNG picture of about 300 to 600
+bytes, in base64. `decompile` never reads it. When a program asks for
+the icon, the tool reads the picture point by point, takes only the
+256 colours of the classic Mac OS, and writes the picture again. So
+the system draws a picture of the tool, whoever wrote the file.
+
+* **A plug-in:** Its words take the icon of their application, as they
+  take its name.
+* **No icon:** The Finder has no bundle resources, and a scripting
+  addition has no icon of its own. An icon in the compressed form of
+  System 7 is not read. An application bundle keeps none, because the
+  system has its icon.
 
 **A saved file** that is a zlib stream is refused when it expands to
 more than 64 MiB.
@@ -7524,6 +7553,7 @@ only what the library makes public. These names are public for it:
 | `sourceTokens(_:language:terminology:)` | a source text that is no compiled script → `[SourceToken]`                                                                                                              |
 | `wrappedText(atPath:)`, `WrappedText`   | the data of a file where a source text can be: its `name`, its `bytes`                                                                                                  |
 | `TerminologyDictionary`                 | one dictionary: `name`, `bundleIdentifier`, `sources`, `isLanguage`, `isScriptingAddition`, `entries`, and `builtIn()`, `learned(from:)`, `saved(in:)`, `data(saving:)` |
+| `TerminologyDictionary.iconPNG`         | the icon of an old application as a PNG picture, when the dictionary keeps one ([6.4](#64-what-terminology-learn-reads-and-writes))                                     |
 | `TerminologyEntry`                      | one word of a dictionary: `kind`, `name`, `code`, `detail`                                                                                                              |
 | `ScriptingTerminology.init(_:)`         | the terminology of chosen dictionaries, and of no other one                                                                                                             |
 
@@ -9068,9 +9098,11 @@ OSATOOL_APPLE_TOOLS=1 swift test
   for each rule of the reader, and the words that the tests expect are
   the words that the compiler of Apple printed for it
   ([6.4](#64-what-terminology-learn-reads-and-writes)). The two other
-  resources are for the choice between resources. The other files of
-  these tests are made in the test, byte by byte: a MacBinary file, an
-  AppleDouble file, a compressed resource.
+  resources are for the choice between resources. The file also has
+  two icons, drawn for the tests: one for the application and one for
+  its documents. The other files of these tests are made in the test,
+  byte by byte: a MacBinary file, an AppleDouble file, a compressed
+  resource.
 * **Forks:** `Tests/testdata/forks` holds a resource fork that
   `osacompile -r scpt:128` wrote, kept as a file, for AppleScript and
   for JavaScript, and the AppleDouble file that `ditto` made for it in
@@ -9215,13 +9247,13 @@ inputs that libFuzzer makes from seed files. The script needs a
 swift.org toolchain, for example one that swiftly installed, because
 the Swift of Xcode has no libFuzzer.
 
-| Target        | Its input                              | What runs                                                                                   |
-|---------------|----------------------------------------|---------------------------------------------------------------------------------------------|
-| `scripts`     | a compiled script                      | the whole library, then what a program shows of the result                                  |
-| `bytecode`    | the code of one function               | the checks of the jumps and of the stack, the rebuilding of the statements                  |
-| `terminology` | a file for `osatool terminology learn` | the readers of a saved file, of a `.sdef` file, of a script suite and of an `aete` resource |
-| `containers`  | a file that holds a script             | the readers of a fork, and the search for a script inside other data                        |
-| `sources`     | a text                                 | the two lexers, the search for hidden characters, the reader of a tree line                 |
+| Target        | Its input                              | What runs                                                                                               |
+|---------------|----------------------------------------|---------------------------------------------------------------------------------------------------------|
+| `scripts`     | a compiled script                      | the whole library, then what a program shows of the result                                              |
+| `bytecode`    | the code of one function               | the checks of the jumps and of the stack, the rebuilding of the statements                              |
+| `terminology` | a file for `osatool terminology learn` | the readers of a saved file, of a `.sdef` file, of a script suite, of an `aete` resource and of an icon |
+| `containers`  | a file that holds a script             | the readers of a fork, and the search for a script inside other data                                    |
+| `sources`     | a text                                 | the two lexers, the search for hidden characters, the reader of a tree line                             |
 
 `scripts` runs the most code. After `disassemble` and `decompile`, it
 reads what a program shows of the result: the tokens of the source,
