@@ -293,3 +293,26 @@ private func onLargeStack<T>(_ body: () -> T) -> T {
     #expect(chain.text.hasPrefix("if x then if x then ") && chain.text.hasSuffix(" then return x"))
     #expect(readOfChain < 4 * chain.size, "\(readOfChain) bytes read for a text of \(chain.size)")
 }
+
+/**
+ A line is indented 64 blocks deep at most (`maximumIndent`). The
+ spaces of a deeper line do not grow with its depth: code with 1,024
+ blocks, one inside the other, had 4 KB of spaces on each line inside
+ them.
+ */
+@Test func `a line deeper than 64 blocks starts at the column of block 64`() throws {
+    let printer = try contractFormatter()
+    var block: any Stmt = SetStmt(target: y, value: x)
+    for _ in 0 ..< 100 {
+        block = Timeout(seconds: NumberLiteral(integer: 5), body: [block])
+    }
+    let text = onLargeStack { [printer, block] in printer.stmt(block, 0).text }
+    let lines = text.split(separator: "\n")
+    #expect(lines.count == 201)
+    let spaces = lines.map { $0.prefix { $0 == " " }.count }
+    // The first block is not indented, so the block that is 64 deep starts after 256 spaces.
+    #expect(Array(spaces[0 ... 64]) == Array(stride(from: 0, through: 256, by: 4)))
+    #expect(spaces[64 ... 136].allSatisfy { $0 == 256 })
+    #expect(Array(spaces[136 ... 200]) == Array(stride(from: 256, through: 0, by: -4)))
+    #expect(lines[100] == String(repeating: " ", count: 256) + "set y to x")
+}

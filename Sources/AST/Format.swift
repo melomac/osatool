@@ -1,6 +1,22 @@
 import Extensions
 import Terminology
 
+/**
+ How many blocks deep a line is indented at most. A deeper line starts
+ at the same column as a line of this depth.
+
+ The spaces in front of a line grow with its depth, so the size of a
+ source grows with the depth times the number of lines. Apple's
+ compiler accepts more than 1,000 blocks, one inside the other
+ (`INTERNALS.md` 10.5): code of 61 KB with 1,024 blocks and 60,000
+ statements inside them gave 252 MB of source, and it gives 17 MB with
+ this limit.
+
+ The deepest line of the scripts of macOS and of the test files is 11
+ blocks deep.
+ */
+let maximumIndent = 64
+
 /** The names that `SourceFormatter.name` notes while a script is printed: see `SourceFormatter.script`. */
 final class NameNotes {
     var names: Set<String> = []
@@ -488,9 +504,9 @@ package struct SourceFormatter {
         return line
     }
 
-    /** The spaces in front of a line that is `indent` blocks deep. */
+    /** The spaces in front of a line that is `indent` blocks deep: see `maximumIndent`. */
     func margin(_ indent: Int) -> SourceText {
-        .plain(String(repeating: "    ", count: indent))
+        .plain(String(repeating: "    ", count: min(indent, maximumIndent)))
     }
 
     /**

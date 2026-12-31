@@ -8970,6 +8970,7 @@ comes after such a limit.
 | a list or a record written again    | 4,194,304 values in all   | `«value too large»`                                  |
 | a text or data written again        | 64 MiB in all             | `«long text, 1000000 bytes: "curl -s …"»`            |
 | a name of a variable or a handler   | longer than 255 bytes     | `«long name d712b75b, 4369 bytes: "exercise…"»`      |
+| the spaces in front of a line       | 64 blocks deep            | a deeper line starts at the same column              |
 | findings of one function            | 64                        | a last finding with the number of omitted findings   |
 | diagnostics with the same message   | 100                       | a last line with the number of omitted diagnostics   |
 | diagnostics in all                  | 10,000                    | the same last line                                   |
@@ -9013,6 +9014,18 @@ record stores the name in UTF-16
 ([An alias with two names](#an-alias-with-two-names)), and a name of
 255 characters there can be more than 255 bytes of UTF-8. The tool
 prints it whole.
+
+A line inside a block starts with four spaces for each block around
+it, and Apple's compiler accepts many blocks, one inside the other:
+1,018 `if` blocks, 1,164 `try` blocks, 1,358 `repeat` or
+`with timeout` blocks. With one block more, it stops with
+`Stack overflow. (-2706)`. The tool opens 1,024 blocks, so a line
+inside them had 4,096 spaces. Code of 61 KB with 1,024 blocks, and
+60,000 statements inside them, gave 252 MB of source. The printer now
+adds no space past 64 blocks: a deeper line starts at the column of
+the block around it, and that code gives 17 MB. In the scripts of
+macOS, of the applications of one Mac and of the test files, the
+deepest line is 11 blocks deep.
 
 `disassemble` has no limit on the size of its listing. The listing is
 about 64 times as large as the code.
