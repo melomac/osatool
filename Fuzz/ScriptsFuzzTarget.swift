@@ -33,7 +33,9 @@ import OSAToolbox
 
  - tokens that are not all of the source;
  - two places of the code that overlap;
- - a line of the tree that shows bytes after the end of the file.
+ - a line of the tree that shows bytes after the end of the file;
+ - a source, a listing or a tree that is too large for the input (see
+   `checkSize`).
 
  The limits are small, so that one input cannot ask for a very large
  allocation through the parser.
@@ -50,16 +52,32 @@ public func fuzzScriptsInput(_ start: UnsafePointer<UInt8>?, _ count: Int) -> CI
     // Foundation frees its objects when a pool ends, and libFuzzer has none around its loop.
     autoreleasepool {
         if let listing = try? disassemble(input, options: DisassembleOptions(limits: limits)) {
-            _ = listing.text()
-            _ = listing.json()
+            checkSize(of: listing.text(), "listing", for: input)
+            checkSize(of: listing.json(), "listing as JSON", for: input)
         }
         if let result = try? decompile(input, options: DecompileOptions(limits: limits, passes: [.strings])) {
+            checkSize(of: result.source, "source", for: input)
             readSource(result)
         }
         _ = try? carriedScripts(of: input, options: DecompileOptions(limits: limits))
         readTemplate(input)
     }
     return 0
+}
+
+/**
+ Stops the run when a text that the tool made is too large for its
+ input (`largestOutput`): libFuzzer then saves the input.
+
+ Without this check, a fuzzer sees such an input only when a run
+ takes 10 seconds: an input of 14 KB had to print 124 MB of source.
+ */
+private func checkSize(of text: String, _ name: String, for input: [UInt8]) {
+    let limit = largestOutput(for: input.count)
+    let size = text.utf8.count
+    if size > limit {
+        fatalError("the \(name) has \(size) bytes for an input of \(input.count) bytes: more than \(limit)")
+    }
 }
 
 /** Reads a result as a program that shows the source does: its tokens, then the places of its code. */
@@ -102,7 +120,7 @@ private func readSource(_ result: DecompileResult) {
 private func readTemplate(_ input: [UInt8]) {
     let tree = templateTree(input)
     _ = tree.error
-    _ = tree.json()
+    checkSize(of: tree.json(), "tree as JSON", for: input)
     // The text of the tree, part by part. `text(of:)` gives the same text in one piece.
     tree.readTokens(of: input) { _, _ in }
     if !input.isEmpty {

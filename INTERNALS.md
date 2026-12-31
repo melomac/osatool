@@ -9180,6 +9180,28 @@ OSATOOL_APPLE_TOOLS=1 swift test
   and compares the bytes.
 * **Fuzz inputs:** `Tests/testdata/fuzz` holds inputs that once made the
   tool crash, or print without end.
+* **Forged scripts:** A file made by hand can have any value in any
+  place: a text where a name is expected, a list that holds itself.
+  `Tests/OSAToolboxTests/ForgeryTableTests.swift` makes such scripts
+  on purpose. It takes the graph of objects of a fixture, puts one
+  value of a small catalogue in one place of the graph, and decompiles
+  the result. It does so for each place and each value:
+
+  ```
+  places    the root, each slot of a block or of a record,
+            the two parts of a pair, the four parts of a binding
+  values    nothing, a number, a text of 4 KB, a list of 2,000 numbers,
+            300 lists one inside the other, the container of the place,
+            the root of the script
+  ```
+
+  The tool can refuse such a script. It must not crash, it must end,
+  and its source must not be larger than 512 times the script, and
+  1 MiB more ([10.7](#107-fuzzing)). The table starts after the
+  parser, so it writes no file, and the fuzzers check the parser. A
+  normal run takes the twelve smallest fixtures: about 2,000 cases, in
+  one second. `make forgery` takes the 86 fixtures: about 36,000
+  cases, in one minute.
 * **Proofs of concept:** `Tests/testdata/poc/string-helpers.applescript`
   builds `"osatool works!"` with three handlers and a character ID.
   Its run-only copy was made with `osacompile -x`. The test reads the
@@ -9339,7 +9361,8 @@ finding:
 * **`scripts`:** The tokens of the source are all of the source, one
   after the other. Two places of the code do not overlap. A line of
   the tree shows no byte after the end of the file, and its pieces are
-  its text.
+  its text. The source, the listing and the tree are not larger than
+  512 times the input, and 1 MiB more.
 * **`bytecode`:** Code that has the shape of compiled code reaches no
   instruction inside another instruction. No label is at a place that
   the code never reaches. The two ways to follow the stack agree on
@@ -9390,6 +9413,35 @@ tool printed in 24 seconds: 512 `try` blocks, one inside the other.
 The printer read a line once for each block around it
 ([6.2](#62-a-word-that-names-a-property)). It now reads each line
 once, and it prints that code in 0.36 seconds.
+
+**A source too large for its file:** `scripts` stopped on an input of
+14 KB that took more than 10 seconds: it printed 124 MB of source,
+with a long text where a name is expected ([10.5](#105-limits)). The
+corpus already had smaller inputs of that kind. The largest printed
+5.5 MB for 10 KB, and nothing told that it was a problem: the only
+sign of a fuzzer for a large source was the limit of 10 seconds.
+
+So `scripts` now checks the size itself, and an input of 14 KB is a
+finding when its source is over 8 MB. The limit is above what the
+tool printed for the 9,794 inputs of the corpus on that day:
+
+```
+source             556 times the input at most
+listing             72 times
+listing as JSON    202 times
+tree as JSON       124 times
+```
+
+The table of forged scripts ([10.6](#106-tests)) checks the same
+limit. Its first run found the lines with 4,096 spaces
+([10.5](#105-limits)): a text of 4 KB in the place of the code of a
+handler is 4,096 instructions, and the byte `n` opens a `with timeout`
+block.
+
+`bytecode` has no such check yet. A trial of it found, in the corpus,
+code that uses one script object again and again, and code that makes
+a new script object each time: 1.2 KB of such code gives 2.4 MB of
+source.
 
 **Code that no input reached:** A fuzzer prints a number of branches
 (`cov`), not the code that it never ran. `make fuzz-coverage` builds

@@ -16,6 +16,11 @@ debug:
 test:
 	swift test
 
+# The whole table of forged scripts: a normal test run takes a part of it (see INTERNALS.md).
+.PHONY: forgery
+forgery:
+	OSATOOL_FORGERY=1 swift test --filter forged
+
 .PHONY: format
 format:
 	swiftformat $(SWIFT_FILES) --verbose
