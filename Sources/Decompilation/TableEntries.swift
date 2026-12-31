@@ -266,8 +266,8 @@ extension Decompiler {
         else {
             return
         }
-        let name = String(decoding: stored, as: UTF8.self)
-        self.report(function.offset, "the handler stored as \(name.quoted) names itself \(String(decoding: own, as: UTF8.self).quoted)")
+        let name = String(name: stored)
+        self.report(function.offset, "the handler stored as \(name.quoted) names itself \(String(name: own).quoted)")
         if name.isName {
             handler.name = name
         }

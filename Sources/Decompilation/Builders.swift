@@ -360,7 +360,8 @@ extension State {
         var rawName = ""
         if found == nil {
             if let bytes = stored?.bytes, !bytes.isEmpty {
-                rawName = String(decoding: bytes, as: UTF8.self)
+                self.decompiler.checkName(stored, in: self.function.offset)
+                rawName = String(name: bytes)
             }
             if rawName.isEmpty {
                 self.decompiler.report(

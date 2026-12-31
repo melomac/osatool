@@ -197,17 +197,20 @@ func `the Kaitai description compiles with no warning`() throws {
  for an object can still read every byte. For a file that a compiler
  wrote, the test also needs the list to end at the trailer, after one
  byte of padding at most. A file of the fuzzer can have other bytes
- there.
+ there, or no trailer: the tool reads such a file, and the system
+ reads it as text.
  */
 @Test(.enabled(if: kaitaiAvailable), arguments: descriptionScripts)
 func `the Kaitai description reads every byte of a script`(path: String) throws {
     let tree = try read(TestData.url(path))
     #expect(tree.error == nil)
-    #expect(tree.lines.contains("> trailer"))
+    let hasTrailer = try TestData.bytes(path).suffix(4) == [0xfa, 0xde, 0xde, 0xad]
+    #expect(tree.lines.contains("> trailer") == hasTrailer)
     #expect(tree.fields > 0)
     #expect(tree.gaps == 0)
     #expect(tree.overlaps == 0)
     if !path.hasPrefix("fuzz/") {
+        #expect(hasTrailer)
         #expect(!tree.lines.contains("is_object = false"))
         #expect(tree.lines.contains("padding: <>") || tree.lines.contains("padding: <00>"))
     }

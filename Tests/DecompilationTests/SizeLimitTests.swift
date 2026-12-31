@@ -593,3 +593,63 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
     #expect(last.left === command && (last.right as? Keyword)?.fallback == printedAboveMark)
     #expect(s.handler.body.allSatisfy { !($0 is AST.Comment) })
 }
+
+// MARK: - Names longer than a compiler writes
+
+/**
+ The name of a variable, of a handler or of a label has 255 bytes at
+ most: the compiler refuses a longer one, and so does the system when
+ it loads a file. A file changed by hand can have a text where a name
+ is expected, and each use of the name printed all of it: a name of
+ 4 KB in a file of 14 KB printed 124 MB. A longer name is read as a
+ short one, with a sum of its bytes, its size and its first 64
+ characters.
+ */
+@Test func `a name longer than a compiler writes is read as a short one`() {
+    // The longest name of a compiler, and bytes that are not UTF-8, are read as before.
+    let longest = String(repeating: "x", count: 255)
+    #expect(String(name: Array(longest.utf8)) == longest)
+    #expect(String(name: [0x61, 0xff, 0x62]) == "a\u{fffd}b" && String(name: []).isEmpty)
+
+    let long = Array(String(repeating: "x", count: 256).utf8)
+    let short = String(name: long)
+    #expect(short.hasPrefix("«long name ") && short.hasSuffix(", 256 bytes: \"" + String(repeating: "x", count: 64) + "…\"»"))
+    #expect(short.utf8.count == 104)
+    // The same bytes are the same name. Another last byte is another name, and another letter case is not.
+    #expect(String(name: long) == short)
+    #expect(String(name: Array(long.dropLast()) + [0x79]) != short)
+    #expect(String(name: Array(String(repeating: "X", count: 256).utf8)).lowercased() == short.lowercased())
+    // A megabyte of name is as short, and no character of its start is cut in two.
+    let wide = String(name: Array(String(repeating: "\u{5199}", count: 400_000).utf8))
+    #expect(wide.hasSuffix(", 1200000 bytes: \"" + String(repeating: "\u{5199}", count: 64) + "…\"»"))
+}
+
+/** Each place that reads a name gives the short one, and the first one says so. */
+@Test func `a long name is short wherever it is read, and it is reported once`() throws {
+    let long = bytes(String(repeating: "n", count: 300))
+    let short = String(name: long.bytes ?? [])
+    #expect(short.hasSuffix(", 300 bytes: \"" + String(repeating: "n", count: 64) + "…\"»"))
+    let s = try contractState(long, .binding(Binding(key: .null, value: long, next: .null)))
+    #expect((s.global(0) as? Variable)?.name == short && (s.global(0) as? Variable)?.name == short)
+    #expect(s.literalName(0) == short && s.literalName(1) == short)
+    #expect(s.decompiler.diagnostics.map(\.message) == ["a name of 300 bytes is longer than a compiler writes: it is not printed in full"])
+    #expect(long.identifier(or: "var_0") == short && long.variableName == short && long.functionName(nil).name == short)
+    #expect(Label(stored: long) == .word(short))
+    // A name in a pattern of an `on error` line: `on error {a, b}`.
+    let pattern = try contractState()
+    let list = Value.pair(Pair(head: long, tail: .pair(Pair(head: bytes("b"), tail: .null))))
+    #expect(((pattern.errorReceiver(list) as? List)?.elements.first as? Variable)?.name == short)
+    #expect(pattern.decompiler.diagnostics.count == 1)
+    // A handler with a long name, and a long label for its parameter: `on long from x`. One report for the two.
+    let labels = Value.binding(Binding(key: long, value: bytes("x"), next: .pair(Pair(empty: true))))
+    // `PushUndefined`, `Return`.
+    let function = Function(offset: 2, name: long, labels: labels, variables: [bytes("x")], code: [0x68, 0x0f])
+    let decompiler = try Decompiler(script: CompiledScript(), options: RebuildOptions(terms: Registry.default()))
+    let handler = try decompiler.function(function, [])
+    #expect(handler.name == short && handler.parameters.map(\.label) == [.word(short)])
+    #expect(decompiler.diagnostics.map(\.message) == ["a name of 300 bytes is longer than a compiler writes: it is not printed in full"])
+
+    // A name that a compiler writes is whole, and nothing is reported.
+    let plain = try contractState(bytes(String(repeating: "n", count: 255)))
+    #expect((plain.global(0) as? Variable)?.name.count == 255 && plain.decompiler.diagnostics.isEmpty)
+}

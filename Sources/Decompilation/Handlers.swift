@@ -60,11 +60,15 @@ extension Decompiler {
             let fallback = index < parameterCount ? "arg_\(index)" : "var_\(index)"
             // A name stored as a code has the key of that code: see `Variable`.
             variables.append(value.variableIdentifier(or: fallback))
+            self.checkName(value, in: function.offset)
         }
         variables = try self.distinctNames(variables, of: function, decoded.instructions, parameterCount: parameterCount)
         let errorNames: [String: String]
         (variables, errorNames) = try self.withErrorNames(variables, of: function, decoded.instructions)
         let (name, event, isRun) = function.name.functionName(self.options.terms)
+        for name in [function.name] + stored.labeled.map(\.label) {
+            self.checkName(name, in: function.offset)
+        }
         let handler = Handler(name: name, eventCode: event, isRunHandler: isRun)
         if case let .object(.eventIdentifier(identifier)) = function.name {
             handler.isRawEvent = identifier.isRawForm

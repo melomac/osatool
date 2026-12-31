@@ -1000,7 +1000,8 @@ extension State {
             let code = binding.key.object?.constant.map { Code4(rawValue: UInt32(truncatingIfNeeded: $0.value)) }
             if let label = code.flatMap({ ErrorLabel(code: $0) }) ?? (node.parameters.isEmpty ? .number : nil) {
                 if let name = binding.value.bytes {
-                    node.parameters.append(ErrorParameter(label, Variable(name: printed(String(decoding: name, as: UTF8.self)))))
+                    self.decompiler.checkName(binding.value, in: self.function.offset)
+                    node.parameters.append(ErrorParameter(label, Variable(name: printed(String(name: name)))))
                 } else if let receiver = self.errorReceiver(binding.value) {
                     node.parameters.append(ErrorParameter(label, receiver))
                 }
@@ -1017,6 +1018,9 @@ extension State {
         var reader = ParameterReader()
         guard let pattern = reader.pattern(value) else {
             return nil
+        }
+        for name in pattern.storedNames {
+            self.decompiler.checkName(name, in: self.function.offset)
         }
         var names = ParameterNames(variables: self.variables)
         // A name is printed as the variable that takes it is: see `Decompiler.withErrorNames`.

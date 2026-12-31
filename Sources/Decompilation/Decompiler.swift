@@ -284,6 +284,8 @@ final class Decompiler {
     var repeatedText = 0
     /** True once a diagnostic says that statements are left out for the text they print again. */
     var reportedRepeatedText = false
+    /** True once a diagnostic says that a name is not written in full: see `checkName`. */
+    var reportedLongName = false
     /**
      The words known in the whole script: those of `options.terms`, and
      those of each application of a `use application` line.
@@ -337,7 +339,7 @@ final class Decompiler {
         var names: [String: String] = [:]
         for entry in self.script.table.entries where entry.kind.isValue {
             guard
-                let name = entry.name?.bytes.map({ String(decoding: $0, as: UTF8.self) }),
+                let name = entry.name?.bytes.map({ String(name: $0) }),
                 let wrapper = entry.value.vector, wrapper.hasType, wrapper.type == 20, wrapper.children.count > 1,
                 let reference = wrapper.children[1].vector, reference.hasType, reference.type == 24, reference.children.count > 3,
                 reference.children[2].isConstant("scpt"),
@@ -389,6 +391,9 @@ final class Decompiler {
                 self.literalPath.definedIn[ObjectIdentifier(defined)] = (table, depth)
             }
             tables.append(contentsOf: table.scriptObjects.map { ($0, depth + 1) })
+            for name in [table.name] + table.names {
+                self.checkName(name, in: table.entryOffset)
+            }
         }
         let terms = options.terms
         self.literalPath.functionName = { vector in
@@ -463,6 +468,20 @@ final class Decompiler {
     }
 
     /**
+     Reports, the first time, a name that is not written in full: a
+     text of more than `maximumNameBytes` where a name is expected
+     (see `String.init(name:)`).
+
+     - `slot`: the entry or the function the name belongs to.
+     */
+    func checkName(_ name: Value?, in slot: Int) {
+        if !self.reportedLongName, let bytes = name?.bytes, bytes.count > maximumNameBytes {
+            self.reportedLongName = true
+            self.report(slot, "a name of \(bytes.count) bytes is longer than a compiler writes: it is not printed in full")
+        }
+    }
+
+    /**
      Reports, the first time, that a value is not written in full.
 
      - `wasWhole`: true when every value was written in full before.
@@ -530,6 +549,20 @@ let maximumRepeatedPart = 64
 
 /** What is printed in place of a large part that was printed before: see `State.emit`. */
 let printedAboveMark = "«value printed above»"
+
+/**
+ How many bytes the name of a variable, of a handler or of a label has
+ at most. The system keeps such a name as a string with one byte for
+ its length (`UASInternUserIdentifier`). The compiler refuses a longer
+ word with the error -2742, "Way too long, dude."
+ (`TASFlexTokenizer::CurrentTokenString`). The system refuses a file
+ that has a longer one (`FasLoadUserIdentifier`, error -1702), and so
+ does the parser. See `String.init(name:)`.
+
+ The name of a file is another thing. It is a text, with up to 255
+ characters of UTF-16, and this limit is not for it.
+ */
+let maximumNameBytes = 255
 
 /** How many diagnostics one script keeps, and how many with the same message: see `Decompiler.add`. */
 let maximumDiagnostics = 10000

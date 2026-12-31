@@ -45,3 +45,17 @@ func `an expression that repeats itself is cut`(name: String) throws {
         try decompile(TestData.bytes("fuzz/\(name).scpt"), options: DecompileOptions(strict: true))
     }
 }
+
+/**
+ A handler that the script holds as a value, with a text of 4 KB in
+ its name slot. One expression uses the handler 114 times, 23
+ statements print that expression, and two handlers have that code:
+ the 14 KB of the file gave 124 MB of source, in more than 10
+ seconds. The name is now printed short.
+ */
+@Test func `a name longer than a compiler writes is printed short`() throws {
+    let result = try decompile(TestData.bytes("fuzz/long-name.scpt"), options: DecompileOptions(passes: [.strings]))
+    #expect(result.source.utf8.count < 4_000_000, "the source has \(result.source.utf8.count) bytes")
+    #expect(result.source.contains("on |«long name d712b75b, 4369 bytes: \""))
+    #expect(result.diagnostics.count { $0.message.contains("is longer than a compiler writes") } == 1)
+}

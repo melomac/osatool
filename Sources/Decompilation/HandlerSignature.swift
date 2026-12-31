@@ -50,7 +50,7 @@ extension Value {
      */
     var variableName: String? {
         if let bytes = self.bytes {
-            return String(decoding: bytes, as: UTF8.self)
+            return String(name: bytes)
         }
         return self.variableCode.map(Variable.key(for:))
     }
@@ -94,7 +94,7 @@ extension Value {
      */
     func functionName(_ terms: Registry?) -> (name: String, event: EventCode?, isRun: Bool) {
         if let bytes = self.bytes {
-            return (String(decoding: bytes, as: UTF8.self), nil, false)
+            return (String(name: bytes), nil, false)
         }
         if self == .special(Special.run) {
             return ("run", "aevtoapp", true)
@@ -122,7 +122,7 @@ extension Label {
         if case let .object(.constant(constant)) = value, constant.count == 4 {
             self = .code(Code4(rawValue: UInt32(truncatingIfNeeded: constant.value)))
         } else if let bytes = value.bytes {
-            self = .word(String(decoding: bytes, as: UTF8.self))
+            self = .word(String(name: bytes))
         } else {
             self = .word(value.identifier(or: "label"))
         }
@@ -183,6 +183,22 @@ indirect enum ParameterPattern {
         }
     }
 
+    /** The values that the pattern has for names, as they are stored. */
+    var storedNames: [Value] {
+        switch self {
+        case let .name(value):
+            [value]
+        case let .list(items):
+            items.flatMap(\.storedNames)
+        case let .record(fields):
+            fields.flatMap(\.pattern.storedNames)
+        case .literal:
+            []
+        case let .typed(pattern, _, _):
+            pattern?.storedNames ?? []
+        }
+    }
+
     /**
      The names that the pattern gives values to, when it is in an
      `on error` line: the system finds each variable by its name. A
@@ -194,7 +210,7 @@ indirect enum ParameterPattern {
     func errorLineNames(_ variables: [Value]) -> [String] {
         switch self {
         case let .name(value):
-            value.bytes.map { [String(decoding: $0, as: UTF8.self)] } ?? []
+            value.bytes.map { [String(name: $0)] } ?? []
         case let .list(items):
             items.flatMap { $0.errorLineNames(variables) }
         case let .record(fields):

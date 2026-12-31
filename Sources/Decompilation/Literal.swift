@@ -39,7 +39,7 @@ extension Value {
     func identifier(or fallback: String) -> String {
         switch self {
         case let .bytes(data):
-            let text = String(decoding: data, as: UTF8.self)
+            let text = String(name: data)
             if text.isName {
                 return text
             }
@@ -571,7 +571,7 @@ struct LiteralPath {
             return name.isEmpty ? nil : Variable(name: name)
         }
         if let node = value.node, let entry = self.owner?.entries.first(where: { $0.value.node === node }), let raw = entry.name?.bytes {
-            let name = String(decoding: raw, as: UTF8.self)
+            let name = String(name: raw)
             if name.isName {
                 return Variable(name: name)
             }
@@ -1433,6 +1433,43 @@ extension UnicodeText {
 }
 
 extension String {
+    /**
+     The name of a variable, of a handler or of a label that stored
+     bytes hold.
+
+     Such a name has `maximumNameBytes` at most. But a file changed by
+     hand can have a text where a name is expected, and a text can be
+     long: the system defines a handler under what its name slot
+     holds, whatever that is (`BCDefineProcedure`). Each instruction
+     that uses the name then prints all of it: a name of 4 KB in a
+     file of 14 KB printed 124 MB.
+
+     So a longer name is read as a short one, which says its size and
+     shows its first 64 characters:
+
+     ```
+     «long name d712b75b, 4369 bytes: "exercisecontrols…"»
+     ```
+
+     The number is a sum of all the bytes (FNV-1a), with the letters A
+     to Z counted as a to z. So two long names with the same start are
+     still two names, and one name in two letter cases is still one.
+     */
+    init(name bytes: [UInt8]) {
+        guard bytes.count > maximumNameBytes else {
+            self.init(decoding: bytes, as: UTF8.self)
+            return
+        }
+        var sum: UInt32 = 2_166_136_261
+        for byte in bytes {
+            let letter = byte >= 0x41 && byte <= 0x5a ? byte | 0x20 : byte
+            sum = (sum ^ UInt32(letter)) &* 16_777_619
+        }
+        // A character is 4 bytes at most.
+        let start = String(String(decoding: bytes.prefix(256), as: UTF8.self).unicodeScalars.prefix(64))
+        self = "«long name \(Int(sum).hex(width: 8)), \(bytes.count) bytes: \"\(start)…\"»"
+    }
+
     /**
      Decodes stored UTF-16 big-endian text.
 

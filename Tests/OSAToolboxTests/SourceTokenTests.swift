@@ -133,10 +133,11 @@ func checkTokens(_ result: DecompileResult, _ name: String) {
 
 /**
  The fixtures, read as tokens. Among them they have every kind that a
- source of an AppleScript can have, but a mark: the tool writes one
- only for a name or a comment with a character that hides text. The
- notes of the tool are in the files that the fuzzer found, whose code
- is not what a compiler writes.
+ source of an AppleScript can have. The notes of the tool are in the
+ files that the fuzzer found, whose code is not what a compiler
+ writes. So is the mark, which the tool writes only for a name or a
+ comment with a character that hides text: `fuzz/long-name.scpt` has
+ such a name.
  */
 @Test func `the tokens of every fixture are all of its source`() throws {
     var found: Set<SourceToken.Kind> = []
@@ -150,7 +151,7 @@ func checkTokens(_ result: DecompileResult, _ name: String) {
             found.formUnion(result.tokens().map(\.kind))
         }
     }
-    #expect(found == Set(SourceToken.Kind.allCases).subtracting([.mark]), "\(Set(SourceToken.Kind.allCases).subtracting(found))")
+    #expect(found == Set(SourceToken.Kind.allCases), "\(Set(SourceToken.Kind.allCases).subtracting(found))")
 }
 
 /**

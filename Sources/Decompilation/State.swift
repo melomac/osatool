@@ -1614,7 +1614,8 @@ final class State {
             return ""
         }
         if let bytes = value.bytes ?? value.binding?.value.bytes {
-            return String(decoding: bytes, as: UTF8.self)
+            self.decompiler.checkName(.bytes(bytes), in: self.function.offset)
+            return String(name: bytes)
         }
         return ""
     }
@@ -1625,7 +1626,8 @@ final class State {
             return Variable(name: "global_\(index)")
         }
         if let raw = value.bytes {
-            let name = String(decoding: raw, as: UTF8.self)
+            self.decompiler.checkName(value, in: self.function.offset)
+            let name = String(name: raw)
             if self.knownGlobals.insert(name).inserted {
                 self.globalNames.append(name)
             }

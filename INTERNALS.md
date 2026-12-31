@@ -822,6 +822,13 @@ A name that the script defines (a variable, a handler, a property) is a
 The marker is one byte. Each length is 2 bytes, and the tool refuses a
 length of 256 or more. The two names are UTF-8 text.
 
+The system refuses such a length too, with the error -1702
+(`FasLoadUserIdentifier`): it keeps a name as a string with one byte
+for its length. And the compiler never writes one. It accepts a name
+of 255 bytes between bars, and of 251 bytes without bars. For a
+longer name it answers `Way too long, dude. (-2742)`
+(`TASFlexTokenizer::CurrentTokenString`).
+
 The key is the name in lower case. The value is the name as the author
 typed it. When the value is empty, the key is the name. The system
 makes the key with `tolower` on each byte of the name, so only the
@@ -8962,6 +8969,7 @@ comes after such a limit.
 | nested values in a literal          | 128 deep                  | `«nesting too deep»`                                 |
 | a list or a record written again    | 4,194,304 values in all   | `«value too large»`                                  |
 | a text or data written again        | 64 MiB in all             | `«long text, 1000000 bytes: "curl -s …"»`            |
+| a name of a variable or a handler   | longer than 255 bytes     | `«long name d712b75b, 4369 bytes: "exercise…"»`      |
 | findings of one function            | 64                        | a last finding with the number of omitted findings   |
 | diagnostics with the same message   | 100                       | a last line with the number of omitted diagnostics   |
 | diagnostics in all                  | 10,000                    | the same last line                                   |
@@ -8981,6 +8989,30 @@ A limit of the second kind never hides what comes after it:
 
 So a file cannot put a large value at its start to hide the command that
 follows it.
+
+A long name is the one thing that the tool never writes in full. The
+name of a variable, of a handler or of a label has 255 bytes at most
+([1.6](#16-identifiers)). But a file changed by hand can have a text
+where a name is expected, and a text can be long. The system does not
+check it: it defines a handler under what the name slot of the handler
+holds (`BCDefineProcedure`). The tool printed all of such a name at
+each use: a name of 4 KB in a file of 14 KB gave 124 MB of source. So
+it now reads a longer name as a short one, which says the size and
+shows the first 64 characters:
+
+```
+ «long name d712b75b, 4369 bytes: "exercisecontrols…"»
+```
+
+The number is a sum of all the bytes of the name, so two long names
+with the same start stay two names. `disassemble` still shows all the
+bytes of the name.
+
+The name of a file is a text, and this limit is not for it. An alias
+record stores the name in UTF-16
+([An alias with two names](#an-alias-with-two-names)), and a name of
+255 characters there can be more than 255 bytes of UTF-8. The tool
+prints it whole.
 
 `disassemble` has no limit on the size of its listing. The listing is
 about 64 times as large as the code.

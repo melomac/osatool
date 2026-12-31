@@ -823,6 +823,11 @@ private func aliasRecord(field: [UInt8], unicodeName: String, path: String) -> [
     // A name that MacRoman cannot write.
     let other = try application(aliasRecord(field: Array("???#FFFFFFFF.app".utf8), unicodeName: "\u{5199}\u{771f}.app", path: "Applications/\u{5199}\u{771f}.app"))
     #expect(other.0 == "\u{5199}\u{771f}" && other.1.isEmpty)
+    // The name of a file has up to 255 characters of UTF-16. It is a text, not the name of a
+    // variable: its 757 bytes of UTF-8 are more than `maximumNameBytes`, and it stays whole.
+    let wide = String(repeating: "\u{5199}", count: 251)
+    let whole = try application(aliasRecord(field: Array("???#FFFFFFFF.app".utf8), unicodeName: wide + ".app", path: "Applications/\(wide).app"))
+    #expect(whole.0 == wide && whole.1.isEmpty)
 
     // A name that fits is compared byte for byte: these bytes are not a form of `Terminal.app`.
     let forged = try application(aliasRecord(field: Array("Calc#1A.app".utf8), unicodeName: "Terminal.app", path: "System/Applications/Utilities/Terminal.app"))
