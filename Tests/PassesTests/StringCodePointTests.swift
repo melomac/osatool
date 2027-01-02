@@ -57,7 +57,7 @@ private func shape(_ expression: any Expr?) -> String {
     case let node as StringLiteral:
         "\"\(node.value)\""
     case let node as Variable:
-        node.name
+        node.name.text
     case let node as Binary:
         "(\(shape(node.left)) & \(shape(node.right)))"
     case is Specifier:

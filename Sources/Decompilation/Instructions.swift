@@ -225,7 +225,7 @@ extension State {
             // `{name} of x`: `x` is removed once its parts are made (see `sharedContainer`).
             if self.isMade(self.stack.last, from: top) {
                 self.sharedContainerSeen = top
-            } else if let variable = top as? Variable, let library = self.decompiler.libraryNames[variable.name], self.isVariablePush(self.previous) {
+            } else if let variable = top as? Variable, let library = self.decompiler.libraryNames[variable.name.text], self.isVariablePush(self.previous) {
                 // `tools's (frobnicate 3)`: the name that a `use` line gives to a script library.
                 self.owner = (variable, library, self.stack.count)
             }
@@ -483,7 +483,7 @@ extension State {
         if case let .pushLiteral(index) = self.previous, case let .statement(record)? = self.function.literal(index) {
             source = .statement(record)
         }
-        var name: String?
+        var name: Name?
         if let variable = pending as? Variable {
             name = variable.name
             self.pending = nil
@@ -498,7 +498,8 @@ extension State {
             if self.beforePrevious != .pushUndefined, !self.stack.isEmpty {
                 let nameExpr = self.pop()
                 if let text = nameExpr as? StringLiteral {
-                    name = text.value.asName
+                    // Damaged code can give any text there: see `Name`.
+                    name = Name(text.value)
                 } else if let variable = nameExpr as? Variable {
                     name = variable.name
                 }
@@ -550,7 +551,7 @@ extension State {
             }
             let name = self.function.literal(literal)?.vector.flatMap { Function(offset: literal, vector: $0) }?.name.functionName(self.decompiler.options.terms).name ?? ""
             self.emit(Comment(text: "the handler \(name) of the script object is defined here"))
-            throw ScriptError("\(inst.mnemonic) defines the handler \(name.quoted) of a script object inside a block: a compiler defines it in every case")
+            throw ScriptError("\(inst.mnemonic) defines the handler \(name.text.quoted) of a script object inside a block: a compiler defines it in every case")
         }
         let decompiler = self.decompiler
         guard
@@ -560,7 +561,7 @@ extension State {
             throw ScriptError("\(inst.mnemonic) defines a handler from literal \(literal), which is not one")
         }
         let name = procedure.name.functionName(decompiler.options.terms).name
-        let error = ScriptError("\(inst.mnemonic) defines the handler \(name.quoted) when this code runs: a compiler writes this only for a script object")
+        let error = ScriptError("\(inst.mnemonic) defines the handler \(name.text.quoted) when this code runs: a compiler writes this only for a script object")
         self.emit(Comment(text: "the handler \(name) is defined here, when this code runs: it is printed after this handler"))
         // A handler that is defined in two places is printed once.
         guard decompiler.rebuiltAtRunTime.insert(ObjectIdentifier(raw)).inserted else {
@@ -823,7 +824,7 @@ extension State {
     func repeatInCollection(_ variable: Int) throws {
         if let (_, node) = self.current(\.repeatNode) {
             node.kind = .in
-            node.variable = self.variable(variable)
+            node.variable = Name(self.variable(variable))
             node.variableCode = self.variableCode(variable)
             _ = self.pop()
             let count = self.pop()
@@ -857,7 +858,7 @@ extension State {
     func repeatInRange(_ variable: Int) {
         if let (_, node) = self.current(\.repeatNode) {
             node.kind = .range
-            node.variable = self.variable(variable)
+            node.variable = Name(self.variable(variable))
             node.variableCode = self.variableCode(variable)
             node.by = self.read(self.pop())
             node.to = self.read(self.pop())
@@ -990,7 +991,7 @@ extension State {
         func printed(_ name: String) -> String {
             self.errorNames[name.lowercased()] ?? name
         }
-        node.errorName = printed(self.literalName(message))
+        node.errorName = Name(printed(self.literalName(message)))
         if node.errorName.isEmpty, let value = self.function.literal(message) {
             node.errorPattern = self.errorReceiver(value)
         }
@@ -1002,7 +1003,7 @@ extension State {
             if let label = code.flatMap({ ErrorLabel(code: $0) }) ?? (node.parameters.isEmpty ? .number : nil) {
                 if let name = binding.value.bytes {
                     self.decompiler.checkName(binding.value, in: self.function.offset)
-                    node.parameters.append(ErrorParameter(label, Variable(name: printed(String(name: name)))))
+                    node.parameters.append(ErrorParameter(label, Variable(name: Name(printed(Name(bytes: name).text)))))
                 } else if let receiver = self.errorReceiver(binding.value) {
                     node.parameters.append(ErrorParameter(label, receiver))
                 }

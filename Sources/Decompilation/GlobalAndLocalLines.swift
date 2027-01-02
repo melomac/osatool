@@ -109,7 +109,7 @@ extension Decompiler {
                 found = free(level)
             }
             if !found.isEmpty {
-                line = .globals(Declaration(names: found, global: true))
+                line = .globals(Declaration(names: found.map { Name($0) }, global: true))
                 let declared = Set(found.map { $0.lowercased() })
                 here.formUnion(declared)
                 for handler in users where !handler.isRunHandler {
@@ -123,7 +123,7 @@ extension Decompiler {
         if !here.isEmpty {
             for handler in members.compactMap(\.handler) {
                 for case let declared as Declaration in handler.body where declared.global {
-                    declared.names.removeAll { here.contains($0.lowercased()) }
+                    declared.names.removeAll { here.contains($0.text.lowercased()) }
                 }
                 handler.body.removeAll { ($0 as? Declaration)?.global == true && ($0 as? Declaration)?.names.isEmpty == true }
             }
@@ -146,7 +146,7 @@ extension Decompiler {
      */
     func scriptStatementNames(in statements: [any Stmt]) -> [String] {
         statements.flatMap { statement -> [String] in
-            let name = ((statement as? Expression)?.value as? ScriptObject).map { [$0.name] } ?? []
+            let name = ((statement as? Expression)?.value as? ScriptObject).map { [$0.name.text] } ?? []
             return name + statement.bodies.flatMap { self.scriptStatementNames(in: $0) }
         }
     }
@@ -174,9 +174,9 @@ extension Decompiler {
             return
         }
         if let line = handler.body.first as? Declaration, !line.global {
-            line.names += names.filter { name in !line.names.contains { $0.lowercased() == name.lowercased() } }
+            line.names += names.filter { name in !line.names.contains { $0.text.lowercased() == name.lowercased() } }.map { Name($0) }
         } else {
-            handler.body.insert(Declaration(names: names, global: false), at: 0)
+            handler.body.insert(Declaration(names: names.map { Name($0) }, global: false), at: 0)
         }
     }
 
@@ -205,7 +205,7 @@ extension Decompiler {
         var found = self.handlerUse[ObjectIdentifier(handler)]?.globals ?? []
         for case let line as Declaration in handler.body where line.global {
             // A word is a global only by the line of its handler: it has no part in a line outside.
-            found += line.names.filter { line.codes[$0] == nil && !found.contains($0) }
+            found += line.names.map(\.text).filter { line.codes[$0] == nil && !found.contains($0) }
         }
         return found
     }
@@ -372,14 +372,14 @@ extension Decompiler {
         func collect(_ statements: [any Stmt]) {
             for statement in statements {
                 if let node = statement as? Repeat {
-                    bound.insert(node.variable)
+                    bound.insert(node.variable.text)
                 }
                 if let node = statement as? Try {
                     bound.formUnion(node.names)
                 }
                 if let object = (statement as? Expression)?.value as? ScriptObject {
-                    bound.insert(object.name)
-                    objects.insert(object.name)
+                    bound.insert(object.name.text)
+                    objects.insert(object.name.text)
                 }
                 statement.bodies.forEach(collect)
             }
@@ -418,7 +418,7 @@ extension Decompiler {
             codes[name] = code
         }
         func line(_ names: [String], global: Bool) -> [any Stmt] {
-            let line = Declaration(names: names, global: global)
+            let line = Declaration(names: names.map { Name($0) }, global: global)
             line.codes = codes.filter { names.contains($0.key) }
             return names.isEmpty ? [] : [line]
         }
@@ -445,7 +445,7 @@ extension Decompiler {
                 order.append(index)
             }
         }
-        let stored = function.variables.map { $0.variableName?.lowercased() }
+        let stored = function.variables.map { $0.variableName?.text.lowercased() }
         for instruction in instructions {
             switch instruction.opcode {
             case let .pushVariable(index), let .popVariable(index), let .repeatInCollection(index), let .repeatInRange(index):
@@ -468,7 +468,7 @@ extension Decompiler {
     func usedFirst(of function: Function, _ instructions: [Instruction]) -> Set<Int> {
         var plain: Set<Int> = []
         var seen: Set<Int> = []
-        let stored = function.variables.map { $0.variableName?.lowercased() }
+        let stored = function.variables.map { $0.variableName?.text.lowercased() }
         for instruction in instructions {
             switch instruction.opcode {
             case let .pushVariable(index), let .popVariable(index):
@@ -599,7 +599,7 @@ extension Decompiler {
         }
         let lines = Handler(name: "", isRunHandler: true)
         lines.isImplicit = true
-        lines.body = [Declaration(names: here, global: true)]
+        lines.body = [Declaration(names: here.map { Name($0) }, global: true)]
         object.members.insert(.handler(lines), at: 0)
     }
 
@@ -612,8 +612,8 @@ extension Decompiler {
         let own = Set(kept.map { $0.lowercased() })
         var taken: [String] = []
         for case let line as Declaration in handler.body where line.global {
-            taken += line.names.filter { !own.contains($0.lowercased()) }
-            line.names.removeAll { !own.contains($0.lowercased()) }
+            taken += line.names.filter { !own.contains($0.text.lowercased()) }.map(\.text)
+            line.names.removeAll { !own.contains($0.text.lowercased()) }
         }
         handler.body.removeAll { ($0 as? Declaration)?.global == true && ($0 as? Declaration)?.names.isEmpty == true }
         return taken

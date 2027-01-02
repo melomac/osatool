@@ -160,7 +160,7 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
         guard case let .globals(declaration)? = decompiler.globalsLine(for: members, of: table, names: ["worker", "reader"], reaching: reaching) else {
             return nil
         }
-        return declaration.names
+        return declaration.names.map(\.text)
     }
 
     // No global is used: nothing to declare.
@@ -178,7 +178,7 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
         guard let declaration = handler.body.first as? Declaration, !declaration.global else {
             return nil
         }
-        return declaration.names
+        return declaration.names.map(\.text)
     }
     decompiler.handlerUse[ObjectIdentifier(inside)] = ([], ["shared", "mine"], 0)
     #expect(line() == ["shared", "other"])
@@ -236,12 +236,12 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
 @Test func `a handler under a global line does not declare the name again`() {
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
     func handler(_ name: String, _ globals: [String]) -> Handler {
-        let handler = Handler(name: name, body: [Declaration(names: globals, global: true)])
+        let handler = Handler(name: Name(name), body: [Declaration(names: globals.map { Name($0) }, global: true)])
         decompiler.handlerUse[ObjectIdentifier(handler)] = (globals, [], 0)
         return handler
     }
     func declared(_ handler: Handler) -> [String] {
-        handler.body.compactMap { $0 as? Declaration }.flatMap(\.names)
+        handler.body.compactMap { $0 as? Declaration }.flatMap(\.names).map(\.text)
     }
     // The script has `worker`, which has `deep` and `closed`. `closed` has `last`, with no link.
     let outer = Vector()

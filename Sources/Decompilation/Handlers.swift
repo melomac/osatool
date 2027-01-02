@@ -57,7 +57,7 @@ extension Decompiler {
         if case let .object(.eventIdentifier(identifier)) = function.name {
             handler.isRawEvent = identifier.isRawForm
         }
-        handler.parameters = stored.parameters(isUserHandler: event == nil, variables: variables) { self.literal($0, in: function.offset) }
+        handler.parameters = stored.parameters(isUserHandler: event == nil, variables: variables.map(\.text)) { self.literal($0, in: function.offset) }
         handler.body = [Comment(text: "the code of this handler is printed above")]
         return handler
     }
@@ -118,7 +118,7 @@ extension Decompiler {
         for (index, value) in function.variables.enumerated() {
             let fallback = index < parameterCount ? "arg_\(index)" : "var_\(index)"
             // A name stored as a code has the key of that code: see `Variable`.
-            variables.append(value.variableIdentifier(or: fallback))
+            variables.append(value.variableIdentifier(or: fallback).text)
             self.checkName(value, in: function.offset)
         }
         variables = try self.distinctNames(variables, of: function, decoded.instructions, parameterCount: parameterCount)

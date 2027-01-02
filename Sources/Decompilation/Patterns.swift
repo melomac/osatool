@@ -116,7 +116,7 @@ private final class PatternTree {
                     return nil
                 }
                 // A word of the user is a text label in a record.
-                let label: any Expr = (field.label as? Variable).map { StringLiteral(value: $0.name) } ?? field.label
+                let label: any Expr = (field.label as? Variable).map { StringLiteral(value: $0.name.text) } ?? field.label
                 fields.append(RecordField(label: label, value: value))
             }
             return Record(fields: fields)

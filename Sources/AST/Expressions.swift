@@ -207,19 +207,19 @@ package final class Keyword: Expr {
  */
 package final class Variable: Expr {
     package var hasArticle = false
-    package var name: String
+    package var name: Name
     /** The code that names the variable, when the compiler stored one. */
     package var code: Code4?
     /** True when the compiler read the value of a variable named by a code (`GetData`). */
     package var isRead = false
 
-    package init(name: String = "") {
+    package init(name: Name = "") {
         self.name = name
     }
 
     /** Creates a variable whose name is stored as a code. */
     package init(code: Code4) {
-        self.name = Self.key(for: code)
+        self.name = Name(Self.key(for: code))
         self.code = code
     }
 
@@ -711,11 +711,11 @@ package struct LabeledArgument {
  */
 package final class LabeledCall: Expr {
     package var hasArticle = false
-    package var name: String
+    package var name: Name
     package var direct: any Expr?
     package var arguments: [LabeledArgument]
 
-    package init(name: String = "", direct: any Expr? = nil, arguments: [LabeledArgument] = []) {
+    package init(name: Name = "", direct: any Expr? = nil, arguments: [LabeledArgument] = []) {
         self.name = name
         self.direct = direct
         self.arguments = arguments
@@ -725,11 +725,11 @@ package final class LabeledCall: Expr {
 /** A call to a user handler: `name(a, b)`. */
 package final class HandlerCall: Expr {
     package var hasArticle = false
-    package var name: String
+    package var name: Name
     package var target: any Expr?
     package var arguments: [any Expr?]
 
-    package init(name: String = "", target: any Expr? = nil, arguments: [any Expr?] = []) {
+    package init(name: Name = "", target: any Expr? = nil, arguments: [any Expr?] = []) {
         self.name = name
         self.target = target
         self.arguments = arguments
@@ -869,7 +869,7 @@ package final class Whose: Expr {
 }
 
 package final class ScriptObject: Expr {
-    package var name: String
+    package var name: Name
     /** The declarations of the script object, in the order of the source. */
     package var members: [Member]
     /** The comments of the source around the script object, and after its last declaration. */
@@ -910,7 +910,7 @@ package final class ScriptObject: Expr {
     }
 
     package init(
-        name: String = "", properties: [Property] = [], objects: [ScriptObject] = [],
+        name: Name = "", properties: [Property] = [], objects: [ScriptObject] = [],
         handlers: [Handler] = [],
     ) {
         self.name = name

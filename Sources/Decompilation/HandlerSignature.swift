@@ -48,11 +48,11 @@ extension Value {
      stored as a code, the key of that code (see `Variable.key`).
      `nil` for a value that is not a name.
      */
-    var variableName: String? {
+    var variableName: Name? {
         if let bytes = self.bytes {
-            return String(name: bytes)
+            return Name(bytes: bytes)
         }
-        return self.variableCode.map(Variable.key(for:))
+        return self.variableCode.map { Name(Variable.key(for: $0)) }
     }
 
     /**
@@ -71,8 +71,8 @@ extension Value {
      names of the function are compared: the key of its code when the
      name is stored as a code, or `identifier(or:)`.
      */
-    func variableIdentifier(or fallback: String) -> String {
-        self.variableCode.map(Variable.key(for:)) ?? self.identifier(or: fallback)
+    func variableIdentifier(or fallback: String) -> Name {
+        self.variableCode.map { Name(Variable.key(for: $0)) } ?? self.identifier(or: fallback)
     }
 
     /** True when the value is an object holding the four-character code `code`. */
@@ -92,9 +92,9 @@ extension Value {
      - The special value `Special.run` is the run handler, as
        AppleScript 1.0 stored its name.
      */
-    func functionName(_ terms: Registry?) -> (name: String, event: EventCode?, isRun: Bool) {
+    func functionName(_ terms: Registry?) -> (name: Name, event: EventCode?, isRun: Bool) {
         if let bytes = self.bytes {
-            return (String(name: bytes), nil, false)
+            return (Name(bytes: bytes), nil, false)
         }
         if self == .special(Special.run) {
             return ("run", "aevtoapp", true)
@@ -105,9 +105,9 @@ extension Value {
                 return ("run", code, true)
             }
             if let command = terms?.commandAnywhere(code) {
-                return (command.name, code, false)
+                return (Name(command.name), code, false)
             }
-            return ("event_" + code.bytes.hex, code, false)
+            return (Name("event_" + code.bytes.hex), code, false)
         }
         return ("handler", nil, false)
     }
@@ -122,7 +122,7 @@ extension Label {
         if case let .object(.constant(constant)) = value, constant.count == 4 {
             self = .code(Code4(rawValue: UInt32(truncatingIfNeeded: constant.value)))
         } else if let bytes = value.bytes {
-            self = .word(String(name: bytes))
+            self = .word(Name(bytes: bytes))
         } else {
             self = .word(value.identifier(or: "label"))
         }
@@ -210,7 +210,7 @@ indirect enum ParameterPattern {
     func errorLineNames(_ variables: [Value]) -> [String] {
         switch self {
         case let .name(value):
-            value.bytes.map { [String(name: $0)] } ?? []
+            value.bytes.map { [Name(bytes: $0).text] } ?? []
         case let .list(items):
             items.flatMap { $0.errorLineNames(variables) }
         case let .record(fields):
@@ -288,7 +288,7 @@ struct ParameterNames {
     mutating func variable(_ value: Value) -> Variable {
         if let errorLine {
             let name = value.variableName ?? ""
-            return Self.variable(printedAs: errorLine.printed(name), named: value)
+            return Self.variable(printedAs: errorLine.printed(name.text), named: value)
         }
         return Self.variable(printedAs: self.next(), named: value)
     }
@@ -311,7 +311,7 @@ struct ParameterNames {
      stored name is a code and `name` is still the key of that code.
      */
     static func variable(printedAs name: String, named value: Value) -> Variable {
-        value.printedCode(as: name).map { Variable(code: $0) } ?? Variable(name: name)
+        value.printedCode(as: name).map { Variable(code: $0) } ?? Variable(name: Name(name))
     }
 }
 

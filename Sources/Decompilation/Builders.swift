@@ -106,7 +106,7 @@ extension State {
         }
         let container = self.pop()
         if let text = object as? StringLiteral, text.value.isShortName {
-            object = Variable(name: text.value)
+            object = Variable(name: Name(text.value))
         }
         return Specifier(kind: .property, object: object, container: container)
     }
@@ -298,12 +298,12 @@ extension State {
         let target = self.pop()
         let stored = self.function.literal(index)
         // A byte string is the name of a handler of the user. It is read as a name, which is short
-        // (see `String.init(name:)`), and not as a value: a long value that is read again becomes
+        // (see `Name`), and not as a value: a long value that is read again becomes
         // a mark, and a mark is not a name.
         let name: any Expr
         if let bytes = stored?.bytes {
             self.decompiler.checkName(stored, in: self.function.offset)
-            name = StringLiteral(value: String(name: bytes))
+            name = StringLiteral(value: Name(bytes: bytes).text)
         } else {
             name = self.literal(index)
         }
@@ -318,7 +318,9 @@ extension State {
 
     /** `name(a, b)`, or `target's name(a, b)` when the target is not `it`. */
     func positionalCall(_ name: any Expr, _ target: any Expr, _ values: [any Expr?]) -> HandlerCall {
-        let name = (name as? StringLiteral)?.value.asName ?? "handler"
+        // The name of a call is not a stored name: it is a value of the code, and damaged code
+        // can give any text there.
+        let name = (name as? StringLiteral).map { Name($0.value) } ?? "handler"
         return HandlerCall(name: name, target: target is It ? nil : target, arguments: values)
     }
 
@@ -341,9 +343,9 @@ extension State {
             return nil
         }
         if values.isEmpty, target is It {
-            return HandlerCall(name: text.value.asName, arguments: [])
+            return HandlerCall(name: Name(text.value), arguments: [])
         }
-        return values.labeledArguments.map { LabeledCall(name: text.value.asName, direct: target is It ? nil : target, arguments: $0) }
+        return values.labeledArguments.map { LabeledCall(name: Name(text.value), direct: target is It ? nil : target, arguments: $0) }
     }
 
     /**
@@ -370,7 +372,7 @@ extension State {
         if found == nil {
             if let bytes = stored?.bytes, !bytes.isEmpty {
                 self.decompiler.checkName(stored, in: self.function.offset)
-                rawName = String(name: bytes)
+                rawName = Name(bytes: bytes).text
             }
             if rawName.isEmpty {
                 self.decompiler.report(
@@ -551,7 +553,7 @@ extension [any Expr?] {
         for index in stride(from: 0, to: self.count, by: 2) {
             switch self[index] {
             case let label as StringLiteral:
-                arguments.append(LabeledArgument(label: .word(label.value), value: self[index + 1]))
+                arguments.append(LabeledArgument(label: .word(Name(label.value)), value: self[index + 1]))
             case let label as Keyword:
                 guard case let .four(code)? = label.code else {
                     return nil

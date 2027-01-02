@@ -360,12 +360,12 @@ extension SourceFormatter {
         guard
             node.target != nil,
             !node.arguments.isEmpty,
-            node.name.hasSuffix("_"),
-            !self.barredNames.contains(node.name)
+            node.name.text.hasSuffix("_"),
+            !self.barredNames.contains(node.name.text)
         else {
             return false
         }
-        let parts = node.name.split(separator: "_", omittingEmptySubsequences: false).dropLast()
+        let parts = node.name.text.split(separator: "_", omittingEmptySubsequences: false).dropLast()
         return parts.count == node.arguments.count && parts.allSatisfy { !$0.isEmpty }
     }
 
@@ -383,9 +383,9 @@ extension SourceFormatter {
         let call: SourceText
         let inside = self.inArguments()
         if self.isInterleaved(node) {
-            let parts = node.name.split(separator: "_", omittingEmptySubsequences: false).dropLast()
+            let parts = node.name.text.split(separator: "_", omittingEmptySubsequences: false).dropLast()
             // Before a colon too, a word of the language needs bars: `|error|:`, `|count|:`.
-            call = zip(parts, node.arguments).map { self.name(String($0), .function) + ":" + inside.term($1) }.joined(separator: " ")
+            call = zip(parts, node.arguments).map { self.name(Name(String($0)), .function) + ":" + inside.term($1) }.joined(separator: " ")
         } else {
             call = self.name(node.name, .function) + "(" + node.arguments.map { inside.expr($0) }.joined(separator: ", ") + ")"
         }

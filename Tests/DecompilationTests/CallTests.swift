@@ -107,13 +107,13 @@ import Testing
 /**
  The name of a call is a value of the code, and damaged code can give
  a text of any size there. It is printed short, like a name that is
- stored (see `String.init(name:)`): 138 bytes of code that copied a
+ stored (see `Name`): 138 bytes of code that copied a
  call with a name of 4 KB 277 times printed 1.2 MB.
  */
 @Test func `the name of a call is not longer than a name can be`() throws {
     let long = [UInt8](repeating: 0x61, count: 4096)
-    let short = String(name: long)
-    #expect(short.hasPrefix("«long name ") && short.utf8.count < 128)
+    let short = Name(bytes: long)
+    #expect(short.text.hasPrefix("«long name ") && short.text.utf8.count < 128)
     let wide = Value.unicodeText(UnicodeText(text: long.flatMap { [0, $0] }))
     let s = try contractState(.bytes(long), wide)
     // A byte string is the name of a handler of the user: it is not a value, and it is never the
@@ -130,13 +130,13 @@ import Testing
     #expect(s.decompiler.diagnostics.count { $0.message.contains("a name of 4096 bytes is longer than a compiler writes") } == 1)
     // A text of UTF-16 there is a value. It is whole its first time, and the name is its short
     // form; then it is a mark, and the call has the name that a call without a name gets.
-    for expected in [short, "handler", "handler"] {
+    for expected: Name in [short, "handler", "handler"] {
         s.stack = [It(), NumberLiteral()]
         s.message(1, true)
         #expect((s.pop() as? HandlerCall)?.name == expected)
     }
     // A name of 255 bytes is the longest one, and it is whole.
-    #expect(String(repeating: "a", count: 255).asName.utf8.count == 255 && String(repeating: "a", count: 256).asName.hasPrefix("«long name "))
+    #expect(Name(String(repeating: "a", count: 255)).text.utf8.count == 255 && Name(String(repeating: "a", count: 256)).text.hasPrefix("«long name "))
 
     // A property named by a text: `alpha of x`. A text longer than a name stays a text.
     s.stack = [Variable(name: "x"), StringLiteral(value: "alpha")]
@@ -145,7 +145,7 @@ import Testing
     #expect(s.propertySpecifier().object is StringLiteral)
 
     // What a name prints counts as text, when an expression is printed again.
-    let call = HandlerCall(name: String(repeating: "n", count: 200), arguments: [Variable(name: String(repeating: "v", count: 100))])
+    let call = HandlerCall(name: Name(String(repeating: "n", count: 200)), arguments: [Variable(name: Name(String(repeating: "v", count: 100)))])
     #expect(s.text(of: call) == 300 && s.text(of: Keyword(fallback: "«value printed above»")) == 23)
 }
 

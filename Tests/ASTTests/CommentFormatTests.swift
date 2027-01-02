@@ -277,7 +277,7 @@ import Testing
         .comment(SourceComment(text: " " + text))
     }
     func property(_ name: String, _ before: [SourceLine]) -> Property {
-        var property = Property(name: name, value: NumberLiteral(integer: 1))
+        var property = Property(name: Name(name), value: NumberLiteral(integer: 1))
         property.comments.before = before
         return property
     }
@@ -357,7 +357,7 @@ import Testing
         .comment(SourceComment(text: " " + text))
     }
     func property(_ name: String, _ before: [SourceLine]) -> Property {
-        var property = Property(name: name, value: NumberLiteral(integer: 1))
+        var property = Property(name: Name(name), value: NumberLiteral(integer: 1))
         property.comments.before = before
         return property
     }

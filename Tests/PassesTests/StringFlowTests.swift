@@ -410,9 +410,9 @@ private func joinsAfter(_ statement: any Stmt, isRunHandler: Bool = false, membe
  */
 @Test func `a name of a script around is not tracked`() {
     func joins(_ name: String, in script: Script, _ handler: Handler) -> Bool {
-        let last = Return(value: concatenate(Variable(name: name), StringLiteral(value: "y")))
+        let last = Return(value: concatenate(Variable(name: Name(name)), StringLiteral(value: "y")))
         handler.body = [
-            SetStmt(target: Variable(name: name), value: StringLiteral(value: "x")),
+            SetStmt(target: Variable(name: Name(name)), value: StringLiteral(value: "x")),
             Expression(value: HandlerCall(name: "g")),
             last,
         ]

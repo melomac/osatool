@@ -47,7 +47,7 @@ extension Decompiler {
         var out = names
         var printed: [String: String] = [:]
         // The name of each variable as the system compares it, or `nil` for a variable without a name.
-        var stored = function.variables.map { $0.variableName?.lowercased() }
+        var stored = function.variables.map { $0.variableName?.text.lowercased() }
         // How many variables are printed under each name, as a reader tells names apart (`String.lookAlikeKey`).
         var taken: [String: Int] = [:]
         for name in out {
@@ -115,7 +115,7 @@ extension Decompiler {
             case let .pushGlobal(literal), let .popGlobal(literal):
                 // A word of the language is a global too, named by its code: `quote`.
                 if let name = function.literal(literal)?.variableName {
-                    uses[name.lowercased()] = instruction.offset
+                    uses[name.text.lowercased()] = instruction.offset
                 }
             default:
                 break
@@ -214,7 +214,7 @@ extension Decompiler {
         let globalUses = self.globalUses(of: function, instructions)
         let globals = Set(globalUses.keys.map(\.lookAlikeKey))
         // The name of each variable as it is stored, in lower case, or `nil` for a variable without a name.
-        let stored = function.variables.map { $0.variableName?.lowercased() }
+        let stored = function.variables.map { $0.variableName?.text.lowercased() }
         var used: Set<Int> = []
         // For each variable, the first instruction that reads or sets it, and the
         // first line that gives it a value by itself: `repeat with`, `on error`, `script`.

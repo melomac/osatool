@@ -380,7 +380,7 @@ extension SourceFormatter {
      - `code`: the code that names the variable, when it has one.
      - `isRead`: the compiler read the value of the variable.
      */
-    func variable(_ name: String, code: Code4?, isRead: Bool = false) -> SourceText {
+    func variable(_ name: Name, code: Code4?, isRead: Bool = false) -> SourceText {
         guard let code else {
             return self.name(name)
         }
@@ -405,7 +405,7 @@ extension SourceFormatter {
     func field(_ field: RecordField) -> SourceText {
         var label = self.propertyTerm(field.label, .value)
         if let text = field.label as? StringLiteral {
-            label = self.name(text.value)
+            label = self.name(Name(text.value))
         }
         return label + ":" + self.expr(field.value)
     }

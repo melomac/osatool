@@ -9033,6 +9033,14 @@ The name of a call is not a stored name. It is a value of the code,
 and damaged code can give any text there: the tool prints a longer one
 short in the same way.
 
+No part of the tool can print a longer name. The tree of the source
+holds each name in one type (`Name`), which makes the short form, and
+the printer writes a name from this type only
+(`SourceFormatter.name`). The short form is a name too: it has 255
+bytes at most, and it shows fewer characters when 64 do not fit. A
+byte that is not UTF-8 is shown as the replacement character, and it
+counts as the one byte that the file has.
+
 #### Each thing once
 
 A compiler stores a value once for each place of the source that has

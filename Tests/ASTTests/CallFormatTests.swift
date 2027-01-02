@@ -20,7 +20,7 @@ import Testing
 @Test func `labeled call layout`() throws {
     let formatter = try contractFormatter()
     func argument(_ label: String, _ value: any Expr) -> LabeledArgument {
-        LabeledArgument(label: .word(label), value: value)
+        LabeledArgument(label: .word(Name(label)), value: value)
     }
     let to = try LabeledArgument(label: .code(Code4(parsing: "to  ")), value: NumberLiteral(integer: 5))
     let above = try LabeledArgument(label: .code(Code4(parsing: "abve")), value: NumberLiteral(integer: 6))

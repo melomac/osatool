@@ -865,7 +865,7 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
     #expect(s.isPlain(StringLiteral(value: String(repeating: "a", count: 254))))
     #expect(!s.isPlain(StringLiteral(value: String(repeating: "a", count: 255))))
     // The names of a small value count together.
-    let long = (0 ..< 3).map { Variable(name: String(repeating: "n", count: 100) + "\($0)") }
+    let long = (0 ..< 3).map { Variable(name: Name(String(repeating: "n", count: 100) + "\($0)")) }
     #expect(s.isPlain(List(elements: Array(long.prefix(2)))) && !s.isPlain(List(elements: long)))
     // What runs is not plain, alone or inside a plain value.
     let call = HandlerCall(name: "f")
@@ -924,30 +924,30 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
 @Test func `a name longer than a compiler writes is read as a short one`() {
     // The longest name of a compiler, and bytes that are not UTF-8, are read as before.
     let longest = String(repeating: "x", count: 255)
-    #expect(String(name: Array(longest.utf8)) == longest)
-    #expect(String(name: [0x61, 0xff, 0x62]) == "a\u{fffd}b" && String(name: []).isEmpty)
+    #expect(Name(bytes: Array(longest.utf8)).text == longest)
+    #expect(Name(bytes: [0x61, 0xff, 0x62]).text == "a\u{fffd}b" && Name(bytes: []).isEmpty)
 
     let long = Array(String(repeating: "x", count: 256).utf8)
-    let short = String(name: long)
+    let short = Name(bytes: long).text
     #expect(short.hasPrefix("«long name ") && short.hasSuffix(", 256 bytes: \"" + String(repeating: "x", count: 64) + "…\"»"))
     #expect(short.utf8.count == 104)
     // The same bytes are the same name. Another last byte is another name, and another letter case is not.
-    #expect(String(name: long) == short)
-    #expect(String(name: Array(long.dropLast()) + [0x79]) != short)
-    #expect(String(name: Array(String(repeating: "X", count: 256).utf8)).lowercased() == short.lowercased())
+    #expect(Name(bytes: long).text == short)
+    #expect(Name(bytes: Array(long.dropLast()) + [0x79]).text != short)
+    #expect(Name(bytes: Array(String(repeating: "X", count: 256).utf8)).text.lowercased() == short.lowercased())
     // A megabyte of name is as short, and no character of its start is cut in two.
-    let wide = String(name: Array(String(repeating: "\u{5199}", count: 400_000).utf8))
+    let wide = Name(bytes: Array(String(repeating: "\u{5199}", count: 400_000).utf8)).text
     #expect(wide.hasSuffix(", 1200000 bytes: \"" + String(repeating: "\u{5199}", count: 64) + "…\"»"))
 }
 
 /** Each place that reads a name gives the short one, and the first one says so. */
 @Test func `a long name is short wherever it is read, and it is reported once`() throws {
     let long = bytes(String(repeating: "n", count: 300))
-    let short = String(name: long.bytes ?? [])
-    #expect(short.hasSuffix(", 300 bytes: \"" + String(repeating: "n", count: 64) + "…\"»"))
+    let short = Name(bytes: long.bytes ?? [])
+    #expect(short.text.hasSuffix(", 300 bytes: \"" + String(repeating: "n", count: 64) + "…\"»"))
     let s = try contractState(long, .binding(Binding(key: .null, value: long, next: .null)))
     #expect((s.global(0) as? Variable)?.name == short && (s.global(0) as? Variable)?.name == short)
-    #expect(s.literalName(0) == short && s.literalName(1) == short)
+    #expect(s.literalName(0) == short.text && s.literalName(1) == short.text)
     #expect(s.decompiler.diagnostics.map(\.message) == ["a name of 300 bytes is longer than a compiler writes: it is not printed in full"])
     #expect(long.identifier(or: "var_0") == short && long.variableName == short && long.functionName(nil).name == short)
     #expect(Label(stored: long) == .word(short))
@@ -967,5 +967,5 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
 
     // A name that a compiler writes is whole, and nothing is reported.
     let plain = try contractState(bytes(String(repeating: "n", count: 255)))
-    #expect((plain.global(0) as? Variable)?.name.count == 255 && plain.decompiler.diagnostics.isEmpty)
+    #expect((plain.global(0) as? Variable)?.name.text.count == 255 && plain.decompiler.diagnostics.isEmpty)
 }

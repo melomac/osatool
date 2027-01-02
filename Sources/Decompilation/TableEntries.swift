@@ -39,7 +39,7 @@ extension Decompiler {
                 continue
             }
             let name = procedure.name.functionName(self.options.terms).name
-            let message = "the handler \(name.quoted) is held as a value, and no table of the script has it"
+            let message = "the handler \(name.text.quoted) is held as a value, and no table of the script has it"
             guard
                 self.runTimeDefinitionDepth < maximumScriptObjectDepth,
                 self.rebuiltAtRunTime.count <= maximumScriptObjectsInHandlers
@@ -52,7 +52,7 @@ extension Decompiler {
             defer { self.runTimeDefinitionDepth -= 1 }
             do {
                 let handler = try self.function(procedure, [])
-                handler.body.insert(Comment(text: "held as a value, printed as «handler \(name.marked())»: no table of the script has this handler"), at: 0)
+                handler.body.insert(Comment(text: "held as a value, printed as «handler \(name.text.marked())»: no table of the script has this handler"), at: 0)
                 self.handlersDefinedAtRunTime.append(handler)
             } catch {
                 self.report(slot, error.message)
@@ -196,7 +196,7 @@ extension Decompiler {
     func scriptObject(_ table: ScriptTable, _ parentScopes: [NameScope]) -> ScriptObject {
         let object = ScriptObject(name: table.name.identifier(or: unnamedScriptObject))
         object.block = table.wrapper?.place
-        let scope = NameScope(table.names.enumerated().map { $0.element.identifier(or: "var_\($0.offset)") })
+        let scope = NameScope(table.names.enumerated().map { $0.element.identifier(or: "var_\($0.offset)").text })
         let scopes = [scope] + parentScopes
         let comments = self.declarationComments(of: table)
         object.comments.opening = comments.opening
@@ -266,9 +266,9 @@ extension Decompiler {
         else {
             return
         }
-        let name = String(name: stored)
-        self.report(function.offset, "the handler stored as \(name.quoted) names itself \(String(name: own).quoted)")
-        if name.isName {
+        let name = Name(bytes: stored)
+        self.report(function.offset, "the handler stored as \(name.text.quoted) names itself \(Name(bytes: own).text.quoted)")
+        if name.text.isName {
             handler.name = name
         }
     }
@@ -502,7 +502,7 @@ extension Decompiler {
         if
             let wrapper = parent.vector,
             let line = self.script.table.entries.first(where: { $0.kind.isValue && $0.value.vector === wrapper }),
-            let name = line.name?.identifier(or: ""), self.libraryNames[name] != nil
+            let name = line.name?.identifier(or: ""), self.libraryNames[name.text] != nil
         {
             return Variable(name: name)
         }

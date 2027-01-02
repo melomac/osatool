@@ -397,7 +397,8 @@ package struct SourceFormatter {
      that the language or Standard Additions uses is written between
      bars, like any text that is not a plain word: `|count|`, `|my name|`.
      */
-    func name(_ text: String, _ kind: PieceKind = .variable) -> SourceText {
+    func name(_ name: Name, _ kind: PieceKind = .variable) -> SourceText {
+        let text = name.text
         let plain = text.identifier(kind)
         guard plain == text else {
             return plain

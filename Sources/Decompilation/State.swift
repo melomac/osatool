@@ -1529,9 +1529,9 @@ final class State {
         case let node as StringLiteral: node.value.printedByteCount
         case let node as RawDataLiteral: 2 * node.data.count
         case let node as OpaqueLiteral: 2 * node.data.count
-        case let node as Variable: node.name.utf8.count
-        case let node as HandlerCall: node.name.utf8.count
-        case let node as LabeledCall: node.name.utf8.count
+        case let node as Variable: node.name.text.utf8.count
+        case let node as HandlerCall: node.name.text.utf8.count
+        case let node as LabeledCall: node.name.text.utf8.count
         case let node as Keyword: node.fallback.utf8.count
         case let node as Application: node.name.utf8.count + (node.machine?.utf8.count ?? 0)
         case let node as ScriptLibrary: node.name.utf8.count
@@ -1703,7 +1703,7 @@ final class State {
         }
         if let bytes = value.bytes ?? value.binding?.value.bytes {
             self.decompiler.checkName(.bytes(bytes), in: self.function.offset)
-            return String(name: bytes)
+            return Name(bytes: bytes).text
         }
         return ""
     }
@@ -1715,9 +1715,9 @@ final class State {
         }
         if let raw = value.bytes {
             self.decompiler.checkName(value, in: self.function.offset)
-            let name = String(name: raw)
-            if self.knownGlobals.insert(name).inserted {
-                self.globalNames.append(name)
+            let name = Name(bytes: raw)
+            if self.knownGlobals.insert(name.text).inserted {
+                self.globalNames.append(name.text)
             }
             return Variable(name: name)
         }
@@ -1740,8 +1740,8 @@ final class State {
     func local(_ index: Int) -> Variable {
         if let code = self.variableCode(index) {
             let variable = Variable(code: code)
-            if self.knownLocals.insert(variable.name).inserted {
-                self.localNames.append(variable.name)
+            if self.knownLocals.insert(variable.name.text).inserted {
+                self.localNames.append(variable.name.text)
             }
             return variable
         }
@@ -1749,6 +1749,6 @@ final class State {
         if self.function.variables.indices.contains(index), self.function.variables[index].bytes != nil, self.knownLocals.insert(name).inserted {
             self.localNames.append(name)
         }
-        return Variable(name: name)
+        return Variable(name: Name(name))
     }
 }

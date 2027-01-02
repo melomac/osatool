@@ -16,7 +16,7 @@ private func texts(_ values: String...) -> List {
 }
 
 private func named(_ name: String) -> Variable {
-    Variable(name: name)
+    Variable(name: Name(name))
 }
 
 private func set(_ name: String, _ value: any Expr) -> SetStmt {
@@ -270,7 +270,7 @@ private func shifter(_ change: (inout ShiftParts) -> Void = { _ in }) -> Handler
     var parts = ShiftParts()
     change(&parts)
     let code = [parts.read] + parts.steps + [parts.append]
-    let block: [any Stmt] = parts.hasTry ? [Try(body: code, errorName: parts.errorName, errorBody: parts.caught)] : code
+    let block: [any Stmt] = parts.hasTry ? [Try(body: code, errorName: Name(parts.errorName), errorBody: parts.caught)] : code
     let loop = Repeat(kind: .range, variable: "i", from: parts.from, to: parts.to, by: parts.by, body: [parts.first] + block)
     let start: [any Stmt] = [set("out", StringLiteral())]
     return Handler(name: "unshift", parameters: parts.parameters, body: start + parts.constants + [loop, Return(value: parts.result)])
@@ -446,7 +446,7 @@ private func unshift(_ value: String, _ more: any Expr...) -> HandlerCall {
     // A name of the script is not a local of the handler.
     for name in ["out", "span", "c", "n", "m", "i"] {
         let call = unshift("ijk")
-        #expect(rewritten(call, helpers: [shifter()], members: [.property(Property(name: name))]) === call, "property \(name): replaced")
+        #expect(rewritten(call, helpers: [shifter()], members: [.property(Property(name: Name(name)))]) === call, "property \(name): replaced")
     }
 }
 
@@ -471,7 +471,7 @@ private func unshift(_ value: String, _ more: any Expr...) -> HandlerCall {
  */
 @Test func `a command that a handler of the file answers is not read`() {
     func own(_ name: String, _ code: String) -> Handler {
-        Handler(name: name, eventCode: EventCode(bytes: Array(code.utf8)), parameters: [Parameter(name: "x")], body: [
+        Handler(name: Name(name), eventCode: EventCode(bytes: Array(code.utf8)), parameters: [Parameter(name: "x")], body: [
             Return(value: List(elements: [number(1)])),
         ])
     }

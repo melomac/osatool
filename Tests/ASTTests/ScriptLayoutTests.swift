@@ -171,7 +171,7 @@ import Testing
 
 /** A line `set name to «class code»`, to see which word the printer has for the code there. */
 private func show(_ name: String, _ code: String) -> SetStmt {
-    SetStmt(target: Variable(name: name), value: Keyword(code: .four(Code4(bytes: Array(code.utf8)))))
+    SetStmt(target: Variable(name: Name(name)), value: Keyword(code: .four(Code4(bytes: Array(code.utf8)))))
 }
 
 /**
@@ -181,7 +181,7 @@ private func show(_ name: String, _ code: String) -> SetStmt {
  */
 private func showProperty(_ name: String, _ code: String) -> SetStmt {
     let property = Specifier(kind: .property, object: Keyword(code: .four(Code4(bytes: Array(code.utf8)))), container: Variable(name: "x"))
-    return SetStmt(target: Variable(name: name), value: property)
+    return SetStmt(target: Variable(name: Name(name)), value: property)
 }
 
 /**

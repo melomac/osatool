@@ -171,7 +171,7 @@ private func rewritten(
         handler.body.insert(contentsOf: lines, at: index)
         return handler
     }
-    func local(_ names: String...) -> Declaration {
+    func local(_ names: Name...) -> Declaration {
         Declaration(names: names, global: false)
     }
     // The value after the pass, in a script with these members.
@@ -233,7 +233,7 @@ private func rewritten(
  */
 @Test func `a name that is not the name of one handler only is not read`() {
     func child(_ handler: String) -> ScriptObject {
-        ScriptObject(name: "child", handlers: [Handler(name: handler)])
+        ScriptObject(name: "child", handlers: [Handler(name: Name(handler))])
     }
     let other = decoder()
     other.name = "LETTERS"
@@ -353,9 +353,9 @@ private func rewritten(
     for test in tests {
         #expect((test.first.variableKey == test.second.variableKey) == test.same, "\(test.name): the keys")
         // `set first to "a"`, `set second to "b"`, `return first & "!"`.
-        let result = rewritten(concatenate(Variable(name: test.first), StringLiteral(value: "!")), after: [
-            SetStmt(target: Variable(name: test.first), value: StringLiteral(value: "a")),
-            SetStmt(target: Variable(name: test.second), value: StringLiteral(value: "b")),
+        let result = rewritten(concatenate(Variable(name: Name(test.first)), StringLiteral(value: "!")), after: [
+            SetStmt(target: Variable(name: Name(test.first)), value: StringLiteral(value: "a")),
+            SetStmt(target: Variable(name: Name(test.second)), value: StringLiteral(value: "b")),
         ])
         #expect(text(result) == (test.same ? "b!" : "a!"), "\(test.name): the text")
     }

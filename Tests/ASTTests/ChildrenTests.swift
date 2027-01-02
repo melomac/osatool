@@ -5,11 +5,11 @@ import Testing
 
 /** Returns the names of the variables among some expressions. */
 private func names(_ expressions: [any Expr]) -> [String] {
-    expressions.compactMap { ($0 as? Variable)?.name }
+    expressions.compactMap { ($0 as? Variable)?.name.text }
 }
 
 private func variable(_ name: String) -> Variable {
-    Variable(name: name)
+    Variable(name: Name(name))
 }
 
 /** Each kind of expression gives its children in the order of the source. */
@@ -46,7 +46,7 @@ private func variable(_ name: String) -> Variable {
 @Test func `rewriting the children of an expression`() {
     let sum = Binary(op: .add, left: variable("a"), right: variable("b"))
     sum.rewriteChildren { child in
-        (child as? Variable).map { Variable(name: $0.name.uppercased()) }
+        (child as? Variable).map { Variable(name: Name($0.name.text.uppercased())) }
     }
     #expect(names(sum.children) == ["A", "B"])
 }
@@ -113,7 +113,7 @@ private func variable(_ name: String) -> Variable {
     var visited: [String] = []
     statements.rewriteEveryExpression { expression in
         if let node = expression as? Variable {
-            visited.append(node.name)
+            visited.append(node.name.text)
         } else if let expression {
             visited.append(expression.nodeName)
         }

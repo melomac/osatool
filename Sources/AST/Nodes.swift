@@ -296,7 +296,7 @@ package final class Script: Node {
  */
 package struct Use {
     package var name: String
-    package var alias: String
+    package var alias: Name
     package var framework: Bool
     package var scriptingAdditions: Bool
     package var application: Bool
@@ -311,7 +311,7 @@ package struct Use {
     package var stored: [StoredSlot] = []
 
     package init(
-        name: String = "", alias: String = "", framework: Bool = false, scriptingAdditions: Bool = false,
+        name: String = "", alias: Name = "", framework: Bool = false, scriptingAdditions: Bool = false,
         application: Bool = false, isIdentifier: Bool = false, version: Bool = false, versionText: String = "",
     ) {
         self.name = name
@@ -369,7 +369,7 @@ package extension [Use] {
  ```
  */
 package struct Property {
-    package var name: String
+    package var name: Name
     package var keyword: Keyword?
     package var value: any Expr?
     /** The comments of the source before the property and at the end of its line. */
@@ -379,7 +379,7 @@ package struct Property {
     /** The instructions that give the property its value, for a property of a script object that a handler makes. `nil` for a property that the file stores as data. */
     package var code: MemberCode?
 
-    package init(name: String = "", keyword: Keyword? = nil, value: any Expr? = nil) {
+    package init(name: Name = "", keyword: Keyword? = nil, value: any Expr? = nil) {
         self.name = name
         self.keyword = keyword
         self.value = value
@@ -473,7 +473,7 @@ package struct HandlerCode {
 }
 
 package final class Handler: Node {
-    package var name: String
+    package var name: Name
     /** Set when the handler answers an Apple event, not a named call. */
     package var eventCode: EventCode?
     package var parameters: [Parameter]
@@ -546,7 +546,7 @@ package final class Handler: Node {
     package var definition: MemberCode?
 
     package init(
-        name: String = "", eventCode: EventCode? = nil, parameters: [Parameter] = [],
+        name: Name = "", eventCode: EventCode? = nil, parameters: [Parameter] = [],
         body: [any Stmt] = [], isRunHandler: Bool = false, isImplicit: Bool = false,
     ) {
         self.name = name
@@ -571,7 +571,7 @@ package final class Handler: Node {
  */
 package enum Label: Equatable {
     case code(Code4)
-    case word(String)
+    case word(Name)
 }
 
 /**
@@ -591,7 +591,7 @@ package enum Label: Equatable {
  printed in place of `name`.
  */
 package struct Parameter {
-    package var name: String
+    package var name: Name
     package var pattern: any Expr?
     package var label: Label?
 
@@ -603,19 +603,19 @@ package struct Parameter {
         return nil
     }
 
-    package init(name: String = "", pattern: any Expr? = nil, label: Label? = nil) {
+    package init(name: Name = "", pattern: any Expr? = nil, label: Label? = nil) {
         self.name = name
         self.pattern = pattern
         self.label = label
     }
 
-    package init(name: String, code: Code4) {
+    package init(name: Name, code: Code4) {
         self.init(name: name, label: .code(code))
     }
 
     /** The variables the parameter sets: its name, or every name of its pattern. */
     package var names: [String] {
-        self.pattern.map(\.patternNames) ?? [self.name]
+        self.pattern.map(\.patternNames) ?? [self.name.text]
     }
 }
 
@@ -627,7 +627,7 @@ package extension Expr {
     var patternNames: [String] {
         switch self {
         case let node as Variable:
-            [node.name]
+            [node.name.text]
         case let node as List:
             node.elements.flatMap { $0?.patternNames ?? [] }
         case let node as Record:

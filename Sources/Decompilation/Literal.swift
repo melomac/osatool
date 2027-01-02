@@ -35,22 +35,22 @@ extension Value {
      - A byte string is used when it can be a name (see `String.isName`).
      - A code is used when it prints as a fixed word such as `name`.
      */
-    func identifier(or fallback: String) -> String {
+    func identifier(or fallback: String) -> Name {
         switch self {
         case let .bytes(data):
-            let text = String(name: data)
-            if text.isName {
-                return text
+            let name = Name(bytes: data)
+            if name.text.isName {
+                return name
             }
         case let .object(.constant(code)):
             // Only a code can be a word: no other value is converted for a name.
             if let keyword = code.keywordCode.literal as? Keyword, keyword.fallback.isPlainIdentifier {
-                return keyword.fallback
+                return Name(keyword.fallback)
             }
         default:
             break
         }
-        return fallback
+        return Name(fallback)
     }
 }
 
@@ -61,8 +61,8 @@ extension Value? {
     }
 
     /** `Value.identifier(or:)`, or `fallback` when there is no value. */
-    func identifier(or fallback: String) -> String {
-        self?.identifier(or: fallback) ?? fallback
+    func identifier(or fallback: String) -> Name {
+        self?.identifier(or: fallback) ?? Name(fallback)
     }
 }
 
@@ -184,7 +184,7 @@ struct LiteralPath {
     /** The other functions met as values, not handled yet: see `Decompiler.printHeldHandlers`. */
     var heldFunctions: [Vector] = []
     /** Gives the name of a function: see `Value.functionName`. */
-    var functionName: (Vector) -> String = { _ in "" }
+    var functionName: (Vector) -> Name = { _ in "" }
     /** What was found about the values converted, not reported yet: see `Decompiler.literal`. */
     var notes: [String] = []
 
@@ -602,7 +602,7 @@ struct LiteralPath {
         var container = self.container(vector.children[1])
         var object = self.literal(vector.children[2])
         if form.kind == .property, let text = object as? StringLiteral, text.value.isShortName {
-            object = Variable(name: text.value)
+            object = Variable(name: Name(text.value))
         }
         if container == nil, !vector.children[1].isNull, (object as? Keyword)?.code == .four("capp") {
             container = Me()
@@ -693,8 +693,8 @@ struct LiteralPath {
             return name.isEmpty ? nil : Variable(name: name)
         }
         if let node = value.node, let entry = self.owner?.entries.first(where: { $0.value.node === node }), let raw = entry.name?.bytes {
-            let name = String(name: raw)
-            if name.isName {
+            let name = Name(bytes: raw)
+            if name.text.isName {
                 return Variable(name: name)
             }
         }
@@ -717,7 +717,7 @@ struct LiteralPath {
                 return self.name(name, of: vector, from: self.owner)
             }
             self.heldFunctions.append(vector)
-            return Keyword(fallback: "«handler \(name.marked())»")
+            return Keyword(fallback: "«handler \(name.text.marked())»")
         }
         if vector.hasType, vector.type == 15, vector.children.count == 5, let table = vector.children[4].vector, self.definedIn[ObjectIdentifier(table)] != nil {
             return self.name(vector.children[1].identifier(or: unnamedScriptObject), of: table, from: self.owner)
@@ -768,7 +768,7 @@ struct LiteralPath {
      - `table`: the table of the property. Without one, and for an
        object that no table of the script defines, the name is alone.
      */
-    mutating func name(_ name: String, of object: Vector?, from table: ScriptTable?) -> any Expr {
+    mutating func name(_ name: Name, of object: Vector?, from table: ScriptTable?) -> any Expr {
         self.name(Variable(name: name), in: object.flatMap { self.definedIn[ObjectIdentifier($0)] }, from: table)
     }
 
@@ -866,7 +866,7 @@ struct LiteralPath {
         }
         guard let keyword = holder.name.propertyKeyword else {
             let name = holder.name.identifier(or: "")
-            if holder.depth == 0, !self.isLinked(owner, to: holder.table), !owner.names.contains(where: { $0.identifier(or: "").lowercased() == name.lowercased() }) {
+            if holder.depth == 0, !self.isLinked(owner, to: holder.table), !owner.names.contains(where: { $0.identifier(or: "").text.lowercased() == name.text.lowercased() }) {
                 return self.part(holder.steps, of: Specifier(kind: .property, object: Variable(name: name), container: Me()))
             }
             return self.part(holder.steps, of: self.name(Variable(name: name), in: (holder.table, holder.depth), from: owner))
@@ -945,7 +945,7 @@ struct LiteralPath {
             case let .field(key):
                 var label = self.literal(key)
                 if let text = label as? StringLiteral, text.value.isShortName {
-                    label = Variable(name: text.value)
+                    label = Variable(name: Name(text.value))
                 }
                 written = Specifier(kind: .property, object: label, container: written)
             }
@@ -1002,7 +1002,7 @@ struct LiteralPath {
         }
         // The words of the way are written again, each with ` of `.
         let words = way.map { $0.name.identifier(or: unnamedScriptObject) }
-        if words.reduce(0, { $0 + $1.utf8.count + 4 }) > smallBytes {
+        if words.reduce(0, { $0 + $1.text.utf8.count + 4 }) > smallBytes {
             return self.tooLarge()
         }
         // `f of P of O`: the script object that is the farthest out is the last word.
@@ -1554,43 +1554,6 @@ extension UnicodeText {
 
 extension String {
     /**
-     The name of a variable, of a handler or of a label that stored
-     bytes hold.
-
-     Such a name has `maximumNameBytes` at most. But a file changed by
-     hand can have a text where a name is expected, and a text can be
-     long: the system defines a handler under what its name slot
-     holds, whatever that is (`BCDefineProcedure`). Each instruction
-     that uses the name then prints all of it: a name of 4 KB in a
-     file of 14 KB printed 124 MB.
-
-     So a longer name is read as a short one, which says its size and
-     shows its first 64 characters:
-
-     ```
-     «long name d712b75b, 4369 bytes: "exercisecontrols…"»
-     ```
-
-     The number is a sum of all the bytes (FNV-1a), with the letters A
-     to Z counted as a to z. So two long names with the same start are
-     still two names, and one name in two letter cases is still one.
-     */
-    init(name bytes: [UInt8]) {
-        guard bytes.count > maximumNameBytes else {
-            self.init(decoding: bytes, as: UTF8.self)
-            return
-        }
-        var sum: UInt32 = 2_166_136_261
-        for byte in bytes {
-            let letter = byte >= 0x41 && byte <= 0x5a ? byte | 0x20 : byte
-            sum = (sum ^ UInt32(letter)) &* 16_777_619
-        }
-        // A character is 4 bytes at most.
-        let start = String(String(decoding: bytes.prefix(256), as: UTF8.self).unicodeScalars.prefix(64))
-        self = "«long name \(Int(sum).hex(width: 8)), \(bytes.count) bytes: \"\(start)…\"»"
-    }
-
-    /**
      Decodes stored UTF-16 big-endian text.
 
      A payload with an odd number of bytes cannot be UTF-16: it comes from
@@ -1625,16 +1588,6 @@ extension String {
      */
     var isShortName: Bool {
         self.utf8.count <= maximumNameBytes && self.isName
-    }
-
-    /**
-     The text as the name of a handler or of a script object: itself,
-     or the short form of a text that is longer than a name can be
-     (see `init(name:)`). The name of a call is not a stored name: it
-     is a value of the code, and damaged code can give any text there.
-     */
-    var asName: String {
-        self.utf8.count > maximumNameBytes ? String(name: Array(self.utf8)) : self
     }
 
     /** True for `[A-Za-z_][A-Za-z0-9_]*` (ASCII only). */

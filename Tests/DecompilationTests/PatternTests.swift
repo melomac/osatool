@@ -18,12 +18,12 @@ private func item(_ number: Int, of container: any Expr) -> Specifier {
  instructions `PopVariable` and `Pop` that end one part of a pattern.
  */
 private func store(_ name: String, in state: State) {
-    state.pending = Variable(name: name)
+    state.pending = Variable(name: Name(name))
     state.discard()
 }
 
 private func names(_ pattern: any Expr?) -> [String] {
-    ((pattern as? List)?.elements ?? []).map { ($0 as? Variable)?.name ?? "{" + names($0).joined(separator: ", ") + "}" }
+    ((pattern as? List)?.elements ?? []).map { ($0 as? Variable)?.name.text ?? "{" + names($0).joined(separator: ", ") + "}" }
 }
 
 /**

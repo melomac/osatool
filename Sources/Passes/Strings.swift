@@ -422,20 +422,20 @@ final class SharedNames {
         for member in members {
             switch member {
             case let .use(use):
-                _ = self.key(of: use.alias)
+                _ = self.key(of: use.alias.text)
             case let .globals(line):
-                self.names.formUnion(line.names.map(self.key))
+                self.names.formUnion(line.names.map(\.text).map(self.key))
             case let .property(property):
-                _ = self.key(of: property.name)
+                _ = self.key(of: property.name.text)
                 if let constant = property.keyword?.textConstant {
                     self.constants.insert(constant)
                 }
                 _ = self.read(property.value)
             case let .object(object):
-                _ = self.key(of: object.name)
+                _ = self.key(of: object.name.text)
                 self.readObject(object)
             case let .handler(handler):
-                _ = self.key(of: handler.name)
+                _ = self.key(of: handler.name.text)
                 if let command = handler.eventCode {
                     self.ownCommands.insert(command)
                 }
@@ -457,12 +457,12 @@ final class SharedNames {
             switch statement {
             case let line as Declaration:
                 if line.global {
-                    self.names.formUnion(line.names.map(self.key))
+                    self.names.formUnion(line.names.map(\.text).map(self.key))
                 } else {
-                    self.variables.formUnion(line.names.map(self.key))
+                    self.variables.formUnion(line.names.map(\.text).map(self.key))
                 }
             case let loop as Repeat:
-                self.variables.insert(self.key(of: loop.variable))
+                self.variables.insert(self.key(of: loop.variable.text))
             case let block as Try:
                 self.variables.formUnion(block.names.map(self.key))
             case let node as SetStmt:
@@ -498,7 +498,7 @@ final class SharedNames {
         }
         switch expression {
         case let node as Variable:
-            self.variables.insert(self.key(of: node.name))
+            self.variables.insert(self.key(of: node.name.text))
         case let word as Keyword where Optional(word).isKeyword(named: "result"):
             self.readsResult = true
         case let node as Specifier where node.kind == .property:
@@ -1176,6 +1176,18 @@ extension [any Stmt] {
         }
         visit(self)
         return (locals, globals)
+    }
+}
+
+extension Name {
+    /** The key of the name of a variable: see `String.variableKey`. */
+    var variableKey: String {
+        self.text.variableKey
+    }
+
+    /** The key of the name of a handler in a call: see `String.handlerKey`. */
+    var handlerKey: String {
+        self.text.handlerKey
     }
 }
 

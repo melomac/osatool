@@ -58,12 +58,12 @@ package final class ErrorStmt: Stmt {
 
 /** `local a, b` or `global a, b`. */
 package final class Declaration: Stmt {
-    package var names: [String]
+    package var names: [Name]
     package var global: Bool
     /** The code of each name that the compiler stored as a code: `local name` (see `Variable.code`). */
     package var codes: [String: Code4] = [:]
 
-    package init(names: [String] = [], global: Bool = false) {
+    package init(names: [Name] = [], global: Bool = false) {
         self.names = names
         self.global = global
     }
@@ -111,7 +111,7 @@ package enum RepeatKind: String, Sendable {
  */
 package final class Repeat: Stmt {
     package var kind: RepeatKind
-    package var variable: String
+    package var variable: Name
     /** The code that names the variable, when the compiler stored one: see `Variable`. */
     package var variableCode: Code4?
     package var times: any Expr?
@@ -123,7 +123,7 @@ package final class Repeat: Stmt {
     package var body: [any Stmt]
 
     package init(
-        kind: RepeatKind = .forever, variable: String = "", times: any Expr? = nil,
+        kind: RepeatKind = .forever, variable: Name = "", times: any Expr? = nil,
         condition: any Expr? = nil, collection: any Expr? = nil, from: any Expr? = nil, to: any Expr? = nil,
         by: any Expr? = nil, body: [any Stmt] = [],
     ) {
@@ -188,7 +188,7 @@ package struct ErrorParameter {
 package final class Try: Stmt {
     package var body: [any Stmt]
     /** The variable that receives the message, or nothing. */
-    package var errorName: String
+    package var errorName: Name
     /**
      What receives the message when it is not a plain name: a variable
      named by a code (`on error quote`), a value, or a pattern
@@ -198,7 +198,7 @@ package final class Try: Stmt {
     package var parameters: [ErrorParameter]
     package var errorBody: [any Stmt]
 
-    package init(body: [any Stmt] = [], errorName: String = "", parameters: [ErrorParameter] = [], errorBody: [any Stmt] = []) {
+    package init(body: [any Stmt] = [], errorName: Name = "", parameters: [ErrorParameter] = [], errorBody: [any Stmt] = []) {
         self.body = body
         self.errorName = errorName
         self.parameters = parameters
@@ -207,7 +207,7 @@ package final class Try: Stmt {
 
     /** The names of the variables that the `on error` line sets. */
     package var names: [String] {
-        let message = self.errorPattern.map(\.patternNames) ?? (self.errorName.isEmpty ? [] : [self.errorName])
+        let message = self.errorPattern.map(\.patternNames) ?? (self.errorName.isEmpty ? [] : [self.errorName.text])
         return message + self.parameters.flatMap(\.value.patternNames)
     }
 }

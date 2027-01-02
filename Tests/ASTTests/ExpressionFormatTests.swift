@@ -210,7 +210,7 @@ import Testing
 
     // A code that is a class and a property is a class in the two places.
     func property(_ code: Code4, of owner: String) -> Specifier {
-        Specifier(kind: .property, object: Keyword(code: .four(code)), container: Variable(name: owner))
+        Specifier(kind: .property, object: Keyword(code: .four(code)), container: Variable(name: Name(owner)))
     }
     let words = { (text: SourceText) in pieces(text).filter { !$0.hasPrefix("plain:") } }
     #expect(words(formatter.expr(property("vers", of: "x"))) == ["type:version", "keyword:of", "variable:x"])
@@ -680,7 +680,7 @@ private func the<Node: Expr>(_ node: Node) -> Node {
 }
 
 private func named(_ name: String) -> Variable {
-    Variable(name: name)
+    Variable(name: Name(name))
 }
 
 private func word(_ code: StaticString) -> Keyword {

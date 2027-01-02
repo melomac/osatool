@@ -49,7 +49,7 @@ private func parts(_ items: [any Expr], of container: any Expr) -> Specifier {
     let f = try contractFormatter()
     let x = Variable(name: "x")
     func record(_ fields: [(String, any Expr)], of container: any Expr) -> Specifier {
-        let fields = fields.map { RecordField(label: Variable(name: $0.0), value: $0.1) }
+        let fields = fields.map { RecordField(label: Variable(name: Name($0.0)), value: $0.1) }
         return Specifier(kind: .property, object: Record(fields: fields), container: container)
     }
     #expect(f.expr(record([("a", property("leng", of: x)), ("b", x)], of: x)) == "{a:length, b:it} of x")

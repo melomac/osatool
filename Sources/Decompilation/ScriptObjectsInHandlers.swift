@@ -36,7 +36,7 @@ extension Decompiler {
      object is printed with one line, which says that its code is
      printed above.
      */
-    func actor(_ raw: Vector, _ name: String?, _ parentScopes: [NameScope], in enclosing: State? = nil, source: Value = .null) -> ScriptObject {
+    func actor(_ raw: Vector, _ name: Name?, _ parentScopes: [NameScope], in enclosing: State? = nil, source: Value = .null) -> ScriptObject {
         // Without a name from the handler, the name of the initializer is used.
         // A script object can have no name at all: `script … end script`.
         guard let initializer = Function(offset: 2, vector: raw) else {
@@ -79,7 +79,7 @@ extension Decompiler {
             self.keep(object.comments, in: initializer.offset)
             object.keepsLayout = self.keepsLayout(object.members)
         }
-        var names = initializer.variables.enumerated().map { $0.element.variableIdentifier(or: "var_\($0.offset)") }
+        var names = initializer.variables.enumerated().map { $0.element.variableIdentifier(or: "var_\($0.offset)").text }
         // The literals that the initializer defines as handlers, or `nil` when it could not be read to its end.
         var defined: [Int]?
         // The names of the `global` lines to place: see `globalLine`.
@@ -100,10 +100,10 @@ extension Decompiler {
             object.members = object.members.map { member in
                 switch member {
                 case var .property(property) where property.keyword == nil:
-                    self.give(comments.take(SourceTag.property, DeclarationName(word: property.name)), to: &property, in: initializer.offset)
+                    self.give(comments.take(SourceTag.property, DeclarationName(word: property.name.text)), to: &property, in: initializer.offset)
                     return .property(property)
                 case let .object(inner):
-                    self.give(comments.take(SourceTag.scriptObject, DeclarationName(word: inner.name)), to: inner, in: initializer.offset)
+                    self.give(comments.take(SourceTag.scriptObject, DeclarationName(word: inner.name.text)), to: inner, in: initializer.offset)
                     return member
                 default:
                     return member
@@ -132,10 +132,10 @@ extension Decompiler {
                 let handler = try self.function(procedure, scopes)
                 self.give(note, to: handler, in: index)
                 // The system keeps one handler for a name: the one defined last.
-                let key = handler.name.lowercased()
+                let key = handler.name.text.lowercased()
                 if let earlier = printed[key] {
                     earlier.body.insert(Comment(text: "replaced when the script object is made: the handler of this name printed after it is defined later"), at: 0)
-                    self.report(initializer.offset, "a script object defines the handler \(handler.name.quoted) twice: the system keeps the one defined last")
+                    self.report(initializer.offset, "a script object defines the handler \(handler.name.text.quoted) twice: the system keeps the one defined last")
                 }
                 printed[key] = handler
                 // The instruction of the initializer that defines the handler.
@@ -237,12 +237,12 @@ extension Decompiler {
             // A property is a variable of the initializer. Another name is a variable from outside.
             guard
                 let variable = set.target as? Variable,
-                names.contains(variable.name)
+                names.contains(variable.name.text)
             else {
                 others.append(statement)
                 continue
             }
-            if let keyword = keywords[variable.name] {
+            if let keyword = keywords[variable.name.text] {
                 add(Property(keyword: keyword, value: set.value), from: statement)
                 continue
             }
@@ -254,10 +254,10 @@ extension Decompiler {
         if !runs {
             let lines = others.compactMap { $0 as? Declaration }.filter(\.global)
             let codes = lines.reduce(into: [String: Code4]()) { $0.merge($1.codes) { first, _ in first } }
-            globals = lines.flatMap(\.names).filter { codes[$0] == nil }
+            globals = lines.flatMap(\.names).map(\.text).filter { codes[$0] == nil }
             // A word is a global for the values of the properties only under a line of the object
             // itself (see `declarations`): the place of that line is not looked for.
-            let words = lines.flatMap(\.names).filter { codes[$0] != nil }
+            let words = lines.flatMap(\.names).filter { codes[$0.text] != nil }
             if !words.isEmpty {
                 let line = Declaration(names: words, global: true)
                 line.codes = codes
@@ -276,7 +276,7 @@ extension Decompiler {
         code.body = others
         if runs {
             code.body.insert(Comment(text: definitionCodeMark), at: 0)
-            self.report(initializer.offset, "the code that makes the script object \(object.name.quoted) does more than give its properties their values: it is printed in the object, under a comment")
+            self.report(initializer.offset, "the code that makes the script object \(object.name.text.quoted) does more than give its properties their values: it is printed in the object, under a comment")
         }
         object.members.append(.handler(code))
         return globals

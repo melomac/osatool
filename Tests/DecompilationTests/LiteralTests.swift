@@ -202,7 +202,7 @@ private func aliasRecord(_ name: String) -> [UInt8] {
     for (code, want) in cases {
         let value = packed(code)
         try #require(
-            Value.object(.constant(value)).identifier(or: "fallback") == want,
+            Value.object(.constant(value)).identifier(or: "fallback").text == want,
             "runtime-object identifier \(code), want \(want)",
         )
     }
@@ -359,10 +359,10 @@ private func words(_ expression: any Expr) -> [String] {
     var found: [String] = []
     var next: any Expr? = expression
     while let specifier = next as? Specifier {
-        found.append((specifier.object as? Variable)?.name ?? "?")
+        found.append((specifier.object as? Variable)?.name.text ?? "?")
         next = specifier.container
     }
-    return found + [(next as? Variable)?.name ?? "?"]
+    return found + [(next as? Variable)?.name.text ?? "?"]
 }
 
 /**

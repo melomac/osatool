@@ -112,14 +112,14 @@ extension SourceFormatter {
         guard
             !handler.isRunHandler,
             handler.eventCode == nil,
-            handler.name.hasSuffix("_"),
-            !self.barredNames.contains(handler.name),
+            handler.name.text.hasSuffix("_"),
+            !self.barredNames.contains(handler.name.text),
             !handler.parameters.isEmpty,
             handler.parameters.allSatisfy({ $0.label == nil })
         else {
             return nil
         }
-        let parts = handler.name.split(separator: "_", omittingEmptySubsequences: false).dropLast()
+        let parts = handler.name.text.split(separator: "_", omittingEmptySubsequences: false).dropLast()
         guard
             parts.count == handler.parameters.count,
             parts.allSatisfy({ !$0.isEmpty })
@@ -127,7 +127,7 @@ extension SourceFormatter {
             return nil
         }
         // Before a colon too, a word of the language needs bars: `|error|:`, `|count|:`.
-        let names = parts.map { self.name(String($0), .function) }
+        let names = parts.map { self.name(Name(String($0)), .function) }
         let header = zip(names, handler.parameters).map { $0 + ":" + self.parameter($1) }.joined(separator: " ")
         return (header, names.map { $0 + ":" }.joined())
     }

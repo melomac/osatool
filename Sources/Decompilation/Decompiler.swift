@@ -73,7 +73,7 @@ package func run(_ script: CompiledScript, options: RebuildOptions) throws -> Re
     if !output.uses.loadScriptingAdditions {
         decompiler.additionsTerms = options.terms?.using(output.uses.compactMap(\.dictionaryName))
     }
-    let rootScope = NameScope(table.names.enumerated().map { $0.element.identifier(or: "parent_var_\($0.offset)") })
+    let rootScope = NameScope(table.names.enumerated().map { $0.element.identifier(or: "parent_var_\($0.offset)").text })
     // A parent that no entry defines: a script loaded when the source was compiled.
     for object in table.parentObjects {
         output.members.append(.object(decompiler.scriptObject(object, [rootScope])))
@@ -175,7 +175,7 @@ final class NameScope: ExpressibleByArrayLiteral {
         if self.codes.indices.contains(index), let code = self.codes[index] {
             return Variable(code: code)
         }
-        return Variable(name: self.names[index])
+        return Variable(name: Name(self.names[index]))
     }
 
     convenience init(arrayLiteral elements: String...) {
@@ -341,7 +341,7 @@ final class Decompiler {
         var names: [String: String] = [:]
         for entry in self.script.table.entries where entry.kind.isValue {
             guard
-                let name = entry.name?.bytes.map({ String(name: $0) }),
+                let name = entry.name?.bytes.map({ Name(bytes: $0).text }),
                 let wrapper = entry.value.vector, wrapper.hasType, wrapper.type == 20, wrapper.children.count > 1,
                 let reference = wrapper.children[1].vector, reference.hasType, reference.type == 24, reference.children.count > 3,
                 reference.children[2].isConstant("scpt"),
@@ -472,7 +472,7 @@ final class Decompiler {
     /**
      Reports, the first time, a name that is not written in full: a
      text of more than `maximumNameBytes` where a name is expected
-     (see `String.init(name:)`).
+     (see `Name`).
 
      - `slot`: the entry or the function the name belongs to.
      */
@@ -501,7 +501,7 @@ final class Decompiler {
 
      - `slot`: the entry of the property.
      */
-    func name(_ name: String, of object: Vector?, from table: ScriptTable?, in slot: Int) -> any Expr {
+    func name(_ name: Name, of object: Vector?, from table: ScriptTable?, in slot: Int) -> any Expr {
         let cut = self.literalPath.cut
         let result = self.literalPath.name(name, of: object, from: table)
         if self.literalPath.cut > cut, !self.reportedLongWay {
@@ -578,20 +578,6 @@ let smallBytes = 256
 
 /** What is printed in place of a part that was printed before, and that is not small: see `State.emit`. */
 let printedAboveMark = "«value printed above»"
-
-/**
- How many bytes the name of a variable, of a handler or of a label has
- at most. The system keeps such a name as a string with one byte for
- its length (`UASInternUserIdentifier`). The compiler refuses a longer
- word with the error -2742, "Way too long, dude."
- (`TASFlexTokenizer::CurrentTokenString`). The system refuses a file
- that has a longer one (`FasLoadUserIdentifier`, error -1702), and so
- does the parser. See `String.init(name:)`.
-
- The name of a file is another thing. It is a text, with up to 255
- characters of UTF-16, and this limit is not for it.
- */
-let maximumNameBytes = 255
 
 /** How many diagnostics one script keeps, and how many with the same message: see `Decompiler.add`. */
 let maximumDiagnostics = 10000

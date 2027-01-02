@@ -337,7 +337,7 @@ import Testing
     #expect(formatter.stmt(Expression(value: Binary(op: .concatenate, left: Variable(code: "ret "), right: NumberLiteral(integer: 1))), 0) == "(return & 1)")
     #expect(formatter.stmt(Expression(value: Variable(name: "returned")), 0) == "returned")
 
-    let loop = Repeat(kind: .in, variable: Variable.key(for: "quot"), collection: Variable(name: "x"))
+    let loop = Repeat(kind: .in, variable: Name(Variable.key(for: "quot")), collection: Variable(name: "x"))
     loop.variableCode = "quot"
     #expect(formatter.repeatHeader(loop) == "repeat with quote in x")
     let failed = Try(parameters: [ErrorParameter(.number, Variable(code: "pnam"))])
@@ -411,9 +411,9 @@ import Testing
 @Test func `a name with a capital letter that has bars in a tell block has bars everywhere`() throws {
     let formatter = try SourceFormatter(terms: Registry.default())
     func script(_ name: String) -> Script {
-        Script(handlers: [Handler(name: "f", parameters: [Parameter(name: name)], body: [
-            Tell(target: Application(name: "Mail"), body: [SetStmt(target: Variable(name: "x"), value: Variable(name: name))]),
-            Return(value: Variable(name: name), explicit: true),
+        Script(handlers: [Handler(name: "f", parameters: [Parameter(name: Name(name))], body: [
+            Tell(target: Application(name: "Mail"), body: [SetStmt(target: Variable(name: "x"), value: Variable(name: Name(name)))]),
+            Return(value: Variable(name: Name(name)), explicit: true),
         ] as [any Stmt])])
     }
     #expect(formatter.script(script("Subject")) == """
