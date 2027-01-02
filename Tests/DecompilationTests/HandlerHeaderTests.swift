@@ -59,6 +59,15 @@ private func header(_ function: Function) throws -> String {
     #expect(((expression.elements[1] as? List)?.elements[1] as? Variable)?.name == "c")
     // The list of variables is too short for the fourth name.
     #expect(((expression.elements[2] as? Record)?.fields[0].value as? Variable)?.name == "arg_3")
+    // The label of a field is converted like the other values: in a damaged file it can be a long
+    // text, which is then in full once.
+    var converted: [Value] = []
+    var again = ParameterNames(variables: ["a", "b", "c"])
+    _ = pattern.expr(&again) {
+        converted.append($0)
+        return $0.literal
+    }
+    #expect(converted == [bytes("x")])
 }
 
 /**

@@ -59,3 +59,24 @@ func `an expression that repeats itself is cut`(name: String) throws {
     #expect(result.source.contains("on |«long name d712b75b, 4369 bytes: \""))
     #expect(result.diagnostics.count { $0.message.contains("is longer than a compiler writes") } == 1)
 }
+
+/**
+ A text of 4 KB with 1,727 control characters, which the code pushes
+ 276 times. A control character prints as `(character id 17)`, so the
+ text prints as 41 KB, and the 11 KB of the file gave 11 MB of source.
+ The text is now written in full once, and then as its first
+ characters.
+ */
+@Test func `a text that is pushed again and again is printed as its start`() throws {
+    let input = try TestData.bytes("fuzz/repeated-text.scpt")
+    let result = try decompile(input)
+    #expect(result.source.utf8.count < 200_000, "the source has \(result.source.utf8.count) bytes")
+    #expect(result.source.utf8.count <= largestOutput(for: input.count))
+    #expect(result.source.components(separatedBy: "(character id 0)").count == 742)
+    // The text is in full once, in a line of its own under a comment that names its mark: 138 marks in the statements.
+    // The file has the code of its handler in two places, and the second one is not printed again.
+    #expect(result.source.components(separatedBy: "«long text, 4369 bytes: \"").count == 140)
+    #expect(result.source.components(separatedBy: "-- in full, what is printed as «long text, 4369 bytes: \"").count == 2)
+    #expect(result.diagnostics.count { $0.message.contains("uses the same large value in more than one place") } == 1)
+    #expect(result.diagnostics.count { $0.message.contains("uses the same code in more than one place") } == 1)
+}

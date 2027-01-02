@@ -52,6 +52,53 @@ extension String {
     }
 
     /**
+     The number of bytes that `stringExpression` prints for the text,
+     counted without making it.
+
+     A text can print as much more than it stores: a character that is
+     not shown as it is takes 20 bytes, `(character id 17) & `, for
+     one byte of the file. The limits of the decompiler count what is
+     printed.
+     */
+    package var printedByteCount: Int {
+        // The two quotes of a literal.
+        var count = 2
+        var hidden = 0
+        var runs = 0
+        var inRun = false
+        for scalar in self.unicodeScalars {
+            switch scalar {
+            case "\\", "\"", "\n", "\r", "\t":
+                count += 2
+                inRun = true
+            default:
+                if scalar.hidesText {
+                    // `(character id 17)`.
+                    hidden += 1
+                    var digits = 1
+                    var rest = scalar.value / 10
+                    while rest > 0 {
+                        digits += 1
+                        rest /= 10
+                    }
+                    count += 15 + digits
+                    runs += inRun ? 1 : 0
+                    inRun = false
+                } else {
+                    count += UTF8.width(scalar)
+                    inRun = true
+                }
+            }
+        }
+        guard hidden > 0 else {
+            return count
+        }
+        runs += inRun ? 1 : 0
+        // Each run of plain text has its quotes, the pieces are joined by ` & `, and all is between parentheses.
+        return count - 2 + 2 * runs + 3 * (hidden + runs - 1) + 2
+    }
+
+    /**
      The text as an expression of AppleScript.
 
      A text with a character that is not shown as it is

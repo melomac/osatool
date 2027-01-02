@@ -20,13 +20,12 @@ extension Value {
      vector                 depends on its runtime class (see `LiteralPath`)
      ```
 
-     This is a conversion on its own, for a label or a name: what it
-     can print again is small (see `LiteralPath`). The values of a
-     script are converted by `Decompiler.literal`, with one budget for
-     the whole script.
+     This is a conversion on its own, for a label or a name. The
+     values of a script are converted by `Decompiler.literal`, which
+     knows what the script has converted before (see `LiteralPath`).
      */
     var literal: any Expr {
-        var path = LiteralPath(budget: 1024, byteBudget: 65536)
+        var path = LiteralPath()
         return path.literal(self)
     }
 
@@ -101,56 +100,63 @@ enum HeldStep {
  million items. And code can use one long text in every statement: a
  megabyte of text and a thousand statements are a gigabyte.
 
- So the conversion counts what it writes **again**. The first time a
- list, a record, a text or a block of data is converted, it is written
- in full, whatever its size: all the first times together are not more
- than the file. A value that was converted before, and all that is in
- it, takes from two budgets:
+ So the conversion writes a value in full **once** (see `smallNodes`).
+ The first time a list, a record, a text or a block of data is
+ converted, it is written in full, whatever its size: all the first
+ times together are not more than the file. A value that was
+ converted before is written again only when it is small: a text
+ that prints up to `smallBytes` bytes, a list or a record of up to
+ `smallNodes` values whose texts print up to `smallBytes` bytes
+ together. A larger one prints as `«value too large»`, and a long
+ text as its first characters, like
+ `«long text, 1000000 bytes: "curl -s https://…"»`.
 
- ```
- budget        the values that can still be written again
- byteBudget    the bytes of text and data that can still be written again
- ```
+ The size of a text is what it prints, and not what is stored. A
+ control character is one byte of the file, and it prints as
+ `(character id 17) & `: a text of 4 KB, pushed 276 times by 11 KB of
+ code, printed 11 MB.
 
- When a budget is used up, a small value is still written again: up to
- `smallNodes` values, and a text up to `smallBytes`. A larger one
- prints as `«value too large»`, and a long text as its first
- characters, like `«long text, 1000000 bytes: "curl -s https://…"»`.
+ A part of a value can be in two values: two lists can have the same
+ vector of items, and a cell in the middle of a chain can be the
+ start of another chain. Such a part is written again too: see
+ `startsRepeat`.
 
- So nothing can be hidden behind a large value. Whatever a file does
- to use up the budgets, a value that comes after is written in full
- its first time, and a short one every time.
+ So nothing can be hidden behind a large value. Whatever a file does,
+ a value is written in full its first time, and a short one every
+ time.
 
- Several conversions share the budgets when they use the same path.
+ Code can convert a value and never print it: damaged code leaves
+ values on its stack. A text that was written in full only there
+ would be a mark in every line of the source. So the text is written
+ in a line of its own, before the first statement that holds one of
+ its marks (see `takeHidden`).
+
+ Several conversions know what the others converted when they use the
+ same path.
  */
 struct LiteralPath {
     /** The deepest nesting of values that the conversion follows. */
     static let maxDepth = 128
 
-    /** The number of values that one decompilation writes again, at most. */
-    static let maxNodes = 1 << 22
-
-    /** The number of bytes of text and data that one decompilation writes again, at most. */
-    static let maxBytes = 1 << 26
-
-    /** What is still written again when a budget is used up: a value of so many values, a text of so many bytes. */
-    static let smallNodes = 8
-    static let smallBytes = 256
-
     var visiting = Visited()
     var depth = 0
-    var budget = LiteralPath.maxNodes
-    var byteBudget = LiteralPath.maxBytes
     /** The lists, records and vectors converted so far. */
     var converted = Visited()
     /** The texts and blocks of data converted so far, by the place of their bytes in memory. A place is kept as a number: it is compared, and never read. */
     var convertedBytes: Set<Int> = []
     /** More than 0 inside a value that was converted before. */
     var repeating = 0
-    /** What the value that is written again can still have, once `budget` is used up. */
+    /** How many values the value that is written again can still have, and how many bytes its texts can still print: see `smallNodes`. */
     var allowance = 0
+    var byteAllowance = 0
     /** How many values, texts and blocks of data were not written in full. */
     var cut = 0
+    /** The marks that stand for a text or a block of data, with the place of its bytes: see `takeHidden`. */
+    var marks: [ObjectIdentifier: (mark: any Expr, place: Int)] = [:]
+    /** What these marks stand for, by the place of the bytes, until a statement shows it. */
+    var hidden: [Int: any Expr] = [:]
+    /** The places of the bytes that were written in a line of their own. */
+    var shown: Set<Int> = []
     /** The script whose properties are converted: see `container`. */
     var owner: ScriptTable?
     /** More than 0 inside a stored reference, and inside `a reference to`: see `asksApplication`. */
@@ -182,14 +188,9 @@ struct LiteralPath {
     /** What was found about the values converted, not reported yet: see `Decompiler.literal`. */
     var notes: [String] = []
 
-    init(budget: Int = LiteralPath.maxNodes, byteBudget: Int = LiteralPath.maxBytes) {
-        self.budget = budget
-        self.byteBudget = byteBudget
-    }
-
     /** True when the value being written again can have nothing more. */
     var isExhausted: Bool {
-        self.repeating > 0 && self.budget <= 0 && self.allowance <= 0
+        self.repeating > 0 && self.allowance <= 0
     }
 
     /** The mark for what is not written, counted in `cut`. */
@@ -199,44 +200,134 @@ struct LiteralPath {
     }
 
     /**
+     The place in memory of the bytes of a text or of a block of data,
+     as the file holds them, or 0 when there are none. The values of a
+     file stay where they are while it is decompiled.
+     */
+    static func place(of storage: [UInt8]) -> Int {
+        storage.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) }
+    }
+
+    /**
+     Keeps what a mark stands for, until a statement shows it.
+
+     - `whole`: the text or the data in full. It is asked for the
+       first mark of these bytes only.
+     */
+    mutating func keep(_ whole: @autoclosure () -> any Expr, behind mark: any Expr, at place: Int) {
+        guard place != 0, !self.shown.contains(place) else {
+            return
+        }
+        self.marks[ObjectIdentifier(mark)] = (mark, place)
+        if self.hidden[place] == nil {
+            self.hidden[place] = whole()
+        }
+    }
+
+    /**
+     Takes what the marks of an expression stand for, when no
+     statement has shown it: a text, or a block of data. Each one is
+     given once, with its first mark. `State.emit` writes it in a line
+     of its own before the statement.
+
+     So a text is in full in the source once, also when the code that
+     converted it the first time printed nothing.
+
+     A mark is not replaced where it is. The code can use the
+     expression around it many times, and each use would then print
+     the text: 1.8 KB of code that used one expression 32 times in a
+     statement, with two marks in it, printed 2.5 MB.
+     */
+    mutating func takeHidden(in node: any Expr, into found: inout [(mark: any Expr, whole: any Expr)]) {
+        guard !self.hidden.isEmpty else {
+            return
+        }
+        if let entry = self.marks[ObjectIdentifier(node)], let whole = self.hidden.removeValue(forKey: entry.place) {
+            self.shown.insert(entry.place)
+            found.append((entry.mark, whole))
+        }
+        for child in node.children {
+            self.takeHidden(in: child, into: &found)
+        }
+    }
+
+    /**
      Tells whether a text, or a block of data, can be written in full.
 
-     - `storage`: its bytes, as the file holds them. The place of the
-       bytes in memory tells whether they were converted before: the
-       values of a file stay where they are while it is decompiled.
-     - `printed`: the number of bytes it prints as.
+     - `place`: where its bytes are in memory (see `place(of:)`). It
+       tells whether they were converted before.
+     - `printed`: the number of bytes it prints as. It is asked only
+       for bytes that are written again.
      */
-    mutating func takeBytes(_ storage: [UInt8], printed: Int) -> Bool {
-        let place = storage.withUnsafeBufferPointer { Int(bitPattern: $0.baseAddress) }
+    mutating func takeBytes(_ place: Int, printed: @autoclosure () -> Int) -> Bool {
         let isFirst = place == 0 || self.convertedBytes.insert(place).inserted
         if isFirst, self.repeating == 0 {
             return true
         }
-        if printed <= self.byteBudget {
-            self.byteBudget -= printed
-            return true
+        let printed = printed()
+        guard self.repeating > 0 else {
+            return printed <= smallBytes
         }
-        return printed <= Self.smallBytes
+        // Inside a value that is written again, all its texts together are small.
+        guard printed <= self.byteAllowance else {
+            return false
+        }
+        self.byteAllowance -= printed
+        return true
     }
 
-    /** A text: in full, or its first characters when it is long and the budget is used up. */
+    /** A text: in full, or its first characters when it is long and was converted before. */
     mutating func text(_ storage: [UInt8], _ value: @autoclosure () -> String) -> any Expr {
-        if self.takeBytes(storage, printed: storage.count) {
-            return StringLiteral(value: value())
+        let value = value()
+        let place = Self.place(of: storage)
+        if self.takeBytes(place, printed: value.printedByteCount) {
+            return StringLiteral(value: value)
         }
         self.cut += 1
-        // The start of the text, on one line.
-        let start = String(value().prefix(64).map { $0.isNewline || $0 == "\t" ? " " : $0 }).marked()
-        return Keyword(fallback: "«long text, \(storage.count) bytes: \"\(start)…\"»")
+        // The start of the text, on one line: 64 characters, and fewer when they print as more than 128 bytes.
+        var start = ""
+        for character in value.prefix(64) {
+            let next = String(character.isNewline || character == "\t" ? " " : character).marked()
+            if start.utf8.count + next.utf8.count > 128 {
+                break
+            }
+            start += next
+        }
+        let mark = Keyword(fallback: "«long text, \(storage.count) bytes: \"\(start)…\"»")
+        self.keep(StringLiteral(value: value), behind: mark, at: place)
+        return mark
     }
 
-    /** A block of data: in full, or a mark with its size when it is long and the budget is used up. */
+    /** A block of data: in full, or a mark with its size when it is long and was converted before. */
     mutating func data(_ storage: [UInt8], _ value: @autoclosure () -> any Expr) -> any Expr {
-        if self.takeBytes(storage, printed: 2 * storage.count) {
+        let place = Self.place(of: storage)
+        if self.takeBytes(place, printed: 2 * storage.count) {
             return value()
         }
         self.cut += 1
-        return Keyword(fallback: "«long data, \(storage.count) bytes»")
+        let mark = Keyword(fallback: "«long data, \(storage.count) bytes»")
+        self.keep(value(), behind: mark, at: place)
+        return mark
+    }
+
+    /**
+     Notes a container, or a part of one that another value can hold
+     too: the vector of the items of a list, a cell in the middle of a
+     chain. Returns true when it was converted before and starts a
+     part that is written again: the caller ends the part, with
+     `repeating`.
+
+     Without it, 2,000 lists of 16 bytes each that have the same 8,000
+     items are 16 million items, all written for the first time.
+     */
+    private mutating func startsRepeat(at node: AnyObject) -> Bool {
+        guard !self.converted.enter(node), self.repeating == 0 else {
+            return false
+        }
+        self.repeating += 1
+        self.allowance = smallNodes
+        self.byteAllowance = smallBytes
+        return true
     }
 
     /** Converts one value: see `Value.literal`. */
@@ -252,25 +343,17 @@ struct LiteralPath {
             return held
         }
         // A container that was converted before starts a part that is written again.
-        let wasConverted = value.node.map { !self.converted.enter($0) } ?? false
-        let startsRepeat = wasConverted && self.repeating == 0
-        if startsRepeat {
-            self.repeating += 1
-            self.allowance = Self.smallNodes
-        }
+        let startsRepeat = value.node.map { self.startsRepeat(at: $0) } ?? false
         defer {
             if startsRepeat {
                 self.repeating -= 1
             }
         }
         if self.repeating > 0 {
-            if self.budget > 0 {
-                self.budget -= 1
-            } else if self.allowance > 0 {
-                self.allowance -= 1
-            } else {
+            guard self.allowance > 0 else {
                 return self.tooLarge()
             }
+            self.allowance -= 1
         }
         guard self.visiting.enter(value) else {
             return Keyword(fallback: "«cyclic reference»")
@@ -330,34 +413,9 @@ struct LiteralPath {
             }
             return self.data(descriptor.content, RawDataLiteral(type: descriptor.type, data: descriptor.content))
         case let .pair(first):
-            var elements: [any Expr?] = []
-            var seen = Visited()
-            var current: Pair? = first
-            while let cell = current, !cell.empty, seen.enter(cell) {
-                // One mark for all the items that are left, not one for each.
-                if self.isExhausted {
-                    elements.append(self.tooLarge())
-                    break
-                }
-                elements.append(self.literal(cell.head))
-                current = cell.tail.pair
-            }
-            // A chain of cells is the linked list of the source, `[a, b]`: a list in braces is a block of class 4.
-            return List(elements: elements, isLinked: true)
+            return self.chain(first)
         case let .binding(first):
-            var fields: [RecordField] = []
-            var seen = Visited()
-            var current: Binding? = first
-            while let cell = current, !cell.empty, seen.enter(cell) {
-                if self.isExhausted {
-                    fields.append(RecordField(label: self.tooLarge(), value: MissingLiteral()))
-                    break
-                }
-                let label = self.literal(cell.key)
-                fields.append(RecordField(label: label, value: self.literal(cell.value)))
-                current = cell.next.binding
-            }
-            return Record(fields: fields)
+            return self.record(first)
         case let .vector(vector):
             return self.literal(vector)
         case let .eventIdentifier(event):
@@ -368,6 +426,63 @@ struct LiteralPath {
         case .statement, .secondActor:
             return Keyword(fallback: "«unsupported \(value.typeName)»")
         }
+    }
+
+    /**
+     Converts a chain of cells, the linked list of the source: `[a, b]`.
+     A list in braces is a block of class 4.
+
+     A cell in the middle can be the start of another chain: what comes
+     after it is then written again (see `startsRepeat`).
+
+     This is a function of its own, and so is `record`: `literal` calls
+     itself for each level of a value, and must use little of the stack.
+     */
+    private mutating func chain(_ first: Pair) -> any Expr {
+        var elements: [any Expr?] = []
+        var seen = Visited()
+        var current: Pair? = first
+        var again = false
+        while let cell = current, !cell.empty, seen.enter(cell) {
+            if cell !== first, self.startsRepeat(at: cell) {
+                again = true
+            }
+            // One mark for all the items that are left, not one for each.
+            if self.isExhausted {
+                elements.append(self.tooLarge())
+                break
+            }
+            elements.append(self.literal(cell.head))
+            current = cell.tail.pair
+        }
+        if again {
+            self.repeating -= 1
+        }
+        return List(elements: elements, isLinked: true)
+    }
+
+    /** Converts a chain of fields, a record: `{k:v, …}`. A field in the middle can be the start of another record, as in `chain`. */
+    private mutating func record(_ first: Binding) -> any Expr {
+        var fields: [RecordField] = []
+        var seen = Visited()
+        var current: Binding? = first
+        var again = false
+        while let cell = current, !cell.empty, seen.enter(cell) {
+            if cell !== first, self.startsRepeat(at: cell) {
+                again = true
+            }
+            if self.isExhausted {
+                fields.append(RecordField(label: self.tooLarge(), value: MissingLiteral()))
+                break
+            }
+            let label = self.literal(cell.key)
+            fields.append(RecordField(label: label, value: self.literal(cell.value)))
+            current = cell.next.binding
+        }
+        if again {
+            self.repeating -= 1
+        }
+        return Record(fields: fields)
     }
 
     /**
@@ -408,6 +523,13 @@ struct LiteralPath {
             // A damaged list may have no child 2: it is then read like any
             // other typed vector, below.
             if let items = vector.listItems {
+                // Two lists can have the same vector of items: the second list writes them again.
+                let again = vector.children[2].vector.map { self.startsRepeat(at: $0) } ?? false
+                defer {
+                    if again {
+                        self.repeating -= 1
+                    }
+                }
                 return List(elements: self.literals(items))
             }
             // The empty list has a count of 0 and no vector of items.
@@ -479,7 +601,7 @@ struct LiteralPath {
         defer { self.referring -= 1 }
         var container = self.container(vector.children[1])
         var object = self.literal(vector.children[2])
-        if form.kind == .property, let text = object as? StringLiteral, text.value.isName {
+        if form.kind == .property, let text = object as? StringLiteral, text.value.isShortName {
             object = Variable(name: text.value)
         }
         if container == nil, !vector.children[1].isNull, (object as? Keyword)?.code == .four("capp") {
@@ -635,12 +757,11 @@ struct LiteralPath {
      A name of the table of the property, or of a table around it,
      needs no more: the compiler looks for it there.
 
-     Each script object of the way is a word that is written again, so
-     it takes from `budget` as a value does. A file can nest script
-     objects some hundred deep, and name the innermost one in each of
-     its properties. With the budget used up, a way of `smallNodes`
-     script objects is still written, and a longer one is the mark of
-     `tooLarge`.
+     Each script object of the way is a word that is written again. A
+     file can nest script objects some hundred deep, and name the
+     innermost one in each of its properties. So a way is written when
+     its words print up to `smallBytes` bytes, and a longer one is the
+     mark of `tooLarge`.
 
      - `object`: the stored function, or the stored table of the script
        object.
@@ -823,7 +944,7 @@ struct LiteralPath {
                 written = Specifier(kind: .index, object: Keyword(code: .four("cobj")), container: written, from: NumberLiteral(integer: Int64(index)))
             case let .field(key):
                 var label = self.literal(key)
-                if let text = label as? StringLiteral, text.value.isName {
+                if let text = label as? StringLiteral, text.value.isShortName {
                     label = Variable(name: text.value)
                 }
                 written = Specifier(kind: .property, object: label, container: written)
@@ -879,16 +1000,15 @@ struct LiteralPath {
                 inner = around
             }
         }
-        // The words of the way are written again.
-        if way.count <= self.budget {
-            self.budget -= way.count
-        } else if way.count > Self.smallNodes {
+        // The words of the way are written again, each with ` of `.
+        let words = way.map { $0.name.identifier(or: unnamedScriptObject) }
+        if words.reduce(0, { $0 + $1.utf8.count + 4 }) > smallBytes {
             return self.tooLarge()
         }
         // `f of P of O`: the script object that is the farthest out is the last word.
         var container: any Expr?
-        for inside in way.reversed() {
-            let word = Variable(name: inside.name.identifier(or: unnamedScriptObject))
+        for name in words.reversed() {
+            let word = Variable(name: name)
             if let outside = container {
                 container = Specifier(kind: .property, object: word, container: outside)
             } else {
@@ -1494,6 +1614,27 @@ extension String {
      */
     var isName: Bool {
         !self.isEmpty && self.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7f }
+    }
+
+    /**
+     True for a text that is read as the name of a property: one that
+     can be a name (see `isName`) and is not longer than a name can be.
+     A longer text stays a text: `"aaa…" of x`. As a name, it would be
+     printed in full by each expression that holds it, and the text
+     that is printed again would not count it.
+     */
+    var isShortName: Bool {
+        self.utf8.count <= maximumNameBytes && self.isName
+    }
+
+    /**
+     The text as the name of a handler or of a script object: itself,
+     or the short form of a text that is longer than a name can be
+     (see `init(name:)`). The name of a call is not a stored name: it
+     is a value of the code, and damaged code can give any text there.
+     */
+    var asName: String {
+        self.utf8.count > maximumNameBytes ? String(name: Array(self.utf8)) : self
     }
 
     /** True for `[A-Za-z_][A-Za-z0-9_]*` (ASCII only). */

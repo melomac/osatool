@@ -7907,8 +7907,9 @@ that end at the address of that instruction. The block instructions of
 
 **Values:** A literal becomes a node: a text, a number, a list, a
 record, an application, a date, or raw data. All the conversions of one
-run of the tool share the same budgets ([10.5](#105-limits)). So a file
-cannot make the output grow without end.
+run of the tool know what the others converted, and a large value is
+written in full once ([10.5](#105-limits)). So a file cannot make the
+output grow without end.
 
 **`get`:** `GetData` on an AppleScript reference is the `get` of the
 source. The compiler also adds a `GetData` automatically in some places
@@ -8962,34 +8963,47 @@ after such a limit, and it says so.
 **Limits that shorten the output:** The tool still reads and prints what
 comes after such a limit.
 
-| What                                | Limit                     | What is printed                                      |
-|-------------------------------------|---------------------------|------------------------------------------------------|
-| nested operations                   | 50,000 deep               | `«expression too deep»`                              |
-| one expression used again and again | a few times its real size | `«expression too large»`, or `«value printed above»` |
-| nested values in a literal          | 128 deep                  | `«nesting too deep»`                                 |
-| a list or a record written again    | 4,194,304 values in all   | `«value too large»`                                  |
-| a text or data written again        | 64 MiB in all             | `«long text, 1000000 bytes: "curl -s …"»`            |
-| a name of a variable or a handler   | longer than 255 bytes     | `«long name d712b75b, 4369 bytes: "exercise…"»`      |
-| the spaces in front of a line       | 64 blocks deep            | a deeper line starts at the same column              |
-| findings of one function            | 64                        | a last finding with the number of omitted findings   |
-| diagnostics with the same message   | 100                       | a last line with the number of omitted diagnostics   |
-| diagnostics in all                  | 10,000                    | the same last line                                   |
+| What                                   | Limit                                     | What is printed                                    |
+|----------------------------------------|-------------------------------------------|----------------------------------------------------|
+| nested operations                      | 50,000 deep                               | `«expression too deep»`                            |
+| one expression that doubles many times | twice the parts of its handler, and 1,024 | `«expression too large»`                           |
+| nested values in a literal             | 128 deep                                  | `«nesting too deep»`                               |
+| a list or a record used again          | more than 8 values                        | its first values, then `«value too large»`         |
+| a text or data used again              | more than 256 bytes of source             | `«long text, 1000000 bytes: "curl -s …"»`          |
+| a name of a variable or a handler      | longer than 255 bytes                     | `«long name d712b75b, 4369 bytes: "exercise…"»`    |
+| a value that the code made, used again | more than 8 parts, or a call              | `«value printed above»`                            |
+| code used again                        | every time after the first                | `-- the code of this handler is printed above`     |
+| the spaces in front of a line          | 64 blocks deep                            | a deeper line starts at the same column            |
+| findings of one function               | 64                                        | a last finding with the number of omitted findings |
+| diagnostics with the same message      | 100                                       | a last line with the number of omitted diagnostics |
+| diagnostics in all                     | 10,000                                    | the same last line                                 |
 
 A limit of the second kind never hides what comes after it:
 
-* The tool writes a list, a record or a text in full the first time that
-  it is used, whatever its size. It counts only what is written again.
-* Past a limit, the tool still writes small things again: a short text,
-  a list of a few items, a short statement.
+* The tool writes a list, a record, a text and the code of a handler
+  in full the first time that it is used, whatever its size.
+* The tool writes small things every time: a text as long as a name
+  can be, a list of a few items.
+* The tool counts nothing from one statement to the next. The rule is
+  the same for the first statement of a script and for the last one.
 * The script objects in a name like `f of P of O`
-  ([2.1](#21-tables)) are counted with the values that are written
-  again. A name with eight script objects or fewer is always written.
-* The tool never omits a statement. A large part of a statement that was
+  ([2.1](#21-tables)) are written when their names have 256 bytes at
+  most, each one counted with its ` of `.
+* The tool never omits a statement. A part of a statement that was
   printed before becomes `«value printed above»`, and the tool writes
-  the rest of the statement.
+  the rest of the statement. A part that the statement is the first to
+  print, and that it uses many times, is written the first time.
 
 So a file cannot put a large value at its start to hide the command that
 follows it.
+
+`disassemble` has no limit on the size of its listing. The listing is
+about 64 times as large as the code.
+
+`tree` does not use the parser of the tool, so it has limits of its
+own: see [10.9](#109-how-tree-works).
+
+#### A long name
 
 A long name is the one thing that the tool never writes in full. The
 name of a variable, of a handler or of a label has 255 bytes at most
@@ -9015,6 +9029,103 @@ record stores the name in UTF-16
 255 characters there can be more than 255 bytes of UTF-8. The tool
 prints it whole.
 
+The name of a call is not a stored name. It is a value of the code,
+and damaged code can give any text there: the tool prints a longer one
+short in the same way.
+
+#### Each thing once
+
+A compiler stores a value once for each place of the source that has
+it, and the code of a handler once. So a source that has each thing of
+the file once is about as large as the file. A file changed by hand
+can use one thing in a thousand places: it can push one text in each
+statement, or make the same script object with each instruction. The
+tool then printed the same thing each time:
+
+| What the code does                               | Its size  | Source before | Source now |
+|--------------------------------------------------|-----------|---------------|------------|
+| pushes a text of 4 KB 276 times                  | 11 KB     | 11.4 MB       | 117 KB     |
+| uses a small script object 9,985 times           | 606 bytes | 3 MB          | 10 KB      |
+| makes a small script object 7,481 times          | 1.2 KB    | 2.4 MB        | 36 KB      |
+| copies a call with a name of 4 KB 277 times      | 138 bytes | 1.2 MB        | 3 KB       |
+| uses a script object 621 times in one expression | 3.7 KB    | 3.3 MB        | 188 KB     |
+
+So the source has each thing in full once, and each other use is
+short:
+
+| What is used again             | What is printed after the first time                                |
+|--------------------------------|---------------------------------------------------------------------|
+| a text or data of the file     | `«long text, 4369 bytes: "curl -s …"»`                              |
+| a list or a record of the file | its first values, then `«value too large»`                          |
+| the code of a handler          | its first line, then `-- the code of this handler is printed above` |
+| the code of a script object    | `-- the code of this script object is printed above`                |
+| a value that the code made     | `«value printed above»`                                             |
+
+The tool keeps no count of what it wrote before, and it has no
+budget: a budget leaves room, and each file above used the room that
+one budget left. Only what is small is written again:
+
+* **Text and data:** What prints 256 bytes of source at most. The
+  longest name has 255 bytes ([1.6](#16-identifiers)), and a name is
+  written at each use. The size is what is printed: a control
+  character is one byte of the file and 20 bytes of source,
+  `(character id 17) & `, so the text above printed 41 KB each time.
+* **Lists and records:** Up to 8 values, the list itself and the
+  values of the lists inside it counted too, when their texts print
+  256 bytes together. Of a larger one, the tool writes the first
+  values, and one mark stands for the rest. A part of a value can be
+  in two values: two lists can have the same items, and a cell in the
+  middle of a linked list can start another list. Such a part is used
+  again too.
+* **Code:** Never. A table can have one handler under many names, and
+  `DefineActor` ([2.5](#25-two-kinds-of-script-objects)) makes a
+  script object from the same code each time.
+
+**A value that the code made:** The code computes a value once, and it
+can use the result in many places: `Dup` copies the value on top of
+the stack ([4.8](#48-forms-that-use-dup-gcswap-and-pop)). The tool
+has one node for such a value, and each use printed all of it. For a
+call that was also wrong: the source said that a command runs twice,
+and the code runs it once.
+
+```
+ PushVariable x, Dup, Add         x + x
+ (a command), Dup, Concatenate    (do shell script "date")
+                                      & «value printed above»
+```
+
+So the tool writes such a value again only when it is plain: a name,
+a text, a number, and what only puts plain values together, like an
+operator, a list or a specifier. It has 8 parts and 256 bytes of text
+at most. A call of a handler, a command, `get`, `copy` and a script
+object are never plain. The first use is always written, and one
+diagnostic for each handler says what the mark stands for:
+
+```
+ the handler uses the result of one expression in more than one place:
+ it is printed the first time, then as «value printed above»
+```
+
+Damaged code can read a text and never print it: the value stays on
+the stack. The source would then have the text as marks only. So the
+tool writes such a text in a line of its own, before the first
+statement that holds its mark:
+
+```
+ -- in full, what is printed as «long text, 4369 bytes: "curl -s …"»:
+ "curl -s https://…"
+ set x to «long text, 4369 bytes: "curl -s …"» & y
+```
+
+Real scripts stay far below these sizes. In 562 scripts of the
+applications of one Mac, of classic Mac OS and of the test files, the
+largest text that is used again is a name of 27 bytes, and the
+largest list has 3 values. The largest part that a statement prints
+again is a specifier of 3 parts, and no script reads code twice. So
+the rule changes nothing in their source.
+
+#### Deep blocks
+
 A line inside a block starts with four spaces for each block around
 it, and Apple's compiler accepts many blocks, one inside the other:
 1,018 `if` blocks, 1,164 `try` blocks, 1,358 `repeat` or
@@ -9027,17 +9138,12 @@ the block around it, and that code gives 17 MB. In the scripts of
 macOS, of the applications of one Mac and of the test files, the
 deepest line is 11 blocks deep.
 
-`disassemble` has no limit on the size of its listing. The listing is
-about 64 times as large as the code.
+#### The memory of a file, after the work on it
 
-`tree` does not use the parser of the tool, so it has limits of its
-own: see [10.9](#109-how-tree-works).
-
-**The memory of a file, after the work on it:** The graph of objects
-can have loops ([1.4](#14-references)): a script object points back to
-its enclosing script. Swift frees an object when nothing refers to it
-any more, and the objects of a loop refer to each other. So Swift never
-frees them.
+The graph of objects can have loops ([1.4](#14-references)): a script
+object points back to its enclosing script. Swift frees an object when
+nothing refers to it any more, and the objects of a loop refer to each
+other. So Swift never frees them.
 
 When the work on a file is done, the tool empties each container of
 the graph that the file stores under a reference
@@ -9438,10 +9544,9 @@ limit. Its first run found the lines with 4,096 spaces
 handler is 4,096 instructions, and the byte `n` opens a `with timeout`
 block.
 
-`bytecode` has no such check yet. A trial of it found, in the corpus,
-code that uses one script object again and again, and code that makes
-a new script object each time: 1.2 KB of such code gives 2.4 MB of
-source.
+`bytecode` has no such check yet. A trial of it found code that uses
+one script object again and again, and code that makes a new script
+object each time ([10.5](#105-limits)).
 
 **Code that no input reached:** A fuzzer prints a number of branches
 (`cov`), not the code that it never ran. `make fuzz-coverage` builds

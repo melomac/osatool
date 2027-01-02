@@ -228,6 +228,24 @@ import Testing
 }
 
 /**
+ The limits of the decompiler count what a text prints, and a text
+ with such characters prints much more than it stores. The count is
+ made without the printed text, and it is the size of that text.
+ */
+@Test func `the printed size of a text is counted without printing it`() throws {
+    let f = try contractFormatter()
+    let texts = [
+        "", "curl", "a\"b\\c\n\r\td", "\u{1b}[31mred", "a\u{202e}b\u{0}", "\u{7}", "\u{7}\u{7}a\u{7}", "\n\u{7}\t", "a\u{9f}b\u{7f}",
+        "👨\u{200d}👩 é", "\u{feff}\u{10ffff}x\u{2028}",
+    ]
+    for text in texts {
+        #expect(text.printedByteCount == f.expr(StringLiteral(value: text)).text.utf8.count, "\(text.unicodeScalars.map(\.value))")
+    }
+    // One byte of the file prints as 20: `(character id 17) & `.
+    #expect(String(repeating: "\u{11}", count: 1000).printedByteCount == 19999)
+}
+
+/**
  Which words are known in a `using terms from` block. Inside one for an
  application, a command of that application has its word. Inside
  `using terms from scripting additions`, no application gives its

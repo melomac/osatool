@@ -197,7 +197,7 @@ final class NameScope: ExpressibleByArrayLiteral {
 
 /**
  Rebuilds the syntax tree of one script: see `run`. It holds what the
- handlers of the script share: the diagnostics, the budgets, the words
+ handlers of the script share: the diagnostics, the limits, the words
  and the names. Its methods are in the file of their subject:
 
  ```
@@ -280,12 +280,14 @@ final class Decompiler {
     var reportedActorLimit = false
     /** True once a diagnostic says that the script has too many instructions. */
     var reportedInstructionLimit = false
-    /** The bytes of text that the statements of the script print again: see `State.emit`. */
-    var repeatedText = 0
-    /** True once a diagnostic says that statements are left out for the text they print again. */
-    var reportedRepeatedText = false
     /** True once a diagnostic says that a name is not written in full: see `checkName`. */
     var reportedLongName = false
+    /** The code that was read, by the place of its bytes in memory: see `takeCode`. */
+    var codeRead: Set<Int> = []
+    /** True once a diagnostic says that code is not printed again. */
+    var reportedRepeatedCode = false
+    /** True once a diagnostic says that the way to a handler is not printed: see `name(_:of:from:in:)`. */
+    var reportedLongWay = false
     /**
      The words known in the whole script: those of `options.terms`, and
      those of each application of a `use application` line.
@@ -448,8 +450,8 @@ final class Decompiler {
 
     /**
      Converts a stored value (see `LiteralPath`). Every conversion of
-     one decompilation takes from the same budgets, so a damaged file
-     cannot make the output grow without end.
+     one decompilation knows what the others converted, so a value is
+     written in full once.
 
      - `slot`: the entry or the function the value belongs to. It is
        named in the diagnostic, the first time a value is not written
@@ -488,21 +490,24 @@ final class Decompiler {
      */
     func reportCut(after wasWhole: Bool, in slot: Int) {
         if wasWhole, self.literalPath.cut > 0 {
-            self.report(slot, "the script writes the same large values again and again: some are not printed in full")
+            self.report(slot, "the script uses the same large value in more than one place: it is printed in full the first time only")
         }
     }
 
     /**
      The name of a handler, or of a script object, that the value of a
-     property of `table` holds: see `LiteralPath.name`. Like a value,
-     a name can be too long to be written again: see `literal(_:in:)`.
+     property of `table` holds: see `LiteralPath.name`. The way to it
+     can be too long to be written, which is reported the first time.
 
      - `slot`: the entry of the property.
      */
     func name(_ name: String, of object: Vector?, from table: ScriptTable?, in slot: Int) -> any Expr {
-        let wasWhole = self.literalPath.cut == 0
+        let cut = self.literalPath.cut
         let result = self.literalPath.name(name, of: object, from: table)
-        self.reportCut(after: wasWhole, in: slot)
+        if self.literalPath.cut > cut, !self.reportedLongWay {
+            self.reportedLongWay = true
+            self.report(slot, "a property holds a handler or a script object of another script object, and the names on the way to it have more than \(smallBytes) bytes: the way is not printed")
+        }
         return result
     }
 }
@@ -534,20 +539,44 @@ let maximumUsingTermsBlocks = 1024
 let maximumInstructions = 1_000_000
 
 /**
- How many bytes of text the statements of one script print again,
- before a long text that was printed before is replaced by a mark. One
- megabyte of text used by 3,000 statements, 12 KB of code, printed
- 2.9 GB.
- */
-let maximumRepeatedText = 1 << 26
+ What the source holds of a thing that the file holds once.
 
-/**
- How many nodes a part of a statement can print again once the handler
- is too large to print: see `State.emit`.
- */
-let maximumRepeatedPart = 64
+ A compiler stores a value once for each place of the source that has
+ it, and the code of a handler once. A file changed by hand can use
+ one of them a thousand times: one text pushed by each statement, one
+ script object made by each instruction, one value copied with `Dup`
+ and used twice. Written in full each time, 11 KB of file printed
+ 11 MB of source.
 
-/** What is printed in place of a large part that was printed before: see `State.emit`. */
+ So the source has each thing in full once, and what uses it again is
+ short:
+
+ ```
+ a value of the file      a mark with its first characters    LiteralPath
+ the code of a function   its first line and a comment        takeCode
+ a value that code made   «value printed above»               State.emit
+ ```
+
+ Only what is small is written again: a text as long as a name can
+ be (`smallBytes`), a value of a few nodes (`smallNodes`). Of what
+ code made, it must also be plain: a call is written once, because
+ the code runs it once (see `State.isPlain`).
+
+ There is no count of what was written before, and no budget: the
+ rule is the same for the first statement of a script and for the
+ last one, so nothing can be hidden behind the statements that come
+ before.
+
+ The real scripts measured never need more. In 569 of them, the
+ largest text that is converted again is a name of 27 bytes, the
+ largest list has 3 values, the largest part that a statement prints
+ again has 3 nodes, and no code is read twice.
+ */
+let smallNodes = 8
+/** How many bytes a text prints at most for it to be written again: the longest name has 255 (`maximumNameBytes`). See `smallNodes`. */
+let smallBytes = 256
+
+/** What is printed in place of a part that was printed before, and that is not small: see `State.emit`. */
 let printedAboveMark = "«value printed above»"
 
 /**
@@ -568,6 +597,9 @@ let maximumNameBytes = 255
 let maximumDiagnostics = 10000
 let maximumRepeatedDiagnostics = 100
 let maximumScriptObjectDepth = 16
+
+/** The line of a script object whose code is not read a second time: see `Decompiler.actor`. */
+let printedAboveObjectNote = "the code of this script object is printed above"
 
 /** The first line of a handler whose code does not have the shape a compiler writes: see `Decompiler.checkShape`. */
 let unstructuredMark = "the jumps of this code are not those a compiler writes: it may not run in the order printed"

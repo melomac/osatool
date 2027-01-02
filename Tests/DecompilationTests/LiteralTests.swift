@@ -374,8 +374,8 @@ private func words(_ expression: any Expr) -> [String] {
 
  Each script object of the way is a word that is written again. A file
  can nest them some hundred deep and name the innermost one in every
- property, so the way takes from the budget: a short one is always
- written, and a long one is not when the budget is used up.
+ property. So a way is written when its words print as much as a long
+ name at most, and a longer one is a mark.
  */
 @Test func `a handler of another script object is named with the way to it`() throws {
     let handler = Vector(type: 16, hasType: true, children: [.null, bytes("f"), .null, .null, .null, .null, .null, .bytes([0x0f])])
@@ -387,11 +387,11 @@ private func words(_ expression: any Expr) -> [String] {
     let root = ScriptTable(entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([tables[0]]))])
     let decompiler = Decompiler(script: CompiledScript(table: root), options: RebuildOptions())
     let whole = ["f"] + (0 ... 9).reversed().map { "s\($0)" }
-    let budget = decompiler.literalPath.budget
 
-    // From the script: every script object is on the way.
-    #expect(words(decompiler.name("f", of: handler, from: root, in: 2)) == whole)
-    #expect(decompiler.literalPath.budget == budget - 10)
+    // From the script: every script object is on the way, each time.
+    for _ in 0 ..< 3 {
+        #expect(words(decompiler.name("f", of: handler, from: root, in: 2)) == whole)
+    }
     // From a script object around the handler: the ones inside it.
     #expect(words(decompiler.name("f", of: handler, from: tables[5], in: 2)) == ["f", "s9", "s8", "s7", "s6"])
     // From the script object of the handler, and with no table: the name alone.
@@ -403,13 +403,27 @@ private func words(_ expression: any Expr) -> [String] {
     #expect(words(decompiler.name("s9", of: tables[9].raw, from: tables[0], in: 2)) == ["s9"] + (1 ... 8).reversed().map { "s\($0)" })
     #expect(decompiler.diagnostics.isEmpty)
 
-    // With the budget used up, a way of eight script objects is still written, and a longer one is not.
-    decompiler.literalPath.budget = 0
-    #expect(words(decompiler.name("f", of: handler, from: tables[1], in: 2)) == Array(whole.dropLast(2)))
-    #expect(decompiler.literalPath.cut == 0)
-    #expect((decompiler.name("f", of: handler, from: root, in: 2) as? Keyword)?.fallback == "«value too large»")
-    #expect(decompiler.literalPath.cut == 1)
-    #expect(decompiler.diagnostics.map(\.message) == ["the script writes the same large values again and again: some are not printed in full"])
+    // The names of a way print 256 bytes at most, each one with its ` of `: four names of 60 bytes are written, and five are not.
+    let other = Vector(type: 16, hasType: true, children: [.null, bytes("g"), .null, .null, .null, .null, .null, .bytes([0x0f])])
+    let otherFunction = try #require(Function(offset: 2, vector: other))
+    func long(_ level: Int) -> String {
+        String(repeating: "n", count: 59) + "\(level)"
+    }
+    var deep = [ScriptTable(name: bytes(long(4)), names: [bytes("g")], entries: [Entry(offset: 2, name: bytes("g"), value: .vector(other), kind: .function(otherFunction))])]
+    for level in (0 ..< 4).reversed() {
+        deep.insert(ScriptTable(name: bytes(long(level)), entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([deep[0]]))]), at: 0)
+    }
+    let deepRoot = ScriptTable(entries: [Entry(offset: 2, name: nil, value: .null, kind: .scriptObjects([deep[0]]))])
+    let cut = Decompiler(script: CompiledScript(table: deepRoot), options: RebuildOptions())
+    #expect(words(cut.name("g", of: other, from: deep[0], in: 2)) == ["g"] + (1 ... 4).reversed().map(long))
+    #expect(cut.literalPath.cut == 0 && cut.diagnostics.isEmpty)
+    for _ in 0 ..< 2 {
+        #expect((cut.name("g", of: other, from: deepRoot, in: 2) as? Keyword)?.fallback == "«value too large»")
+    }
+    #expect(cut.literalPath.cut == 2)
+    #expect(cut.diagnostics.map(\.message) == [
+        "a property holds a handler or a script object of another script object, and the names on the way to it have more than 256 bytes: the way is not printed",
+    ])
 }
 
 /**

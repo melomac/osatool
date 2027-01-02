@@ -7,6 +7,62 @@ import Model
 /** One handler, rebuilt from its function: the checks of its code, then its statements. */
 extension Decompiler {
     /**
+     Tells whether the code of a function can be read: the first time
+     only (see `smallNodes`).
+
+     A file can use one function in many places: the same handler in
+     many slots of a table, or one script object that a handler makes
+     with each of a thousand instructions. Each place printed the whole
+     code: 1.2 KB of code printed a small script object 7,481 times, in
+     2.4 MB of source. The code is in the source once, and each other
+     place says so: see `printedAbove`.
+
+     The code is known by the place of its bytes in memory: the values
+     of a file stay where they are while it is decompiled. Code with
+     no byte has no place of its own, and it is always read.
+     */
+    func takeCode(of function: Function) -> Bool {
+        if self.wasRead(function.code) {
+            self.reportRepeatedCode(at: function.offset)
+            return false
+        }
+        self.codeRead.insert(LiteralPath.place(of: function.code))
+        return true
+    }
+
+    /** True for code that `takeCode` gave before. */
+    func wasRead(_ code: [UInt8]) -> Bool {
+        !code.isEmpty && self.codeRead.contains(LiteralPath.place(of: code))
+    }
+
+    /** Says once that code is not printed a second time. */
+    func reportRepeatedCode(at offset: Int) {
+        if !self.reportedRepeatedCode {
+            self.reportedRepeatedCode = true
+            self.report(offset, "the script uses the same code in more than one place: it is printed the first time only")
+        }
+    }
+
+    /**
+     The handler of a function whose code is not read again: its first
+     line, and a line that says that the code is printed above.
+     */
+    func printedAbove(_ function: Function) -> Handler {
+        let stored = StoredParameters(function)
+        let variables = function.variables.enumerated().map { index, value in
+            value.variableIdentifier(or: index < stored.nameCount ? "arg_\(index)" : "var_\(index)")
+        }
+        let (name, event, isRun) = function.name.functionName(self.options.terms)
+        let handler = Handler(name: name, eventCode: event, isRunHandler: isRun)
+        if case let .object(.eventIdentifier(identifier)) = function.name {
+            handler.isRawEvent = identifier.isRawForm
+        }
+        handler.parameters = stored.parameters(isUserHandler: event == nil, variables: variables) { self.literal($0, in: function.offset) }
+        handler.body = [Comment(text: "the code of this handler is printed above")]
+        return handler
+    }
+
+    /**
      Rebuilds one handler from its function.
 
      - `isTopLevel`: the function is in the table of the script itself,
@@ -18,6 +74,9 @@ extension Decompiler {
      - Throws: in strict mode, on the first problem.
      */
     func function(_ function: Function, _ parentScopes: [NameScope], isTopLevel: Bool = false, isInitializer: Bool = false) throws -> Handler {
+        guard self.takeCode(of: function) else {
+            return self.printedAbove(function)
+        }
         let decoded = try decode(function.offset, function.code, strict: self.options.strict, limit: self.instructionBudget)
         self.instructionBudget -= decoded.instructions.count
         if decoded.isCut {

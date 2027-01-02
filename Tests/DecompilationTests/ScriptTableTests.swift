@@ -367,6 +367,18 @@ private func body(_ code: [UInt8], literals: [Value] = [], variables: [String] =
     let empty = try contractState(code("pare"))
     empty.defineProperty(0)
     #expect(empty.handler.body.isEmpty)
+
+    // Damaged code can name a long text there. It is a value like any other, in full once: with a
+    // conversion of its own, each instruction printed the text in full.
+    let long = try contractState(.bytes([UInt8](repeating: 0x61, count: 1000)))
+    for _ in 0 ..< 4 {
+        long.stack = [Variable(name: "a")]
+        long.defineProperty(0)
+    }
+    let targets = long.handler.body.compactMap { ($0 as? SetStmt)?.target }
+    // The first time is in full. Then it is a mark.
+    #expect(targets.count == 4 && targets.first is StringLiteral)
+    #expect(targets.dropFirst().allSatisfy { ($0 as? Keyword)?.fallback.hasPrefix("«long text, 1000 bytes: ") == true })
 }
 
 /**

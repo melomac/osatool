@@ -77,10 +77,10 @@ private func hasMark(_ statement: any Stmt) -> Bool {
 
 /**
  One expression used by many statements: `Dup`, then `StoreResult`,
- again and again. The handler stops printing the statements when their
- sum is much larger than the number of nodes that exist.
+ again and again. The first statement prints the expression, and each
+ next one has a mark where it is.
  */
-@Test func `statements that repeat one large expression are left out`() throws {
+@Test func `statements that use one large expression print it once`() throws {
     let s = try contractState()
     // A list of 5000 different items: a large expression of real code.
     let big = List(elements: (0 ..< 5000).map { Variable(name: "x\($0)") })
@@ -89,11 +89,11 @@ private func hasMark(_ statement: any Stmt) -> Bool {
         s.push(Binary(op: .add, left: big, right: NumberLiteral(integer: 1)))
         s.flushExpression()
     }
-    let comments = s.handler.body.filter(hasMark)
-    #expect(!comments.isEmpty)
-    #expect(comments.count < 200)
-    #expect(s.handler.body.count == 200)
-    #expect(s.reportedTooLarge)
+    #expect(s.handler.body.map(hasMark) == [false] + [Bool](repeating: true, count: 199))
+    #expect(s.reportedUsedAgain && !s.reportedTooLarge)
+    #expect(s.decompiler.diagnostics.map(\.message) == [
+        "the handler uses the result of one expression in more than one place: it is printed the first time, then as «value printed above»",
+    ])
 }
 
 // MARK: - Counts, depth and script objects that damaged code can ask for
@@ -189,18 +189,35 @@ private func initializer(_ name: String, variables: [String] = [], literals: [Va
 
 /**
  Without a loop, each level can still hold the next one twice: twenty
- levels are a million script objects. No more than a fixed number are
- rebuilt, and no deeper than a fixed depth; that is reported once.
+ levels are a million script objects. The code of each one is read
+ once, so the second one of a level is one line. And no more than a
+ fixed number are rebuilt, and no deeper than a fixed depth; that is
+ reported once.
  */
 @Test func `script objects in handlers are rebuilt up to a limit`() throws {
     let terms = try Registry.default()
     // Each one defines the next one twice: `DefineActor` 0, `DefineActor` 0, `Return`.
     var inner = initializer("leaf", literals: [], code: [0x0f])
-    for level in 0 ..< 20 {
+    for level in 0 ..< 12 {
         inner = initializer("s\(level)", literals: [.vector(inner)], code: [0x4b, 0x00, 0x00, 0x4b, 0x00, 0x00, 0x0f])
     }
+    let same = Decompiler(script: CompiledScript(), options: RebuildOptions(terms: terms))
+    let top = same.actor(inner, "top", [])
+    // 13 are rebuilt, and 12 are one line: not the 8,191 that the code defines.
+    #expect(top.name == "top" && same.codeRead.count == 13)
+    #expect(same.actorBudget == maximumScriptObjectsInHandlers - 25)
+    #expect(same.diagnostics.count { $0.message == "the script uses the same code in more than one place: it is printed the first time only" } == 1)
+    // The one line of such an object.
+    let again = same.actor(inner, "again", [])
+    #expect(again.members.count == 1 && again.members.first?.handler?.isImplicit == true)
+    #expect((again.members.first?.handler?.body.first as? AST.Comment)?.text == "the code of this script object is printed above")
+
+    // One initializer that defines more script objects than the limit, each with code of its own.
+    let count = maximumScriptObjectsInHandlers + 8
+    let leaves = (0 ..< count).map { Value.vector(initializer("leaf\($0)", literals: [], code: [0x0f])) }
+    let code: [UInt8] = (0 ..< count).flatMap { index -> [UInt8] in [0x4b, UInt8(index >> 8), UInt8(index & 0xff)] } + [0x0f]
     let wide = Decompiler(script: CompiledScript(), options: RebuildOptions(terms: terms))
-    _ = wide.actor(inner, "top", [])
+    _ = wide.actor(initializer("wide", literals: leaves, code: code), "top", [])
     #expect(wide.actorBudget == 0)
     #expect(wide.diagnostics.count { $0.message.contains("script objects are defined in handlers") } == 1)
 
@@ -233,8 +250,10 @@ private func initializer(_ name: String, variables: [String] = [], literals: [Va
     let terms = try Registry.default()
     // `1`, `2`, `3`, each one a statement, then `GetResult` and `Return`.
     let code: [UInt8] = [0x6b, 0x4f, 0x6c, 0x4f, 0x6d, 0x4f, 0x50, 0x0f]
+    // Each handler has code of its own, as in a file: code is known by its place in memory, so it is kept.
+    let codes = ["first", "second", "third"].reduce(into: [String: [UInt8]]()) { $0[$1] = code.map(\.self) }
     func handler(_ decompiler: Decompiler, _ name: String) throws -> [String] {
-        let body = try decompiler.function(Function(offset: 2, name: bytes(name), code: code), []).body
+        let body = try decompiler.function(Function(offset: 2, name: bytes(name), code: codes[name] ?? []), []).body
         return body.compactMap { (($0 as? AST.Expression)?.value as? NumberLiteral)?.integer }.map { String($0) }
     }
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions(terms: terms))
@@ -307,11 +326,11 @@ private func initializer(_ name: String, variables: [String] = [], literals: [Va
 
 /**
  The parts of a pattern that is not one are written as a statement
- each, and each one prints the value again. They are counted like any
- other statement: 40,000 parts of one value of 2,000 operands, 277 KB of
- code, printed 313 MB.
+ each, and each one uses the value again. They follow the rule of any
+ other statement: 40,000 parts of one value of 2,000 operands, 277 KB
+ of code, printed 313 MB.
  */
-@Test func `the parts of a pattern are counted like other statements`() throws {
+@Test func `the parts of a pattern print their value once`() throws {
     let s = try contractState()
     let big = List(elements: (0 ..< 5000).map { Variable(name: "x\($0)") })
     s.push(big)
@@ -321,10 +340,9 @@ private func initializer(_ name: String, variables: [String] = [], literals: [Va
     }
     s.flushPatternParts()
     #expect(s.patternParts.isEmpty && s.handler.body.count == 200)
-    let comments = s.handler.body.count(where: hasMark)
-    #expect(comments > 100 && comments < 200 && s.reportedTooLarge)
-    // The first ones are whole: a `set`, then a `copy`. The last ones keep their name and lose the value.
-    #expect(s.handler.body[0] is SetStmt && s.handler.body[1] is Copy && !hasMark(s.handler.body[0]))
+    #expect(s.handler.body.map(hasMark) == [false] + [Bool](repeating: true, count: 199) && s.reportedUsedAgain)
+    // The first one is whole. The next ones keep their name and their kind, a `set` or a `copy`, and have a mark for the value.
+    #expect(s.handler.body[0] is SetStmt && s.handler.body[1] is Copy)
     #expect(((s.handler.body[198] as? SetStmt)?.target as? Variable)?.name == "a198")
 
     // A few parts of a small value are all written.
@@ -334,7 +352,7 @@ private func initializer(_ name: String, variables: [String] = [], literals: [Va
         small.patternParts.append(PatternPart(target: Variable(name: "a\(index)"), path: [.item(1)], accessor: accessor, isCopy: false))
     }
     small.flushPatternParts()
-    #expect(small.handler.body.count == 3 && small.handler.body.allSatisfy { $0 is SetStmt } && !small.reportedTooLarge)
+    #expect(small.handler.body.count == 3 && small.handler.body.allSatisfy { $0 is SetStmt && !hasMark($0) } && !small.reportedUsedAgain)
 }
 
 // MARK: - Values and texts that are written again
@@ -356,20 +374,21 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
 
 /**
  A value that uses one small list twice at each level, 60 levels deep.
- In full it has 2^60 items. Each list is written in full once; what is
- written again stops at the budget.
+ In full it has 2^60 items. Each list is written in full once; written
+ again, it is its first values and a mark.
  */
 @Test func `a value that repeats one container is cut`() {
     var value = Value.vector(Vector(children: [.integer(1), .integer(2)]))
     for _ in 0 ..< 60 {
         value = .vector(Vector(children: [value, value]))
     }
-    var path = LiteralPath(budget: 5000)
+    var path = LiteralPath()
     let result = path.literal(value)
-    #expect(path.budget == 0 && path.cut > 0)
+    #expect(path.cut > 0)
     let found = marksAndNodes(result)
     #expect(found.marks > 0 && found.marks == path.cut)
-    #expect(found.nodes < 20000)
+    // Each level has its list, and the second side with up to 16 nodes.
+    #expect(found.nodes < 61 * 17)
     // The first of the two sides is whole at every level: 61 lists, one inside the other.
     var depth = 0
     var side: any Expr? = result
@@ -381,19 +400,15 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
 }
 
 /**
- All the conversions of one decompilation share the budgets. A value is
- written in full the first time, whatever is left of them, and a small
- one every time: so a large value cannot hide what comes after it.
+ All the conversions of one decompilation know what the others
+ converted. A value is written in full the first time, and a small one
+ every time: so a large value cannot hide what comes after it.
  */
 @Test func `a value is whole the first time, and a small one every time`() {
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
-    decompiler.literalPath.budget = 3
     let pair = Value.vector(Vector(children: [.integer(1), .integer(2)]))
-    // The first time takes nothing. The second time takes three: the list and its two items.
-    #expect((decompiler.literal(pair, in: 2) as? List)?.elements.count == 2 && decompiler.literalPath.budget == 3)
-    #expect((decompiler.literal(pair, in: 2) as? List)?.elements.count == 2 && decompiler.literalPath.budget == 0)
-    // Nothing is left, and the small list is still written.
-    for _ in 0 ..< 5 {
+    // A small list is written every time.
+    for _ in 0 ..< 7 {
         #expect(marksAndNodes(decompiler.literal(pair, in: 2)) == (0, 3))
     }
     #expect(decompiler.diagnostics.isEmpty && decompiler.literalPath.cut == 0)
@@ -402,17 +417,22 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
     let twenty = Value.vector(Vector(children: (0 ..< 20).map { .integer($0) }))
     #expect(marksAndNodes(decompiler.literal(twenty, in: 3)) == (0, 21))
     let again = decompiler.literal(twenty, in: 4)
-    #expect(marksAndNodes(again) == (1, 1 + LiteralPath.smallNodes))
+    #expect(marksAndNodes(again) == (1, 1 + smallNodes))
     #expect(((again as? List)?.elements.last as? Keyword)?.fallback == "«value too large»")
     _ = decompiler.literal(twenty, in: 5)
     // Said once, for the first value that is not whole.
     #expect(decompiler.diagnostics.count == 1 && decompiler.diagnostics.first?.function == 4)
-    #expect(decompiler.diagnostics.first?.message.contains("again and again") == true)
+    #expect(decompiler.diagnostics.first?.message == "the script uses the same large value in more than one place: it is printed in full the first time only")
+    // A list of 7 items is the largest that is written again: the list counts too.
+    let seven = Value.vector(Vector(children: (0 ..< 7).map { .integer($0) }))
+    let eight = Value.vector(Vector(children: (0 ..< 8).map { .integer($0) }))
+    #expect(marksAndNodes(decompiler.literal(seven, in: 5)) == (0, 8) && marksAndNodes(decompiler.literal(seven, in: 5)) == (0, 8))
+    #expect(marksAndNodes(decompiler.literal(eight, in: 5)) == (0, 9) && marksAndNodes(decompiler.literal(eight, in: 5)) == (1, 9))
 
     // A list of a million items, written again: one mark, not a million.
     let million = Value.vector(Vector(children: [Value](repeating: .integer(7), count: 1_000_000)))
     #expect(marksAndNodes(decompiler.literal(million, in: 6)).nodes == 1_000_001)
-    #expect(marksAndNodes(decompiler.literal(million, in: 6)) == (1, 1 + LiteralPath.smallNodes))
+    #expect(marksAndNodes(decompiler.literal(million, in: 6)) == (1, 1 + smallNodes))
     // A pair chain and a record stop the same way.
     var chain = Value.null
     var record = Value.null
@@ -421,9 +441,9 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
         record = .binding(Binding(key: .bytes(Array("k\(index)".utf8)), value: .integer(Int64(index)), next: record))
     }
     #expect((decompiler.literal(chain, in: 7) as? List)?.elements.count == 50)
-    #expect((decompiler.literal(chain, in: 7) as? List)?.elements.count == LiteralPath.smallNodes)
+    #expect((decompiler.literal(chain, in: 7) as? List)?.elements.count == smallNodes)
     #expect((decompiler.literal(record, in: 7) as? Record)?.fields.count == 50)
-    #expect(((decompiler.literal(record, in: 7) as? Record)?.fields.count ?? 99) <= LiteralPath.smallNodes)
+    #expect(((decompiler.literal(record, in: 7) as? Record)?.fields.count ?? 99) <= smallNodes)
 
     // After all that, a value that was never written is whole.
     let fresh = Value.vector(Vector(children: (0 ..< 5000).map { .integer($0) }))
@@ -433,29 +453,31 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
 /**
  One long text used by every statement: a megabyte of text and a
  thousand statements are a gigabyte. A text is written in full the
- first time; written again, it takes from a budget of bytes. When that
- is used up, a short text is still written, and a long one prints as
- its first characters.
+ first time. Written again, a text as long as a name can be is still
+ written, and a longer one prints as its first characters.
  */
 @Test func `a long text written again is cut to its start`() {
     let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
-    decompiler.literalPath.byteBudget = 1000
     let long = Value.bytes(Array(("curl -s https://example.com/a\nb\t" + String(repeating: "x", count: 570)).utf8))
     let short = Value.bytes(Array(String(repeating: "y", count: 200).utf8))
     func text(_ value: Value) -> String? {
         (decompiler.literal(value, in: 2) as? StringLiteral)?.value
     }
-    #expect(text(long)?.count == 602 && decompiler.literalPath.byteBudget == 1000)
-    #expect(text(long)?.count == 602 && decompiler.literalPath.byteBudget == 398)
-    // 602 bytes are more than what is left.
+    #expect(text(long)?.count == 602)
+    // The text prints as 606 bytes: its two quotes, and two bytes for the line feed and for the tab.
     let cut = decompiler.literal(long, in: 3) as? Keyword
     #expect(cut?.fallback == "«long text, 602 bytes: \"curl -s https://example.com/a b " + String(repeating: "x", count: 32) + "…\"»")
     #expect(decompiler.literalPath.cut == 1 && decompiler.diagnostics.count == 1)
     // A short text is written every time, and a new long one the first time.
-    #expect(text(short)?.count == 200 && text(short)?.count == 200)
-    decompiler.literalPath.byteBudget = 0
-    #expect(text(short)?.count == 200)
+    for _ in 0 ..< 5 {
+        #expect(text(short)?.count == 200)
+    }
     #expect(text(.bytes(Array(String(repeating: "z", count: 5000).utf8)))?.count == 5000)
+    // The limit is 256 bytes with the two quotes.
+    let edge = Value.bytes(Array(String(repeating: "e", count: 254).utf8))
+    let over = Value.bytes(Array(String(repeating: "o", count: 255).utf8))
+    #expect(text(edge) != nil && text(edge) != nil)
+    #expect(text(over) != nil && text(over) == nil)
 
     // Text stored as UTF-16, in a text object, and data.
     let wide = UnicodeText(text: Array(repeating: [0, 65], count: 300).flatMap(\.self), style: [])
@@ -470,12 +492,16 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
     let list = Value.vector(Vector(children: [.bytes(Array(String(repeating: "w", count: 400).utf8)), .integer(1)]))
     #expect(((decompiler.literal(list, in: 2) as? List)?.elements.first as? StringLiteral)?.value.count == 400)
     #expect(((decompiler.literal(list, in: 2) as? List)?.elements.first as? Keyword)?.fallback.hasPrefix("«long text, 400 bytes") == true)
+    // And the short texts of such a list are small together: 7 texts of 100 bytes were 714 bytes each time.
+    let texts = Value.vector(Vector(children: (0 ..< 7).map { .bytes(Array(String(repeating: "t", count: 100 + $0).utf8)) }))
+    #expect((decompiler.literal(texts, in: 2) as? List)?.elements.count { $0 is StringLiteral } == 7)
+    #expect((decompiler.literal(texts, in: 2) as? List)?.elements.count { $0 is StringLiteral } == 2)
 }
 
 /**
- A conversion on its own, for a name or a label, has a small budget:
- a name is asked for every variable, and each one had four million
- values to write.
+ A conversion on its own, for a name or a label, follows the same
+ rule: a name is asked for every variable, and each one had four
+ million values to write.
  */
 @Test func `a name does not convert a large value`() {
     var value = Value.vector(Vector(children: [.integer(1), .integer(2)]))
@@ -484,33 +510,202 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
     }
     #expect(Value.object(value).identifier(or: "var_1") == "var_1")
     #expect(Value.object(.constant(0x706e_616d)).identifier(or: "var_1") == "name")
-    #expect(marksAndNodes(value.literal).nodes < 5000)
+    #expect(marksAndNodes(value.literal).nodes < 61 * 17)
 }
 
-// MARK: - Statements that print one text again
+/**
+ A table can have one handler under many names, and the tool reads the
+ code for each name. The code is read and printed the first time.
+ After it, the handler is printed as its first line and one comment,
+ whatever its size.
+ */
+@Test func `a handler that is read again is printed as one line`() throws {
+    let terms = try Registry.default()
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions(terms: terms))
+    // A handler with 1,000 bytes of code, `return` again and again.
+    let vector = initializer("f", variables: ["x"], literals: [], code: [UInt8](repeating: 0x0f, count: 1000))
+    let mark = "the code of this handler is printed above"
+    func isPrintedAbove(_ handler: Handler) -> Bool {
+        handler.body.count == 1 && (handler.body.first as? AST.Comment)?.text == mark
+    }
+    // Each name of the table gives a function of its own, with the same stored code.
+    let first = try decompiler.function(#require(Function(offset: 2, vector: vector)), [])
+    #expect(!isPrintedAbove(first) && first.name == "f" && decompiler.diagnostics.isEmpty)
+    for _ in 0 ..< 3 {
+        let function = try #require(Function(offset: 2, vector: vector))
+        let handler = try decompiler.function(function, [])
+        #expect(isPrintedAbove(handler) && handler.name == "f")
+    }
+    #expect(decompiler.diagnostics.map(\.message) == ["the script uses the same code in more than one place: it is printed the first time only"])
+    // Other code is new: it is read.
+    let other = try #require(Function(offset: 3, vector: initializer("g", literals: [], code: [UInt8](repeating: 0x0f, count: 1000))))
+    #expect(try !isPrintedAbove(decompiler.function(other, [])))
+
+    // A handler of 3 bytes is not different: 200 names are its code once, not 400 lines for 3 bytes of code.
+    let small = initializer("h", literals: [], code: [0x0f, 0x0f, 0x0f])
+    var whole = 0
+    for _ in 0 ..< 200 {
+        let function = try #require(Function(offset: 4, vector: small))
+        whole += try isPrintedAbove(decompiler.function(function, [])) ? 0 : 1
+    }
+    #expect(whole == 1 && decompiler.diagnostics.count == 1)
+}
+
+/**
+ A part of a value can be in two values, and it is then written again
+ too. Two lists of 16 bytes can have the same vector of items, and a
+ cell in the middle of a chain can be the start of another chain: with
+ only the whole value counted, 2,000 small lists were 16 million items
+ written for the first time.
+ */
+@Test func `a part that two values share is written again`() {
+    // Two lists with the same vector of 20 items.
+    let items = Value.vector(Vector(hasType: true, children: [.null] + (0 ..< 20).map { .integer($0) }))
+    // The three lists are kept, as a file keeps its values: a value is known by its place in memory.
+    let lists = (0 ..< 3).map { _ in Value.vector(Vector(type: 4, hasType: true, children: [.null, .integer(20), items])) }
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    #expect(marksAndNodes(decompiler.literal(lists[0], in: 2)) == (0, 21))
+    // The next lists are new, and their 20 items are not: 8 items, then one mark for the rest.
+    #expect(marksAndNodes(decompiler.literal(lists[1], in: 2)) == (1, 2 + smallNodes))
+    #expect(marksAndNodes(decompiler.literal(lists[2], in: 2)) == (1, 2 + smallNodes))
+
+    // A chain of 20 cells, and a value that starts at each cell.
+    var cells: [Pair] = []
+    var tail = Value.pair(Pair(empty: true))
+    for number in (0 ..< 20).reversed() {
+        let cell = Pair(head: .integer(Int64(number)), tail: tail)
+        cells.insert(cell, at: 0)
+        tail = .pair(cell)
+    }
+    let chains = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    // From the middle first: 10 items, for the first time.
+    #expect(marksAndNodes(chains.literal(.pair(cells[10]), in: 2)) == (0, 11))
+    // From the start: 10 new items, then 8 of the 10 that were written, and a mark.
+    #expect(marksAndNodes(chains.literal(.pair(cells[0]), in: 2)) == (1, 12 + smallNodes))
+    // From the second cell: all of it was written. The list counts, so 7 items and a mark.
+    #expect(marksAndNodes(chains.literal(.pair(cells[1]), in: 2)) == (1, 1 + smallNodes))
+    // The end of the chain is small: it is written every time.
+    #expect(marksAndNodes(chains.literal(.pair(cells[15]), in: 2)) == (0, 6))
+
+    // The same for the fields of a record.
+    var fields: [Binding] = []
+    var next = Value.null
+    for number in (0 ..< 20).reversed() {
+        let field = Binding(key: .bytes(Array("k\(number)".utf8)), value: .integer(Int64(number)), next: next)
+        fields.insert(field, at: 0)
+        next = .binding(field)
+    }
+    let records = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    #expect((records.literal(.binding(fields[0]), in: 2) as? Record)?.fields.count == 20)
+    // A field is a label and a value: a few fields, and a mark.
+    #expect(((records.literal(.binding(fields[1]), in: 2) as? Record)?.fields.count ?? 99) <= smallNodes)
+    #expect(records.literalPath.cut > 0)
+}
+
+/**
+ A list of 2,000 numbers, pushed 2,000 times by 6 KB of code, printed
+ 48 MB. It is written in full once, and then as its first items and a
+ mark, from the second time on.
+ */
+@Test func `a large list is written in full once`() {
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    let list = Value.vector(Vector(children: (0 ..< 2000).map { .integer($0) }))
+    #expect(marksAndNodes(decompiler.literal(list, in: 2)) == (0, 2001))
+    var nodes = 0
+    for _ in 0 ..< 1999 {
+        nodes += marksAndNodes(decompiler.literal(list, in: 2)).nodes
+    }
+    #expect(nodes == 1999 * (1 + smallNodes))
+    #expect(decompiler.diagnostics.count == 1)
+}
+
+/**
+ The size of a text is what it prints. A control character is one byte
+ of the file and 20 bytes of source, `(character id 17) & `: a text of
+ 4 KB that printed as 41 KB, pushed 276 times by 11 KB of code, gave
+ 11 MB of source.
+ */
+@Test func `a text written again is small by what it prints`() {
+    let decompiler = Decompiler(script: CompiledScript(), options: RebuildOptions())
+    // 100 letters print as 102 bytes, and 100 control characters as 1,999.
+    let letters = Value.bytes([UInt8](repeating: 0x61, count: 100))
+    let controls = Value.bytes([UInt8](repeating: 0x11, count: 100))
+    for _ in 0 ..< 3 {
+        #expect(decompiler.literal(letters, in: 2) is StringLiteral)
+    }
+    #expect(decompiler.literal(controls, in: 2) is StringLiteral)
+    // The start of the mark is 128 bytes at most: 12 characters here.
+    let mark = decompiler.literal(controls, in: 2) as? Keyword
+    #expect(mark?.fallback == "«long text, 100 bytes: \"" + String(repeating: "«U+0011»", count: 12) + "…\"»")
+    // 12 control characters print as 239 bytes, and 13 as 259.
+    let twelve = Value.bytes([UInt8](repeating: 0x11, count: 12))
+    let thirteen = Value.bytes([UInt8](repeating: 0x11, count: 13))
+    #expect(decompiler.literal(twelve, in: 2) is StringLiteral && decompiler.literal(twelve, in: 2) is StringLiteral)
+    #expect(decompiler.literal(thirteen, in: 2) is StringLiteral && decompiler.literal(thirteen, in: 2) is Keyword)
+}
+
+/**
+ Code can convert a text and never print it: damaged code leaves
+ values on its stack. The text was then a mark in every line. The
+ first statement that holds such a mark now gets the text in full, and
+ the next ones keep the mark.
+ */
+@Test func `a text that no statement has shown is written once, in a line of its own`() throws {
+    let s = try contractState()
+    let text = Value.bytes(Array(String(repeating: "x", count: 1000).utf8))
+    let data = Value.rawData(RawData(Array("TEXT".utf8) + [UInt8](repeating: 1, count: 300)))
+    // The first time is in full, and nothing prints it.
+    #expect(s.decompiler.literal(text, in: 2) is StringLiteral && s.decompiler.literal(data, in: 2) is RawDataLiteral)
+    for _ in 0 ..< 3 {
+        let marks: [any Expr] = [s.decompiler.literal(text, in: 2), s.decompiler.literal(data, in: 2)]
+        #expect(marks.allSatisfy { $0 is Keyword })
+        s.push(List(elements: marks))
+        s.flushExpression()
+    }
+    // Before the first statement: a comment and the text, then a comment and the data.
+    let body = s.handler.body
+    #expect(body.count == 7)
+    #expect((body[0] as? AST.Comment)?.text.hasPrefix("in full, what is printed as «long text, 1000 bytes: \"xxx") == true)
+    #expect(((body[1] as? AST.Expression)?.value as? StringLiteral)?.value.count == 1000)
+    #expect((body[2] as? AST.Comment)?.text == "in full, what is printed as «long data, 304 bytes»:")
+    #expect((body[3] as? AST.Expression)?.value is RawDataLiteral)
+    // The statements keep their marks.
+    let lists = body.dropFirst(4).compactMap { ($0 as? AST.Expression)?.value as? List }
+    #expect(lists.count == 3 && lists.allSatisfy { list in list.elements.allSatisfy { $0 is Keyword } })
+    #expect(s.decompiler.literalPath.hidden.isEmpty && s.decompiler.literalPath.shown.count == 2)
+
+    // The code can copy an expression that holds a mark. The text is still written once: a mark
+    // that was replaced where it is gave the text to each copy.
+    let copies = try contractState()
+    _ = copies.decompiler.literal(text, in: 2)
+    let shared = Binary(op: .concatenate, left: copies.decompiler.literal(text, in: 2), right: Variable(name: "x"))
+    for _ in 0 ..< 3 {
+        copies.push(List(elements: [any Expr?](repeating: shared, count: 32)))
+        copies.flushExpression()
+    }
+    let whole = copies.handler.body.count { (($0 as? AST.Expression)?.value as? StringLiteral)?.value.count == 1000 }
+    #expect(whole == 1 && copies.handler.body.count == 5 && shared.left is Keyword)
+}
+
+// MARK: - Statements that use one value again
 
 /**
  One text of a megabyte, kept on the stack and used by 3,000
- statements: 12 KB of code printed 2.9 GB. The bytes of text that
- statements print again are counted for the whole script. Past the
- limit, a statement that prints a long text again is left out; a
- statement with a short text, or with a new one, is written.
+ statements: 12 KB of code printed 2.9 GB. The first statement prints
+ the text, and each next one has a mark where it is. A statement with
+ a short text, or with a new one, is written.
  */
-@Test func `statements that print one long text again are left out`() throws {
+@Test func `statements that use one long text print it once`() throws {
     let s = try contractState()
     let long = StringLiteral(value: String(repeating: "a", count: 100_000))
     s.push(long)
-    #expect(s.text(of: long) == 100_000 && s.distinctText == 100_000)
-    s.decompiler.repeatedText = maximumRepeatedText - 250_000
+    #expect(s.text(of: long) == 100_002)
     for _ in 0 ..< 10 {
         s.push(Unary(op: .not, value: long))
         s.flushExpression()
     }
-    // The first one prints the text for the first time. The next two fit
-    // in what is left, 250,000 bytes; the fourth one does not.
-    let kinds = s.handler.body.map(hasMark)
-    #expect(kinds == [false, false, false, true, true, true, true, true, true, true])
-    #expect(s.decompiler.diagnostics.count { $0.message.contains("same long texts") } == 1)
+    #expect(s.handler.body.map(hasMark) == [false] + [Bool](repeating: true, count: 9))
+    #expect(s.decompiler.diagnostics.count { $0.message.contains("in more than one place") } == 1)
     #expect(!s.reportedTooLarge)
 
     // A short text again, and a new long text: both are written.
@@ -522,69 +717,190 @@ private func marksAndNodes(_ expression: any Expr) -> (marks: Int, nodes: Int) {
     s.push(StringLiteral(value: String(repeating: "b", count: 100_000)))
     s.flushExpression()
     #expect(s.handler.body.suffix(4).allSatisfy { !hasMark($0) })
-    #expect(s.handler.body.count == 14)
+    #expect(s.handler.body.count == 14 && s.decompiler.diagnostics.count == 1)
+}
+
+/**
+ One statement can use a part many times with little code:
+ `x & x & x & …`, where each `&` is a new node. 3.7 KB of code printed
+ one script object 621 times in one expression.
+
+ The statement that is the first to print a part keeps it the first
+ time, so that the source has it once.
+ */
+@Test func `a part that one statement uses many times is printed once`() throws {
+    let s = try contractState()
+    func chain(_ part: any Expr, _ count: Int) -> any Expr {
+        (1 ..< count).reduce(part) { joined, _ in Binary(op: .concatenate, left: joined, right: part) }
+    }
+    /** The texts and the marks of the statement at an index. */
+    func parts(_ index: Int) -> (texts: Int, marks: Int) {
+        var texts = 0
+        var marks = 0
+        func count(_ node: any Expr) {
+            texts += node is StringLiteral ? 1 : 0
+            marks += (node as? Keyword)?.fallback == printedAboveMark ? 1 : 0
+            node.children.forEach(count)
+        }
+        ((s.handler.body[index] as? AST.Expression)?.value).map(count)
+        return (texts, marks)
+    }
+    // A text that prints 1,000 bytes, five times: the first use is kept.
+    let long = StringLiteral(value: String(repeating: "a", count: 998))
+    s.push(chain(long, 5))
+    s.flushExpression()
+    #expect(parts(0) == (1, 4))
+    // An earlier statement printed the text: each use is the mark.
+    s.push(chain(long, 3))
+    s.flushExpression()
+    #expect(parts(1) == (0, 3))
+    // A short text is written each time.
+    s.push(chain(StringLiteral(value: "curl"), 5))
+    s.flushExpression()
+    #expect(parts(2) == (5, 0) && s.handler.body.count == 3)
+    #expect(s.decompiler.diagnostics.count { $0.message.contains("in more than one place") } == 1)
 }
 
 /**
  `Dup, Concatenate` on a long text doubles it at each step, with one
- more node. The text of an expression is compared with the text of all
- the nodes of the handler.
+ more node: a megabyte is a gigabyte after ten steps. The statement
+ prints the text once, and one mark for each step.
  */
-@Test func `an expression that doubles a text is replaced`() throws {
-    let s = try contractState()
-    var value: any Expr = StringLiteral(value: String(repeating: "a", count: 10000))
-    s.push(value)
-    var replaced = 0
-    for step in 1 ... 12 {
-        value = Binary(op: .concatenate, left: value, right: value)
-        s.push(value)
-        if (s.stack.last as? Keyword)?.fallback == "«expression too large»" {
-            replaced = step
-            break
+@Test func `an expression that doubles a text prints it once`() throws {
+    /** The texts and the marks of the last statement. */
+    func parts(_ s: State) -> (texts: Int, marks: Int) {
+        var texts = 0
+        var marks = 0
+        func count(_ node: any Expr) {
+            texts += node is StringLiteral ? 1 : 0
+            marks += (node as? Keyword)?.fallback == printedAboveMark ? 1 : 0
+            node.children.forEach(count)
         }
+        ((s.handler.body.last as? AST.Expression)?.value).map(count)
+        return (texts, marks)
     }
-    // 20,000 bytes are twice the text there is; 40,000 are more.
-    #expect(replaced == 2 && s.reportedTooLarge)
+    let s = try contractState()
+    s.push(StringLiteral(value: String(repeating: "a", count: 10000)))
+    for step in 0 ..< 8 {
+        try s.instruction(instruction(91, "Dup", 2 * step))
+        try s.instruction(instruction(37, "Concatenate", 2 * step + 1))
+    }
+    // 256 times the text, in 511 nodes.
+    #expect(s.size(of: s.stack[0]) == 511 && s.text(of: s.stack[0]) == 256 * 10002)
+    s.flushExpression()
+    #expect(parts(s) == (1, 8) && !s.reportedTooLarge && s.reportedUsedAgain)
 
     // Texts that are all different can be joined without end.
     let honest = try contractState()
     var joined: any Expr = StringLiteral(value: String(repeating: "a", count: 10000))
     for _ in 0 ..< 50 {
         joined = Binary(op: .concatenate, left: joined, right: StringLiteral(value: String(repeating: "b", count: 10000)))
-        honest.push(joined)
     }
-    #expect(honest.stack.allSatisfy { $0 is Binary } && !honest.reportedTooLarge)
-    #expect(honest.text(of: joined) == 510_000)
+    honest.push(joined)
+    honest.flushExpression()
+    #expect(parts(honest) == (51, 0) && honest.decompiler.diagnostics.isEmpty)
+    // Each of the 51 texts counts with its two quotes.
+    #expect(honest.text(of: joined) == 510_102)
 }
 
 /**
- Once a handler is too large to print, only a statement that prints a
- large part again is left out. A statement of its own is written, so
- that nothing can be hidden behind the statements that used up the
- limit.
+ A script object in an expression is one node, and it is printed with
+ its handlers. It is written once, whatever its size: 2 KB of code
+ printed 20,000 empty ones.
  */
-@Test func `a new statement is written in a handler that is too large`() throws {
+@Test func `a script object that an expression uses again is printed once`() throws {
+    let s = try contractState()
+    let object = ScriptObject(name: "e")
+    s.push(object)
+    for step in 0 ..< 8 {
+        try s.instruction(instruction(91, "Dup", 2 * step))
+        try s.instruction(instruction(37, "Concatenate", 2 * step + 1))
+    }
+    s.flushExpression()
+    var objects = 0
+    var marks = 0
+    func count(_ node: any Expr) {
+        objects += node is ScriptObject ? 1 : 0
+        marks += (node as? Keyword)?.fallback == printedAboveMark ? 1 : 0
+        node.children.forEach(count)
+    }
+    ((s.handler.body.last as? AST.Expression)?.value).map(count)
+    #expect(objects == 1 && marks == 8 && !s.reportedTooLarge)
+}
+
+/**
+ The code computes a value once and can use it many times: `Dup`. A
+ plain value is written again. A call is not: written twice, the
+ source would say that the command runs twice.
+ */
+@Test func `a value that the code copies is written again only when it is plain`() throws {
+    let s = try contractState()
+    // `x + x`.
+    s.push(Variable(name: "x"))
+    try s.instruction(instruction(91, "Dup", 0))
+    try s.instruction(instruction(30, "Add", 1))
+    s.flushExpression()
+    let sum = try #require((s.handler.body.last as? AST.Expression)?.value as? Binary)
+    #expect(sum.left is Variable && sum.left === sum.right && s.decompiler.diagnostics.isEmpty)
+
+    // A command, copied and joined with itself: the second use is the mark.
+    let command = CommandCall(name: "do shell script", arguments: [DirectArgument(value: StringLiteral(value: "date"))])
+    s.push(command)
+    try s.instruction(instruction(91, "Dup", 2))
+    try s.instruction(instruction(37, "Concatenate", 3))
+    s.flushExpression()
+    let joined = try #require((s.handler.body.last as? AST.Expression)?.value as? Binary)
+    #expect(joined.left === command && (joined.right as? Keyword)?.fallback == printedAboveMark)
+    #expect(s.decompiler.diagnostics.count == 1)
+    // A later statement that uses the result has the mark too.
+    s.push(Unary(op: .not, value: command))
+    s.flushExpression()
+    #expect(s.handler.body.last.map(hasMark) == true && s.handler.body.count == 3)
+
+    // What is plain: names, texts, numbers, and what only puts them together.
+    let names = (0 ..< 8).map { Variable(name: "v\($0)") }
+    #expect(s.isPlain(names[0]) && s.isPlain(It()) && s.isPlain(NumberLiteral(integer: 7)))
+    #expect(s.isPlain(Specifier(kind: .property, object: names[0], container: names[1])))
+    #expect(s.isPlain(List(elements: Array(names.prefix(7)))) && !s.isPlain(List(elements: names)))
+    #expect(s.isPlain(StringLiteral(value: String(repeating: "a", count: 254))))
+    #expect(!s.isPlain(StringLiteral(value: String(repeating: "a", count: 255))))
+    // The names of a small value count together.
+    let long = (0 ..< 3).map { Variable(name: String(repeating: "n", count: 100) + "\($0)") }
+    #expect(s.isPlain(List(elements: Array(long.prefix(2)))) && !s.isPlain(List(elements: long)))
+    // What runs is not plain, alone or inside a plain value.
+    let call = HandlerCall(name: "f")
+    #expect(!s.isPlain(call) && !s.isPlain(Unary(op: .not, value: call)) && !s.isPlain(List(elements: [call])))
+    #expect(!s.isPlain(LabeledCall(name: "f")) && !s.isPlain(GetExpr(value: names[0])) && !s.isPlain(CopyExpr(value: names[0])))
+    #expect(!s.isPlain(ScriptObject(name: "o")) && !s.isPlain(Keyword(fallback: printedAboveMark + String(repeating: "x", count: 256))))
+}
+
+/**
+ Only a part that was printed before is replaced by a mark. What is
+ new next to it is written, so nothing can be hidden behind a value
+ that is used again.
+ */
+@Test func `what is new next to a mark is written`() throws {
     let s = try contractState()
     let big = List(elements: (0 ..< 5000).map { Variable(name: "x\($0)") })
     s.push(big)
-    for _ in 0 ..< 200 {
+    for _ in 0 ..< 3 {
         s.push(Binary(op: .add, left: big, right: NumberLiteral(integer: 1)))
         s.flushExpression()
     }
-    #expect(s.reportedTooLarge && s.handler.body.last.map(hasMark) == true)
+    #expect(s.handler.body.map(hasMark) == [false, true, true])
     // A statement that was never printed, small or large.
     s.push(CommandCall(name: "do shell script", arguments: [DirectArgument(value: StringLiteral(value: "curl"))]))
     s.flushExpression()
     s.push(List(elements: (0 ..< 3000).map { Variable(name: "y\($0)") }))
     s.flushExpression()
-    #expect(s.handler.body.suffix(2).allSatisfy { $0 is AST.Expression })
+    #expect(s.handler.body.suffix(2).allSatisfy { $0 is AST.Expression && !hasMark($0) })
     // A small part printed again is written too.
     let small = Variable(name: "z")
     for _ in 0 ..< 3 {
         s.push(Unary(op: .not, value: small))
         s.flushExpression()
     }
-    #expect(s.handler.body.suffix(3).allSatisfy { $0 is AST.Expression })
+    #expect(s.handler.body.suffix(3).allSatisfy { $0 is AST.Expression && !hasMark($0) })
     // The large one again: a mark stands for it, and what is new next to it is written.
     let command = CommandCall(name: "do shell script", arguments: [DirectArgument(value: StringLiteral(value: "the new text"))])
     s.push(Binary(op: .concatenate, left: command, right: big))

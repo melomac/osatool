@@ -236,7 +236,7 @@ indirect enum ParameterPattern {
         case let .list(items):
             return List(elements: items.map { $0.expr(&names, literal) })
         case let .record(fields):
-            return Record(fields: fields.map { RecordField(label: $0.label.literal, value: $0.pattern.expr(&names, literal)) })
+            return Record(fields: fields.map { RecordField(label: literal($0.label), value: $0.pattern.expr(&names, literal)) })
         case let .literal(value):
             return names.value(value, literal)
         case let .typed(pattern, type, defaultValue):

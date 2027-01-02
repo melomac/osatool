@@ -105,7 +105,7 @@ extension State {
             object = word
         }
         let container = self.pop()
-        if let text = object as? StringLiteral, text.value.isName {
+        if let text = object as? StringLiteral, text.value.isShortName {
             object = Variable(name: text.value)
         }
         return Specifier(kind: .property, object: object, container: container)
@@ -297,7 +297,16 @@ extension State {
         let values: [any Expr?] = self.popMany(count)
         let target = self.pop()
         let stored = self.function.literal(index)
-        let name = self.literal(index)
+        // A byte string is the name of a handler of the user. It is read as a name, which is short
+        // (see `String.init(name:)`), and not as a value: a long value that is read again becomes
+        // a mark, and a mark is not a name.
+        let name: any Expr
+        if let bytes = stored?.bytes {
+            self.decompiler.checkName(stored, in: self.function.offset)
+            name = StringLiteral(value: String(name: bytes))
+        } else {
+            name = self.literal(index)
+        }
         if positional {
             self.push(self.positionalCall(name, target, values))
         } else if let call = self.labeledCall(stored, name, target, values) {
@@ -309,7 +318,7 @@ extension State {
 
     /** `name(a, b)`, or `target's name(a, b)` when the target is not `it`. */
     func positionalCall(_ name: any Expr, _ target: any Expr, _ values: [any Expr?]) -> HandlerCall {
-        let name = (name as? StringLiteral)?.value ?? "handler"
+        let name = (name as? StringLiteral)?.value.asName ?? "handler"
         return HandlerCall(name: name, target: target is It ? nil : target, arguments: values)
     }
 
@@ -332,9 +341,9 @@ extension State {
             return nil
         }
         if values.isEmpty, target is It {
-            return HandlerCall(name: text.value, arguments: [])
+            return HandlerCall(name: text.value.asName, arguments: [])
         }
-        return values.labeledArguments.map { LabeledCall(name: text.value, direct: target is It ? nil : target, arguments: $0) }
+        return values.labeledArguments.map { LabeledCall(name: text.value.asName, direct: target is It ? nil : target, arguments: $0) }
     }
 
     /**

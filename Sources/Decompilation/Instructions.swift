@@ -498,7 +498,7 @@ extension State {
             if self.beforePrevious != .pushUndefined, !self.stack.isEmpty {
                 let nameExpr = self.pop()
                 if let text = nameExpr as? StringLiteral {
-                    name = text.value
+                    name = text.value.asName
                 } else if let variable = nameExpr as? Variable {
                     name = variable.name
                 }
@@ -592,7 +592,8 @@ extension State {
             return
         }
         let value = self.read(self.pop())
-        var name = self.function.literal(literal).literal
+        // Damaged code can name any value here, and a long one: it is converted like any value, in full once.
+        var name = self.decompiler.literal(self.function.literal(literal), in: self.function.offset)
         if let keyword = name as? Keyword, keyword.code == .four("pare") {
             name = Keyword(code: .four("pare"), fallback: "parent")
         }

@@ -718,9 +718,10 @@ private func initializerVector(variables: [String], literals: [Value], code: [UI
 @Test func `the lines local and global of a script object are not code that runs`() throws {
     // `Push1, PopVariable 0, Return`, in a handler that has a variable `v`.
     let local = initializerVector(variables: ["v"], literals: [], code: [0x6b, 0xb0, 0x0f])
-    let decompiler = try makeDecompiler()
-    let rebuilt = try decompiler.function(#require(Function(offset: 2, vector: local)), [NameScope(["v"])], isInitializer: true)
+    let rebuilt = try makeDecompiler().function(#require(Function(offset: 2, vector: local)), [NameScope(["v"])], isInitializer: true)
     #expect(rebuilt.body.contains { ($0 as? Declaration)?.names == ["v"] })
+    // Code is read once for a script: the same code again needs a decompiler of its own.
+    let decompiler = try makeDecompiler()
     let object = decompiler.actor(local, "s", [NameScope(["v"])])
     #expect(object.members.compactMap(\.property).map(\.name) == ["v"])
     #expect(object.members.compactMap(\.handler).isEmpty)

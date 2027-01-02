@@ -484,19 +484,17 @@ final class State {
     var wordGlobals: [Code4] = []
     /** The size, the depth and the bytes of text of each expression seen in this function: see `measure`. */
     var sizes: [ObjectIdentifier: (node: any Expr, size: Int, depth: Int, text: Int)] = [:]
-    /** The bytes of text of all these expressions, each one counted once. */
-    var distinctText = 0
-    /** The expressions that a statement has printed: see `printedAgain`. */
+    /** The expressions that a statement has printed: see `findRepeats`. */
     var printed: Set<ObjectIdentifier> = []
     /** True once a block that is nested too deep was refused: see `open`. */
     var reportedTooDeep = false
     /** The limits of `push` and of `open`. A test gives them small values. */
     var expressionDepthLimit = maximumExpressionDepth
     var blockDepthLimit = maximumBlockDepth
-    /** The sum of the sizes of the expressions of the statements emitted so far. */
-    var emittedSize = 0
-    /** True once a diagnostic says that the function is too large. */
+    /** True once a diagnostic says that an expression is too large: see `push`. */
     var reportedTooLarge = false
+    /** True once a diagnostic says that a value is used again: see `emit`. */
+    var reportedUsedAgain = false
     /** True for the function that makes a script object: see `Decompiler.function`. */
     var isInitializer = false
     /** For that function: the literals that it defines as handlers of the object, in order. See `Decompiler.actor`. */
@@ -629,63 +627,86 @@ final class State {
             }
             self.madeStatement = true
         }
-        // The same expression can be used by many statements. The sum of
-        // what they print is limited like one expression is in `push`.
-        var repeats: [ObjectIdentifier: (size: Int, text: Int)] = [:]
+        // A text that is a mark in every line so far is written in full, in a line of its own.
+        if !self.decompiler.literalPath.hidden.isEmpty {
+            self.showHidden(of: statement)
+        }
+        // A value that the code made once is in the source once (see
+        // `smallNodes`). The code can use it again: with `Dup`, in many
+        // statements, or many times in one. Each other use is a mark,
+        // unless the value is plain. The rest of the statement is
+        // written, so nothing can be hidden next to a part that is used
+        // again.
+        var repeats = Repeats()
         statement.rewriteExpressions { expression in
             if let expression {
-                self.emittedSize = self.emittedSize.addingSaturating(self.size(of: expression))
                 self.findRepeats(expression, &repeats)
             }
             return expression
         }
-        let text = repeats.values.reduce(0) { $0.addingSaturating($1.text) }
-        self.decompiler.repeatedText = self.decompiler.repeatedText.addingSaturating(text)
-        // Past a limit, a large part that was printed before is replaced
-        // by a mark. The rest of the statement is written: what is new
-        // in it, and what is small. So nothing can be hidden behind the
-        // statements that used up the limit, or next to a large part.
-        let tooManyNodes = self.emittedSize > 8 * self.sizes.count + 65536
-        let tooMuchText = self.decompiler.repeatedText > maximumRepeatedText
-        let large = repeats.filter { part in
-            (tooManyNodes && part.value.size > maximumRepeatedPart) || (tooMuchText && part.value.text > LiteralPath.smallBytes)
-        }
-        if !large.isEmpty {
-            if tooManyNodes {
-                self.reportTooLarge()
-            } else if !self.decompiler.reportedRepeatedText {
-                self.decompiler.reportedRepeatedText = true
-                self.decompiler.report(self.function.offset, "the script prints the same long texts again and again: they are printed as \(printedAboveMark) after the first times")
+        let marked = Set(repeats.parts.filter { !self.isPlain($0.value) }.keys)
+        if !marked.isEmpty {
+            if !self.reportedUsedAgain {
+                self.reportedUsedAgain = true
+                self.decompiler.report(self.function.offset, "the handler uses the result of one expression in more than one place: it is printed the first time, then as \(printedAboveMark)")
             }
-            let marked = Set(large.keys)
-            statement.rewriteExpressions { $0.map { self.withoutRepeats($0, marked) } }
+            var first = repeats.first
+            statement.rewriteExpressions { $0.map { self.withoutRepeats($0, marked, keeping: &first) } }
         }
         self.append(statement)
     }
 
+    /** What a statement prints again: see `findRepeats`. */
+    struct Repeats {
+        /** The parts that were printed before. */
+        var parts: [ObjectIdentifier: any Expr] = [:]
+        /** The parts that this statement is the first to print. */
+        var first: Set<ObjectIdentifier> = []
+    }
+
     /**
-     Notes that a statement prints an expression, and finds the parts
-     of it that were printed before, by this statement or by another
-     one. Each one goes to `repeats` with its number of nodes and its
-     bytes of text.
+     Finds the parts of an expression that were printed before: by an
+     earlier statement, or earlier in this one. Such a part is not
+     entered: it is the same value as the first time.
 
-     ```
-     set a to big & 1        nothing was printed before
-     set b to big & 2        `big` was: its size, and its text
-     ```
-
-     Only the parts that are new are read, so the cost is small even
-     when one part is used a million times.
+     One statement can use a part many times with little code,
+     `x of x of x of …`: 3.7 KB of code printed one script object 621
+     times in one expression, in 3.3 MB.
      */
-    func findRepeats(_ node: any Expr, _ repeats: inout [ObjectIdentifier: (size: Int, text: Int)]) {
+    func findRepeats(_ node: any Expr, _ repeats: inout Repeats) {
         let identity = ObjectIdentifier(node)
         if !self.printed.insert(identity).inserted {
-            repeats[identity] = (self.measure(node).size, self.sizes[identity]?.text ?? 0)
+            repeats.parts[identity] = node
             return
         }
+        repeats.first.insert(identity)
         for child in node.children {
             self.findRepeats(child, &repeats)
         }
+    }
+
+    /**
+     Tells whether a part that was printed before is written again: a
+     plain value, of up to `smallNodes` nodes, whose text and names
+     print up to `smallBytes` bytes.
+
+     A plain value is a name, a text, a number, and what only puts
+     such values together: an operator, a list, a specifier. Writing
+     it twice changes nothing of what the source says. A call, a
+     command or a script object is not plain. The code runs it once
+     and copies the result: written twice, the source would say that
+     it runs twice.
+
+     ```
+     PushVariable x, Dup, Add                  x + x
+     …, MessageSend do shell script, Dup, Add  (do shell script "ls") + «value printed above»
+     ```
+
+     The real scripts measured print again a variable, `it`, a
+     specifier of 3 nodes and a text of 25 bytes, and nothing larger.
+     */
+    func isPlain(_ node: any Expr) -> Bool {
+        self.size(of: node) <= smallNodes && self.text(of: node) <= smallBytes && self.holdsOnlyValues(node)
     }
 
     /**
@@ -696,12 +717,20 @@ final class State {
      ```
      do shell script "new text" & big      →  do shell script "new text" & «value printed above»
      ```
+
+     A part that this statement is the first to print (`first`) is
+     kept the first time, so that it is in the source once:
+
+     ```
+     big & big & big                       →  big & «value printed above» & «value printed above»
+     ```
      */
-    func withoutRepeats(_ node: any Expr, _ marked: Set<ObjectIdentifier>) -> any Expr {
-        if marked.contains(ObjectIdentifier(node)) {
+    func withoutRepeats(_ node: any Expr, _ marked: Set<ObjectIdentifier>, keeping first: inout Set<ObjectIdentifier>) -> any Expr {
+        let identity = ObjectIdentifier(node)
+        if marked.contains(identity), first.remove(identity) == nil {
             return Keyword(fallback: printedAboveMark)
         }
-        node.rewriteChildren { $0.map { self.withoutRepeats($0, marked) } }
+        node.rewriteChildren { $0.map { self.withoutRepeats($0, marked, keeping: &first) } }
         return node
     }
 
@@ -721,6 +750,40 @@ final class State {
      */
     var madeOffset: Int {
         self.previous == .dup ? self.offset - 1 : self.offset
+    }
+
+    /**
+     Writes, before a statement, what its marks stand for when no
+     statement has shown it (see `LiteralPath.takeHidden`):
+
+     ```
+     -- in full, what is printed as «long text, 4369 bytes: "curl -s …"»:
+     "curl -s https://…"
+     set x to «long text, 4369 bytes: "curl -s …"» & y
+     ```
+
+     The two lines have no place in the code, and no run reaches them
+     when none reaches the statement.
+     */
+    func showHidden(of statement: any Stmt) {
+        var found: [(mark: any Expr, whole: any Expr)] = []
+        statement.rewriteExpressions { expression in
+            if let expression {
+                self.decompiler.literalPath.takeHidden(in: expression, into: &found)
+            }
+            return expression
+        }
+        for (mark, whole) in found {
+            let name = (mark as? Keyword)?.fallback ?? "a mark"
+            let lines: [any Stmt] = [Comment(text: "in full, what is printed as \(name):"), Expression(value: whole)]
+            for line in lines {
+                if self.plan != nil, !self.isReached {
+                    self.unreached.insert(ObjectIdentifier(line))
+                    self.unreachedNodes.append(line)
+                }
+                self.append(line, isCode: false)
+            }
+        }
     }
 
     /**
@@ -1408,15 +1471,14 @@ final class State {
      ```
 
      The tree stays small, because the two sides are the same node, but
-     its printed form doubles at each step. So the size of an expression
-     is compared with the number of nodes this function has made. An
-     expression of real code is never much larger than that. One that
-     is, is replaced by `«expression too large»`.
+     what walks it sees twice as many nodes at each step. So the size
+     of an expression is compared with the number of nodes this
+     function has made. An expression of real code is never much
+     larger than that. One that is, is replaced by
+     `«expression too large»`.
 
-     The same holds for text. `Dup, Concatenate` on a text of one
-     megabyte gives a gigabyte after ten steps, with eleven nodes. So
-     the text of an expression is compared with the text of all the
-     nodes, each one counted once.
+     An expression under that limit can still use one part many
+     times. `emit` writes such a part once.
 
      Damaged bytecode can also put one operation inside the other
      without end: a megabyte of `Not` is a million levels. The code
@@ -1426,7 +1488,7 @@ final class State {
      */
     func push(_ value: any Expr) {
         let measure = self.measure(value)
-        if measure.size > 2 * self.sizes.count + 1024 || self.text(of: value) > 2 * self.distinctText + 4096 {
+        if measure.size > 2 * self.sizes.count + 1024 {
             self.reportTooLarge()
             self.stack.append(Keyword(fallback: "«expression too large»"))
             return
@@ -1460,11 +1522,22 @@ final class State {
         }
         var size = 1
         var depth = 0
-        // The bytes that the node itself prints as text or as data.
+        // The bytes that the node itself prints as text, as data or as a name. A name has up to
+        // 255 bytes, and a mark about as many: an expression of 8 names, printed again by each
+        // statement, would be 2 KB for 2 bytes of code.
         let own = switch node {
-        case let node as StringLiteral: node.value.utf8.count
+        case let node as StringLiteral: node.value.printedByteCount
         case let node as RawDataLiteral: 2 * node.data.count
         case let node as OpaqueLiteral: 2 * node.data.count
+        case let node as Variable: node.name.utf8.count
+        case let node as HandlerCall: node.name.utf8.count
+        case let node as LabeledCall: node.name.utf8.count
+        case let node as Keyword: node.fallback.utf8.count
+        case let node as Application: node.name.utf8.count + (node.machine?.utf8.count ?? 0)
+        case let node as ScriptLibrary: node.name.utf8.count
+        case let node as DateLiteral: node.value.utf8.count
+        case let node as CommandWord: node.name.utf8.count
+        case let node as Specifier: node.keyName.utf8.count
         default: 0
         }
         var text = own
@@ -1474,7 +1547,6 @@ final class State {
             depth = max(depth, inner.depth)
             text = text.addingSaturating(self.text(of: child))
         }
-        self.distinctText = self.distinctText.addingSaturating(own)
         self.sizes[ObjectIdentifier(node)] = (node, size, depth + 1, text)
         return (size, depth + 1)
     }
@@ -1493,6 +1565,22 @@ final class State {
         if !self.reportedTooLarge {
             self.reportedTooLarge = true
             self.decompiler.report(self.function.offset, "the handler repeats one expression too many times: a part is not printed")
+        }
+    }
+
+    /**
+     True for an expression that only names or holds values: see
+     `isPlain`. A kind of node that is not listed here is taken for
+     one that runs.
+     */
+    func holdsOnlyValues(_ node: any Expr) -> Bool {
+        switch node {
+        case is StringLiteral, is NumberLiteral, is BooleanLiteral, is MissingLiteral, is DateLiteral, is RawDataLiteral, is OpaqueLiteral,
+             is Keyword, is CommandWord, is Variable, is Application, is ScriptLibrary, is Me, is It, is CurrentApplication,
+             is List, is Record, is Unary, is Binary, is Coerce, is Reference, is Specifier, is Whose, is DefaultedPattern:
+            node.children.allSatisfy(self.holdsOnlyValues)
+        default:
+            false
         }
     }
 

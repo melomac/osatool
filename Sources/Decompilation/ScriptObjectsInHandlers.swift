@@ -30,6 +30,11 @@ extension Decompiler {
      One that is being rebuilt already is not entered again, and no
      more than `maximumScriptObjectsInHandlers` are rebuilt for one
      script. The object is then printed empty, with a diagnostic.
+
+     Code can also make one object many times. Its code is read and
+     printed the first time only: see `takeCode`. After it, the
+     object is printed with one line, which says that its code is
+     printed above.
      */
     func actor(_ raw: Vector, _ name: String?, _ parentScopes: [NameScope], in enclosing: State? = nil, source: Value = .null) -> ScriptObject {
         // Without a name from the handler, the name of the initializer is used.
@@ -58,6 +63,15 @@ extension Decompiler {
             return object
         }
         self.actorBudget -= 1
+        // An object whose code was read before: the code is in the source already.
+        if self.wasRead(initializer.code) {
+            self.reportRepeatedCode(at: initializer.offset)
+            let note = Handler(name: "", isRunHandler: true)
+            note.isImplicit = true
+            note.body = [Comment(text: printedAboveObjectNote)]
+            object.members.append(.handler(note))
+            return object
+        }
         let comments = self.options.comments ? DeclarationComments(source) : DeclarationComments()
         object.comments.opening = comments.opening
         defer {
