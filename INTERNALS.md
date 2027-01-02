@@ -9472,7 +9472,7 @@ finding:
 * **`bytecode`:** Code that has the shape of compiled code reaches no
   instruction inside another instruction. No label is at a place that
   the code never reaches. The two ways to follow the stack agree on
-  such code.
+  such code. The source has the same limit of size as for `scripts`.
 * **`terminology`:** A saved terminology file is read the same in its
   three forms: JSON, compact JSON, and a zlib stream.
 * **`containers`:** A resource, a part or a script is inside the
@@ -9544,9 +9544,15 @@ limit. Its first run found the lines with 4,096 spaces
 handler is 4,096 instructions, and the byte `n` opens a `with timeout`
 block.
 
-`bytecode` has no such check yet. A trial of it found code that uses
-one script object again and again, and code that makes a new script
-object each time ([10.5](#105-limits)).
+`bytecode` has the check too. Its input is 4 KB at most, so a limit
+of the tool that is a fixed number is soon above the limit of the
+check, and the target found several of them. Each finding was one
+thing of the file that the source had many times, in the room that a
+budget left. So the tool has no budget for it now: the source has
+each thing in full once ([10.5](#105-limits)). The code of this
+target has four large values among its literals, so that a fuzzer
+does not have to make them: a long text, a text of control
+characters, a long list, and a handler with a long name.
 
 **Code that no input reached:** A fuzzer prints a number of branches
 (`cov`), not the code that it never ran. `make fuzz-coverage` builds

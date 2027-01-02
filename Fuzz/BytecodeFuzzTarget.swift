@@ -25,7 +25,8 @@ import Terminology
  The function has sixteen literals of the kinds a compiler writes (see
  `literals`), so that `PushLiteral 0` to `PushLiteral 15` each find
  one: a text, the small numbers that are counts, codes, a handler, the
- function that makes a script object.
+ function that makes a script object. Four more are large, for code
+ that uses a large value in many places.
 
  On each input:
 
@@ -48,7 +49,8 @@ import Terminology
    (`stackPathFindings`);
  - the stack check tells what the stack holds for every instruction;
  - every label of a plan is at a place that a run reaches, and the
-   labels are numbered from 1 with no gap.
+   labels are numbered from 1 with no gap;
+ - the source is not too large for the code (`largestOutput`).
 
  With `OSATOOL_FUZZ_VALUES` set, it is also a finding when code that
  passes both checks is read by the tool in another way than the system
@@ -135,7 +137,8 @@ private func rebuild(_ code: [UInt8], _ variables: [Value]) {
     if let pass = try? Passes.named("strings") {
         tree = pass.rewrite(tree).0
     }
-    _ = format(tree, terms: terms)
+    let size = format(tree, terms: terms).utf8.count
+    check(size <= largestOutput(for: code.count), "the source has \(size) bytes for code of \(code.count) bytes")
     // In strict mode the first problem is an error, which is fine.
     _ = try? Decompilation.run(script, options: RebuildOptions(strict: true, terms: terms))
 }
@@ -168,6 +171,17 @@ private func constant(_ code: String) -> Value {
  11       a handler                12       the function that makes a script object
  13       a real number            14 – 15  the codes of `name` and of `count`
  ```
+
+ The last four are large, and `PushLiteralExtended` reaches them. A
+ file can use one value many times, and the size of the source must
+ not grow with the size of the value times the number of its uses: the
+ check of the size finds code that makes it grow so.
+
+ ```
+ 16       a text of 4,096 bytes    17       a list of 2,000 numbers
+ 18       a handler with a name of 4,096 bytes
+ 19       a text of 1,024 control characters, which prints as 20 KB
+ ```
  */
 private nonisolated(unsafe) let literals: [Value] = {
     // `return "a"`, and a script object that has it as a handler: `DefineProcedure 0`, `Return`.
@@ -179,5 +193,9 @@ private nonisolated(unsafe) let literals: [Value] = {
         constant("kocl"), constant("cobj"), constant("misccura"),
         .vector(handler), .vector(object),
         .real(1.5), constant("pnam"), constant("corecnte"),
+        .bytes([UInt8](repeating: 0x61, count: 4096)),
+        .vector(Vector(type: 4, hasType: true, children: [.null, .integer(2000), .vector(Vector(hasType: true, children: [.null] + (0 ..< 2000).map { .integer($0) }))])),
+        .vector(functionVector(String(repeating: "h", count: 4096), literals: [.bytes(Array("a".utf8))], code: [0xe0, 0x0f, 0x0f])),
+        .bytes([UInt8](repeating: 0x11, count: 1024)),
     ]
 }()
